@@ -25,7 +25,7 @@ const CONSTANT_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
 const SKIP_DIRS = Object.freeze(["lib", ...NON_EXTENSION_DIR_NAMES]);   // vendored code + never-extension folders (5.0.9 repo layout)           // vendored code
 const SCRIPT_DIRS = Object.freeze(["security"]);                    // classic scripts, not modules
 const DATA_FILES = Object.freeze([                                  // tables that are the source of truth
-  "data/constants.js", "data/country-data.js", "data/spam-tlds.js", "data/suspicious-hosting.js",
+  "data/constants.js", "data/country-data.js", "data/spam-tlds.js",
   "data/builtin-domains.js", "data/network-data.js", "data/tld-constants.js"
 ]);
 const SNIPPET_MAX = 110;

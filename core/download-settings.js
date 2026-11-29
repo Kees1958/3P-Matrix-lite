@@ -131,14 +131,18 @@ export function trustedDownloadDomains(state) {
 // downloads. Levels 4–5 never widen trust (user decision). The level is the page's effective level, the same
 // "site" warnRiskyDownloads and blockRiskyDownloads use. The DS function is reused for both hosts (C21).
 // Consumers: warnRiskyDownloads (download-guard startCheck / lateEntryRecord), blockRiskyDownloads (downloadBlockReason).
+// 5.1.11: the file-or-page rule itself is DS's shared DownloadTrust.isTrustedByFileOrPage (moved there when DS 3.6.1
+// took it over); only the level gate stays here.
 export function isTrustedDownload(state, item) {
   if (!item) return false;
   const list = trustedDownloadDomains(state);
   const referrer = item.referrer || null;
-  if (DownloadTrust.isTrustedDomain(item.finalUrl || item.url || "", list, referrer)) return true;
+  const url = item.finalUrl || item.url || "";
   const host = downloadSiteHost(item);
   const level = host ? effectiveLevel(state, host) : state.level;
-  return !!referrer && DOWNLOAD_PAGE_TRUST_LEVELS.includes(level) && DownloadTrust.isTrustedDomain(referrer, list);
+  return DOWNLOAD_PAGE_TRUST_LEVELS.includes(level)
+    ? DownloadTrust.isTrustedByFileOrPage(url, list, referrer)
+    : DownloadTrust.isTrustedDomain(url, list, referrer);
 }
 
 // DownloadSentinel's own rule (VtKeyPromptPolicy — reused, C21), with its master switch read as

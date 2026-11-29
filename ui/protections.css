@@ -35,20 +35,32 @@
 .prot-item input { width: 16px; height: 16px; margin-top: 1px; flex-shrink: 0; }
 .prot-item .p-num { font-family: var(--mono); font-size: 11px; color: var(--dim); width: 20px; text-align: right; flex-shrink: 0; margin-top: 2px; }
 .prot-item .p-label { min-width: 0; }
-/* Hover/focus tooltip (ui/protections.js buildProtGroup()): one declared place for its size — 280px wide,
-   capped to 3 lines via -webkit-line-clamp as a guard in case a description ever runs long. Hidden by
-   default (opacity + pointer-events, not display:none, so the fade transition can play) and shown on
-   :hover/:focus-within of the row so it's reachable by keyboard (tabbing to the checkbox) too. */
+/* Hover/focus explanation window (ui/protections.js buildProtGroup(), tamperRow(), renderScamRules()).
+   5.1.11 (user report, MalwareTips: "some text is hidden"): the 4.7.0 -webkit-line-clamp cap (3 lines; 6 on the
+   Tamper/Scam rows) cut off six explanations. The cap is gone — an explanation is never cut; the window is wider
+   (420px, was 280/340px) and one size on every tab. ONE declared place for its settings: */
+:root {
+  --tip-w:       420px;   /* explanation window width, every tab (was 280px; 340px on Tamper/Scam rows) */
+  --tip-gap:     4px;     /* distance between the row and its window */
+  --tip-edge:    16px;    /* min distance to the viewport edge; ui/protections.js placeTip() reads this same value */
+  --tip-font:    12px;    /* was 11px — easier to read now the window has room */
+  --tip-fade-ms: 0.12s;
+}
+/* Hidden by default (opacity + pointer-events, not display:none, so the fade can play and placeTip() can measure it)
+   and shown on :hover/:focus-within of the row so it's reachable by keyboard (tabbing to the row) too. */
 .prot-item .p-tip {
-  position: absolute; left: 0; top: 100%; margin-top: 4px; z-index: 20;
-  width: 280px; max-width: 280px;
+  position: absolute; left: 0; top: 100%; margin-top: var(--tip-gap); z-index: 20;
+  width: var(--tip-w); max-width: calc(100vw - 2 * var(--tip-edge));
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 8px 10px; font-size: 11px; line-height: 1.4; color: var(--bright);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  padding: 8px 10px; font-size: var(--tip-font); line-height: 1.45; color: var(--bright);
+  white-space: normal; overflow-wrap: anywhere;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-  opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+  opacity: 0; pointer-events: none; transition: opacity var(--tip-fade-ms) ease;
 }
 .prot-item:hover .p-tip, .prot-item:focus-within .p-tip { opacity: 1; }
+/* Placement guard (ui/protections.js placeTip()): no room below → above the row; no room right → right-aligned. */
+.prot-item .p-tip.tip-up   { top: auto; bottom: 100%; margin-top: 0; margin-bottom: var(--tip-gap); }
+.prot-item .p-tip.tip-left { left: auto; right: 0; }
 .prot-empty { font-size: 12px; color: var(--dim); }
 .opt-hdr { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .opt-hdr h1 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; color: var(--bright); }
@@ -135,8 +147,8 @@ textarea { width: 100%; background: var(--bg); color: var(--bright); border: 1px
 .tab-off .prot-item.master-off { cursor: default; }
 .tab-off .tg-how, .tab-off #tgRules { opacity: 0.45; }
 .tg-how { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; color: var(--muted); }
-/* Tamper protections (right column): severity groups like the level groups; the tooltip holds the
-   explanation and where it applies, so it gets more room than a checkbox row's (6 lines, 340 px). */
+/* Tamper protections (right column): severity groups like the level groups; the explanation window holds the
+   explanation and where it applies. 5.1.11: same window as every other row (--tip-w, no line cap). */
 /* The never-warn card fills the left column down to the bottom of the right one (same height); its text box takes
    the room that is left. */
 .tg-fill { flex: 1; display: flex; flex-direction: column; }
@@ -146,7 +158,6 @@ textarea { width: 100%; background: var(--bg); color: var(--bright); border: 1px
 #tgRules .prot-group { gap: 2px; }
 #tgRules .prot-group-head { margin-bottom: 4px; }
 .tg-item { cursor: default; min-height: 0; padding: 2px 0; }
-.tg-item .p-tip { width: 340px; max-width: 340px; -webkit-line-clamp: 6; }
 .tg-item:focus-visible { outline: 1px solid var(--yellow); outline-offset: 2px; }
 /* 5.1.3 (issue 3): "warns at once" after the name of a sign whose protection gives its own warning. */
 .tg-at-once { margin-left: 6px; font-size: 11px; color: var(--dim); }

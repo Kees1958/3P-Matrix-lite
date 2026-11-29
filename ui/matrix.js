@@ -186,6 +186,7 @@ function render() {
   const info = m.levelInfo[m.level - 1];
   document.documentElement.style.setProperty("--level-color", info.color);
   $("panelHost").textContent = m.host || DASH;
+  $("panelHost").title = m.host || "";                      // 5.1.11: a long host is cut with "…" (CSS .panel-host) — full name on hover
   const d = m.entries.length, r = m.requestCount;
   $("panelStats").textContent = `L${m.level} · ${info.name}`;
   $("mxStats").textContent = `${d} third-party domain${d === 1 ? "" : "s"} · ${r} request${r === 1 ? "" : "s"} observed`;

@@ -232,6 +232,8 @@ export const PROTECTION_KEY = Object.freeze({
   BLOCK_FAKE_SIGNIN_WINDOW:     "blockFakeSignInWindow",
   // 5.0.2
   WARN_PAYMENT_SKIMMER:         "warnPaymentSkimmer",
+  // 5.2.0 (S1)
+  BLOCK_INVISIBLE_FORM_FOCUS:   "blockInvisibleFormFocus",
   // 4.7.0 — "Level 4–5 only" group
   BLOCK_WEBSOCKETS:             "blockWebsockets",
   BLOCK_WEBTRANSPORT:           "blockWebtransport",
@@ -290,7 +292,11 @@ export const PROTECTIONS = Object.freeze([
   // 5.1.5: the first support-scam sign (dialog loop, keyboard lock, fullscreen re-entry) sends the tab to the red warning
   // page; "Leave site?" is blocked only after such a sign (no typing detector any more).
   { key: PROTECTION_KEY.BLOCK_DIALOG_SPAM,       label: "Block browser-locker scams (popups, keyboard lock)", description: "Blocks browser-locker scams: endless popups, keyboard-lock tricks and fake full-screen support traps.",    fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
-  { key: PROTECTION_KEY.BLOCK_CLICK_FIX,         label: "Block ClickFix-style clipboard hijacking scams", description: "Blocks ClickFix scams that trick you into pasting malicious clipboard commands into Run or a terminal.",        fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },   // 4.7.0: + bridge → warning
+  { key: PROTECTION_KEY.BLOCK_CLICK_FIX,         label: "Block ClickFix-style clipboard hijacking scams", description: "Blocks ClickFix scams that trick you into pasting malicious clipboard commands into Run or a terminal, and blocks a page from swapping a crypto wallet address you copied for a different one.",        fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },   // 4.7.0: + bridge → warning; 5.2.0 (S3): + wallet-address swap
+  // 5.2.0 (S1) — DOM-based extension clickjacking (Tóth, DEF CON 33): ISOLATED world only (part of
+  // security/scam-guard-bridge.js); silent (no page is interrupted) — if Tamper protection is also on, its own
+  // "Hidden password or card field" sign already explains the page via the toolbar icon.
+  { key: PROTECTION_KEY.BLOCK_INVISIBLE_FORM_FOCUS, label: "Block invisible sign-in forms from triggering your password manager", description: "Stops a hidden password or card field from grabbing focus to open your password manager's fill menu, then hiding it so a click meant for that menu lands on the page instead.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   // 4.7.1: ISOLATED world only (security/consentfix-paste-guard.js); the warning goes through core/page-scam-guard.js.
   // 5.1.2 (user decision): next to blockClickFix — both are "paste this" scams.
   { key: PROTECTION_KEY.BLOCK_CONSENT_FIX,       label: "Block pasting a sign-in address into a website", description: "Blocks ConsentFix scams that trick you into pasting your own sign-in address into a fake consent box.",      fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
@@ -314,12 +320,12 @@ export const PROTECTIONS = Object.freeze([
   { key: PROTECTION_KEY.WARN_PAYMENT_SKIMMER,    label: "Warn about a fake payment-pixel overlay (skimmer scams)", description: "Warns when a page loads a fake tracking-pixel script or draws a payment overlay that doesn't belong to the site — a Magecart-style card-skimming scam.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], scripts: ["security/sec-skimmer-warn.js"], isolatedScripts: ["security/skimmer-bridge.js"], tab: PROTECTION_TAB.TAMPER, requires: PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, switchable: false },
   // 4.7.0: own file (security/fake-window-guard.js) — NOT shared with warnPasswordForms, see that file's header for why.
   { key: PROTECTION_KEY.BLOCK_FAKE_SIGNIN_WINDOW, label: "Warn about a fake sign-in window drawn on a page", description: "Warns when a page draws a fake browser or OS sign-in window with HTML/CSS — a common phishing trick.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], isolatedScripts: ["security/fake-window-guard.js"], tab: PROTECTION_TAB.TAMPER, requires: PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, switchable: false },
-  // 5.0.5 (user decision 2026-11-10): third-party WebAssembly from a DUBIOUS host (suspicious-hosting list, abused TLD)
+  // 5.0.5 (user decision 2026-11-10): third-party WebAssembly from a DUBIOUS host (abused TLD; the host-list part went in 5.1.10)
   // on any TLD, or from a host OUTSIDE the safer regions — as a network rule, so it also holds inside workers (page
   // scripts cannot reach them; NoScript's shared-worker work prompted the check). Source-based, so it applies on
   // every page. Matches addresses ending in .wasm (Chrome 120-safe; the content-type label would need Chrome 128).
   // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): wording no longer mentions
-  // "dubious host" — that hard block (ID.WASM_DUBIOUS_HOST, data/suspicious-hosting.js) is gone; those
+  // "dubious host" — that hard block (ID.WASM_DUBIOUS_HOST, from the Kees1958 list file deleted in 5.1.11) is gone; those
   // domains are a risk-score signal only now (lib/downloadsentinel/util/HostList.js), not blocked
   // outright by this protection.
   { key: PROTECTION_KEY.BLOCK_WASM_DUBIOUS,      num: 7, label: "Block 3P WebAssembly from abused TLDs or non-safer-region hosts", description: "Blocks WebAssembly (.wasm) that a page or its background workers load from an abused top-level domain or from outside your safer regions.", fromLevel: LEVEL.SMART, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR] },

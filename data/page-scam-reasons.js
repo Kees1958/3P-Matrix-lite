@@ -20,6 +20,9 @@
 //                 its own title bar and address of ANOTHER site's sign-in (Browser-in-the-Browser). Red. Moved to
 //                 this warning page because the page itself could remove an in-page dialog (C47) — and a phishing
 //                 page is exactly the page that wants to.
+//   walletSwap  — blockClickFix (extended, 5.2.0, S3): the user's own copied wallet address was replaced by a
+//                 different address of the same format before it reached the clipboard. Red. The swap was blocked —
+//                 the user's own copy stands.
 //
 // Fields
 //   id          warning-page parameter value (WARNING_REASON_PARAM); never equal to an exfiltration channel id
@@ -52,7 +55,8 @@ export const PAGE_SCAM_KIND = Object.freeze({
   FAKE_SIGN_IN_WINDOW: "fakeSignInWindow",  // 5.0.6
   XSS_LINK:        "xssLink",           // 5.1.2
   SHARED_CODE:     "sharedCode",        // 5.1.3 — blockSharedCodes (never-share codes)
-  BROWSER_LOCKER:  "browserLocker"      // 5.1.5 — blockDialogSpam: a support-scam sign (dialog loop, keyboard lock, fullscreen)
+  BROWSER_LOCKER:  "browserLocker",     // 5.1.5 — blockDialogSpam: a support-scam sign (dialog loop, keyboard lock, fullscreen)
+  WALLET_SWAP:     "walletSwap"         // 5.2.0 (S3) — blockClickFix (extended): a copied wallet address was swapped
 });
 
 // Where a pasted command would run, per chrome.runtime.getPlatformInfo().os (user decision 2026-11-06: Linux
@@ -110,7 +114,12 @@ export const PAGE_SCAM_REASONS = Object.freeze([
     intro: "You tried to paste a one-time, sign-in or recovery code into a message box. A real company never asks you to send such a code — anyone who has it can sign in as you. If someone on the phone or in a chat asked for it, it is a scam.",
     signal: "A one-time or recovery code pasted into a chat, mail or other message box",
     back: "Leave", cont: "Continue anyway",
-    note: "The paste was stopped. “Continue anyway” returns to the page for this tab only; type the text yourself if it really is not a code." }
+    note: "The paste was stopped. “Continue anyway” returns to the page for this tab only; type the text yourself if it really is not a code." },
+  { id: PAGE_SCAM_KIND.WALLET_SWAP, look: LOOK.PHISHING, leave: LEAVE.SITE, scoreSite: true, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+    title: "This page swapped a wallet address you copied",
+    intro: "A crypto wallet address you copied was quietly replaced by a different address of the same kind before it reached the clipboard — a common way to redirect a payment to the attacker. Your own copy was kept. Check the address again before you paste it anywhere.",
+    signal: "A copied wallet address was replaced by a different one on this page — typical of a clipboard-hijacking scam",
+    back: null, cont: null, note: null }
 ].map((r) => Object.freeze(r)));
 
 export const PAGE_SCAM_REASON_BY_ID = Object.freeze(Object.fromEntries(PAGE_SCAM_REASONS.map((r) => [r.id, r])));

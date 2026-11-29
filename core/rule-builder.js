@@ -166,7 +166,7 @@ function protectionRules(state, group, safeTlds) {
     rules.push(rule(group, ID.SUSP_IP,         PRIORITY.SECURITY_BLOCK, BLOCK, cond(tp, { regexFilter: IP_LITERAL_REGEX, isUrlFilterCaseSensitive: false })));
     rules.push(rule(group, ID.SUSP_PORT_BLOCK, PRIORITY.SECURITY_BLOCK, BLOCK, cond(tp, { regexFilter: NON_STANDARD_PORT_REGEX, isUrlFilterCaseSensitive: false })));
     // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): the Kees1958-list hard block
-    // (ID.SUSP_HOSTING, data/suspicious-hosting.js) is gone — a domain on that list is now a risk-score
+    // (ID.SUSP_HOSTING; its list file data/suspicious-hosting.js was deleted in 5.1.11) is gone — a domain on that list is now a risk-score
     // signal ONLY (lib/downloadsentinel/util/HostList.js already scores the same source this way for the
     // site-visit and download warnings — core/site-scorer.js, core/download-guard.js — unchanged), same
     // as every other domain-reputation list. A domain-list hit names a shared platform, not something
@@ -189,13 +189,10 @@ function protectionRules(state, group, safeTlds) {
   // requested host), so it applies on every page; a network rule, so it holds inside workers too. The safer-region
   // TLDs and the built-in whitelist exempt the REQUESTED host at the levels where they apply (as for 3P scripts).
   // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): ID.WASM_DUBIOUS_HOST
-  // (data/suspicious-hosting.js hard block) is gone — same reasoning as BLOCK_SUSPICIOUS_3P above: a
-  // domain-list hit names a shared platform, not something about this specific request. Note this is the
-  // last consumer of SUSPICIOUS_HOSTING_DOMAINS in this file — data/suspicious-hosting.js now has no
-  // remaining code consumer at all (see that file's own header); flagged to the user rather than deleted,
-  // since it also touches tools/data-sources.json, tools/check-magic-numbers.mjs's DATA_FILES list, the
-  // tools/e2e-worker-blocks.mjs DUBIOUS fixture, and several docs (ARCHITECTURE.md, THIRD_PARTY_LICENSES.md,
-  // HostList.js's header) — a bigger cleanup than this redesign asked for. WASM_DUBIOUS_TLD and
+  // (Kees1958-list hard block) is gone — same reasoning as BLOCK_SUSPICIOUS_3P above: a
+  // domain-list hit names a shared platform, not something about this specific request. It was the last
+  // consumer of data/suspicious-hosting.js; that file was deleted in 5.1.11 (owner: make everything
+  // consistent), with its references in tools and docs. WASM_DUBIOUS_TLD and
   // WASM_OUTSIDE_SAFER are structural (TLD, region), not list-driven, and are unaffected. Separately, the
   // broader BLOCK_WEBASSEMBLY protection (num 14, fromLevel HIGH, outside safer regions, also high-risk
   // sites) already blocks ALL third-party WebAssembly outright regardless of host reputation, making this

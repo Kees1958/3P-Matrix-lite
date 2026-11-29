@@ -37,6 +37,16 @@
  * there is at least one are the HTML/code sinks (ADDRESS_SINKS) wrapped: a value put into one that contains a piece is
  * reported once per sink — the sink NAME only. An ordinary address costs one test and wraps nothing.
  *
+ * ORIGIN (5.2.0, FP1, design doc "Tamper false positives on sign-in pages"): on an armed page every static target
+ * that is still the original, writable, configurable function becomes an accessor (trapTargets; the hot
+ * Function.prototype call/apply/bind/toString are left alone — TRAP_SKIP). An ASSIGNMENT is reported at once with
+ * `from`: the host of the first script on the call stack that is not 3P Matrix's own (callerOrigin), or the
+ * extension token for another extension's file. Not seen (stays "unknown" in the service worker): a replacement
+ * made before arming, by Object.defineProperty, from an unnamed (eval/anonymous) frame, or while the page set
+ * Error.prepareStackTrace (a page-formatted stack is not trusted). An assignment on an INSTANCE (xhr.open = f) gives
+ * that instance its own property, exactly as without the accessor — never the prototype's (also for guardData).
+ * Known gap: an extension that injects its code as an inline <script> looks like the page's own code.
+ *
  * Trust (C35): every built-in used here is captured in the first statements (Proxy-free; `__proto__: null` objects);
  * the saved originals live in this closure only. A page can fake a report event about ITSELF or fake the arm event
  * (more watching) — both accepted, as for the skimmer bridge; the service worker validates every report against
@@ -160,6 +170,19 @@
     const SEED_SPLIT_RE = /\s+/;
     const NON_LETTER_RE = /[^a-z]+/g;
     const SEED_FIELD_SELECTOR = 'textarea, input:not([type]), input[type="text"], input[type="password"]';
+    // 5.2.0 (FP1) — who replaced a built-in (callerOrigin). ORIGIN_EXTENSION = data/constants.js TAMPER_ORIGIN_EXTENSION_TOKEN.
+    const ORIGIN_EXTENSION = 'extension';
+    const EXTENSION_SCHEME = 'chrome-extension';
+    const STACK_FRAMES_MAX = 12;              // call-stack frames looked at (Error.stackTraceLimit while capturing)
+    const STACK_LINE_SEPARATOR = '\n';
+    const STACK_URL_RE = /\b(https?|chrome-extension):\/\/([^\s\/:)]+)/;   // a frame's script address: scheme, host
+    const STACK_RE_SCHEME = 1;                // STACK_URL_RE group positions
+    const STACK_RE_HOST = 2;
+    // Hot paths never turned into accessors (every call would pass a getter); their origin stays unknown.
+    const TRAP_SKIP = Object.freeze(['Function.prototype.toString', 'Function.prototype.call', 'Function.prototype.apply',
+                                     'Function.prototype.bind']);
+    // Wrapped by guardData (tgDataEdited) — its own accessor reports the origin; not trapped twice.
+    const TRAP_BY_GUARD_DATA = Object.freeze(['JSON.parse', 'Response.prototype.json']);
 
     // ── Captured builtins (C35) ──────────────────────────────────────────────
     const logInfo = console.info.bind(console);
@@ -241,6 +264,10 @@
     const HTMLInputCtor = HTMLInputElement;
     const eventTargetGet = getOwnPropertyDescriptor(Event.prototype, 'target').get;
     const locationHashGet = locationGetter('hash');
+    // 5.2.0 (FP1)
+    const ErrorCtor = Error;
+    const reExec = RegExp.prototype.exec;
+    const objectIs = Object.is;
 
     // ── Baseline: the original descriptors (taken now, before page scripts run) ──
     // target name → { holderPath, holder, prop, desc } ; holder path is resolved from the saved descriptors only.
@@ -250,6 +277,8 @@
     const reported = new SetCtor();                    // target names / added names already reported (once per page)
     const sentReports = new SetCtor();                 // rule + destination already reported (once per page)
     let armed = false;
+    let ownExtensionHost = '';
+    const traps = { __proto__: null };                 // 5.2.0 (FP1): target name → { holder, read, write } (trapTarget)                         // 5.2.0 (FP1): this extension's id in stack addresses (set at start)
     const pending = [];                                // { rule, kind, items } noticed before arming (≤ MAX_PENDING_REPORTS)
     let afterLoadTimer = null;
     let outgoingStarted = false;                       // 5.1.3: the outgoing-data check runs (once per page)
@@ -303,15 +332,19 @@
     // Serialized by hand from strings only: JSON.stringify of an OBJECT would consult a page-added toJSON (C35);
     // a string primitive never does.
     function quote(s) { return apply(jsonStringify, JSONObj, [StringCtor(s)]); }
-    function report(rule, kind, items) {
+    // 5.2.0 (FP1): `from` — who replaced the built-in (callerOrigin), '' when not known.
+    function report(rule, kind, items, from) {
         if (!armed) {                                  // not watched closely (yet): hold it, send nothing
-            if (pending.length < MAX_PENDING_REPORTS) apply(arrPush, pending, [{ __proto__: null, rule, kind, items }]);
+            if (pending.length < MAX_PENDING_REPORTS) apply(arrPush, pending, [{ __proto__: null, rule, kind, items, from }]);
             return;
         }
         const list = [];
         for (let i = 0; i < items.length && list.length < MAX_REPORTED_ITEMS; i++) apply(arrPush, list, [quote(clip(items[i]))]);
         let detail;
-        try { detail = '{"rule":' + quote(rule) + ',"kind":' + quote(kind) + ',"items":[' + apply(arrJoin, list, [',']) + ']}'; }
+        try {
+            detail = '{"rule":' + quote(rule) + ',"kind":' + quote(kind) + ',"items":[' + apply(arrJoin, list, [',']) + ']' +
+                     (from ? ',"from":' + quote(clip(from)) : '') + '}';
+        }
         catch { return; }
         apply(dispatch, globalObj, [new CustomEventCtor(TG_REPORT_EVENT, { __proto__: null, detail })]);
     }
@@ -399,6 +432,12 @@
     // Tamper Guard itself — while a later replacement of our wrapper by the page is still seen. (arm() compares first,
     // so a replacement made before the wrapper was already reported.)
     function wrapOuter(holder, prop, name, makeWrapper) {
+        const trap = traps[name];                                    // 5.2.0 (FP1): our accessor holds the value
+        if (trap && trap.holder === holder) {
+            const now = trap.read();
+            if (typeof now === 'function') trap.write(makeWrapper(now));
+            return;
+        }
         const desc = getOwnPropertyDescriptor(holder, prop);
         if (!desc || typeof desc.value !== 'function') return;
         defineProperty(holder, prop, { __proto__: null, value: makeWrapper(desc.value), writable: desc.writable,
@@ -432,8 +471,9 @@
         defineProperty(holder, prop, { __proto__: null, enumerable: desc.enumerable, configurable: true,
             get: function() { return current; },
             set: function(v) {
+                if (ownPropertyOnInstance(this, holder, prop, v)) return;   // 5.2.0 (FP1): xhr.json = f stays that object's
                 if (typeof v === 'function' && v !== base.desc.value && !apply(weakHas, ownWrappers, [v])) {
-                    if (!apply(setHas, reported, [name])) { apply(setAdd, reported, [name]); report(rule, 'targets', [name]); }
+                    if (!apply(setHas, reported, [name])) { apply(setAdd, reported, [name]); report(rule, 'targets', [name], callerOrigin()); }
                     const w = makeWrapper(v);
                     apply(weakAdd, ownWrappers, [w]);
                     current = w;
@@ -444,6 +484,78 @@
         base.holder = holder;
         base.desc = getOwnPropertyDescriptor(holder, prop);          // the accessor is ours: not a static finding
     }
+    // ── 5.2.0 (FP1) Origin of a replacement ──
+    // An assignment on another object than the holder (an instance, or an object inheriting from it) must give THAT
+    // object its own property — what the assignment did before the holder's property became an accessor.
+    function ownPropertyOnInstance(receiver, holder, prop, v) {
+        if (receiver === undefined || receiver === null || objectIs(receiver, holder) || objectIs(receiver, globalObj)) return false;
+        defineProperty(receiver, prop, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+        return true;
+    }
+    // The script that made the current call: the first stack frame whose address is not this extension's own.
+    // '' when it cannot be told (no address, a page-set Error.prepareStackTrace, a locked stackTraceLimit).
+    function stackOrigin(skipOwn) {
+        if (getOwnPropertyDescriptor(ErrorCtor, 'prepareStackTrace')) return '';
+        const limitDesc = getOwnPropertyDescriptor(ErrorCtor, 'stackTraceLimit');
+        if (!limitDesc || !('value' in limitDesc) || !limitDesc.writable) return '';
+        let stack;
+        ErrorCtor.stackTraceLimit = STACK_FRAMES_MAX;
+        try { stack = new ErrorCtor().stack; } finally { ErrorCtor.stackTraceLimit = limitDesc.value; }
+        if (typeof stack !== 'string') return '';
+        const lines = apply(strSplit, stack, [STACK_LINE_SEPARATOR]);
+        for (let i = 1; i < lines.length; i++) {                    // line 0 is the message ("Error")
+            const m = apply(reExec, STACK_URL_RE, [lines[i]]);
+            if (!m) continue;
+            const scheme = m[STACK_RE_SCHEME];
+            const host = apply(strToLower, m[STACK_RE_HOST], []);
+            if (scheme === EXTENSION_SCHEME) {
+                if (skipOwn && host === ownExtensionHost) continue;
+                return skipOwn ? ORIGIN_EXTENSION : host;
+            }
+            return host;
+        }
+        return '';
+    }
+    function callerOrigin() {
+        if (!ownExtensionHost) return '';                           // own frames cannot be told apart: not known
+        try { return stackOrigin(true); } catch { return ''; }
+    }
+    // On an armed page: each still-original, writable, configurable function target becomes an accessor whose setter
+    // reports the assignment at once with its origin and then holds the new value — the page reads it as before.
+    function trapTarget(rule, name) {
+        if (apply(arrIncludes, TRAP_SKIP, [name]) || apply(arrIncludes, TRAP_BY_GUARD_DATA, [name])) return;
+        const base = baseline[name];
+        if (!base || apply(setHas, reported, [name])) return;
+        const holder = base.holderPath ? holderOf(base.holderPath) : globalObj;
+        if (!holder || holder !== base.holder) return;
+        const prop = base.prop;
+        const desc = getOwnPropertyDescriptor(holder, prop);
+        if (!desc || !('value' in desc) || typeof desc.value !== 'function' || desc.value !== base.desc.value ||
+            !desc.writable || !desc.configurable) return;
+        let current = desc.value;
+        defineProperty(holder, prop, { __proto__: null, enumerable: desc.enumerable, configurable: true,
+            get: function() { return current; },
+            set: function(v) {
+                if (ownPropertyOnInstance(this, holder, prop, v)) return;
+                if (v !== current && !apply(setHas, reported, [name])) {
+                    apply(setAdd, reported, [name]);
+                    report(rule, 'targets', [name], callerOrigin());
+                }
+                current = v;
+            } });
+        base.desc = getOwnPropertyDescriptor(holder, prop);          // the accessor is ours: not a static finding
+        traps[name] = { __proto__: null, holder, read: () => current, write: (v) => { current = v; } };   // wrapOuter
+    }
+    function trapTargets() {
+        const rules = ownKeys(STATIC_TARGETS);
+        for (let r = 0; r < rules.length; r++) {
+            const names = STATIC_TARGETS[rules[r]];
+            for (let i = 0; i < names.length; i++) {
+                try { trapTarget(rules[r], names[i]); } catch { /* never the page's problem */ }
+            }
+        }
+    }
+
     function parseWrapper(current) {
         return function parse(text, reviver) {
             const result = apply(current, this, arguments);
@@ -859,14 +971,16 @@
     function arm() {
         if (armed) return;
         armed = true;
-        for (let i = 0; i < pending.length; i++) report(pending[i].rule, pending[i].kind, pending[i].items);
+        for (let i = 0; i < pending.length; i++) report(pending[i].rule, pending[i].kind, pending[i].items, pending[i].from);
         pending.length = 0;                                          // released
         compare();
+        try { trapTargets(); } catch { /* never the page's problem */ }   // 5.2.0 (FP1): after compare (it reports what is already replaced)
         try { dataWatch(); watchForSecrets(); }
         catch { logInfo(LOG_PREFIX + ' Tamper Guard: closer watching could not start on this page'); }
     }
 
     // ── Wiring (window, capture, document_start — C47) ──
+    try { ownExtensionHost = stackOrigin(false); } catch { /* origins then stay unknown for extensions */ }   // 5.2.0 (FP1)
     snapshot();
     startAddressWatch();                                             // 5.1.2: wraps nothing on an ordinary address
     apply(addListener, globalObj, [TG_ARM_EVENT, arm, true]);

@@ -23,6 +23,12 @@
 // blocks), and "another extension was installed or widened" (needs the `management` permission — C36: an added
 // permission disables the extension for every user until they re-approve it).
 //
+// `context` (5.2.0, FP2): the finding says the page CHANGED something (a replaced built-in, a hidden field, an
+// invisible frame), not that anything harmful happened. Context findings alone never warn
+// (data/constants.js TAMPER_CONTEXT_ONLY_MAX_SCORE); a replaced built-in's points also depend on WHO replaced it
+// (FP1, TAMPER_ORIGIN_FACTOR) and, on a known sign-in service's own page, every context finding's points do (FP4,
+// TAMPER_SIGN_IN_ORIGIN_FACTOR). Crypto and typing hooks are NOT context: each is a capture technique in itself.
+//
 // `ownWarning` (5.1.3): the protection whose own warning this finding comes from (see the last three rules).
 // `label`: the finding's name — on the Protections page's Tamper Protection list (5.1.3: plain, points on hover; the
 // 5.1.2 `listLabel` "Warn when …" names are gone: one finding alone no longer warns) and in the warning window's list.
@@ -66,7 +72,10 @@ export const TAMPER_RULE = Object.freeze({
   OBFUSCATED_CODE:    "tgObfuscatedCode",         // 5.1.3
   PASSWORD_FORM:      "tgPasswordForm",           // 5.1.3 issue 3 — own warning (warnPasswordForms)
   PAYMENT_SKIMMER:    "tgPaymentSkimmer",         // 5.1.3 issue 3 — own warning (warnPaymentSkimmer)
-  FAKE_SIGN_IN:       "tgFakeSignIn"              // 5.1.3 issue 3 — own warning (blockFakeSignInWindow)
+  FAKE_SIGN_IN:       "tgFakeSignIn",             // 5.1.3 issue 3 — own warning (blockFakeSignInWindow)
+  LATE_SCRIPT:        "tgLateScript",             // 5.2.0 (T2) — a new script host added after a credential form exists
+  YOUNG_DOMAIN:       "tgYoungDomain",            // 5.2.0 (T3) — a finding's destination/script host is a very new domain (RDAP)
+  RECENT_DOMAIN:      "tgRecentDomain"            // 5.2.0 (T3) — …a moderately new one
 });
 
 // What a report's `detail` carries (validated by core/tamper-guard.js; never a value the user typed).
@@ -84,11 +93,11 @@ export const TAMPER_ADDED_PROPS = Object.freeze({
 
 export const TAMPER_RULES = Object.freeze([
   // ── Static layer: a built-in is no longer the original ──
-  { id: TAMPER_RULE.DATA_PARSING, layer: TAMPER_LAYER.STATIC, points: 20,
+  { id: TAMPER_RULE.DATA_PARSING, layer: TAMPER_LAYER.STATIC, points: 20, context: true,
     label: "Data reading replaced",
     description: "The functions a page uses to read the data it receives (JSON) were replaced. Ad blockers' filter rules do this on purpose; on a bank page it can also mean the data you see is altered.",
     targets: ["JSON.parse", "JSON.stringify", "Response.prototype.json", "Response.prototype.text"] },
-  { id: TAMPER_RULE.NETWORK_HOOKS, layer: TAMPER_LAYER.STATIC, points: 10,
+  { id: TAMPER_RULE.NETWORK_HOOKS, layer: TAMPER_LAYER.STATIC, points: 10, context: true,
     label: "Network functions replaced",
     description: "The functions a page uses to send and receive data were replaced. Common: frameworks and site-monitoring scripts do this, so it is only noted.",
     targets: ["fetch", "XMLHttpRequest.prototype.open", "XMLHttpRequest.prototype.send", "XMLHttpRequest.prototype.response",
@@ -97,15 +106,15 @@ export const TAMPER_RULES = Object.freeze([
     // 5.1.3: blockWebAssembly no longer wraps fetch or XMLHttpRequest.open (it wraps Response.prototype.arrayBuffer,
     // not a target here, and the XHR `response` getter).
     wrappedBy: { "XMLHttpRequest.prototype.response": [PROTECTION_KEY.BLOCK_WEBASSEMBLY] } },
-  { id: TAMPER_RULE.FUNCTION_HOOKS, layer: TAMPER_LAYER.STATIC, points: 20,
+  { id: TAMPER_RULE.FUNCTION_HOOKS, layer: TAMPER_LAYER.STATIC, points: 20, context: true,
     label: "Core functions replaced",
     description: "How every function on the page is called or shown was replaced — a way to hide other changes.",
     targets: ["Function.prototype.toString", "Function.prototype.call", "Function.prototype.apply", "Function.prototype.bind"] },
-  { id: TAMPER_RULE.PROTOTYPE_POLLUTION, layer: TAMPER_LAYER.STATIC, points: 20,
+  { id: TAMPER_RULE.PROTOTYPE_POLLUTION, layer: TAMPER_LAYER.STATIC, points: 20, context: true,
     label: "Page objects changed",
     description: "A property was added to the base of every object on the page (prototype pollution) — it can change how the whole site behaves.",
     targets: [] },
-  { id: TAMPER_RULE.ARRAY_EXTENDED, layer: TAMPER_LAYER.STATIC, points: 10,
+  { id: TAMPER_RULE.ARRAY_EXTENDED, layer: TAMPER_LAYER.STATIC, points: 10, context: true,
     label: "Page lists extended",
     description: "A function was added to every list on the page. Old script libraries do this, so it is only noted.",
     targets: [] },
@@ -120,11 +129,11 @@ export const TAMPER_RULES = Object.freeze([
     label: "Typing intercepted",
     description: "How the page reads what you type into fields was replaced for every field — a way to capture what you type.",
     targets: ["HTMLInputElement.prototype.value"] },
-  { id: TAMPER_RULE.STORAGE_HOOKS, layer: TAMPER_LAYER.STATIC, points: 10,
+  { id: TAMPER_RULE.STORAGE_HOOKS, layer: TAMPER_LAYER.STATIC, points: 10, context: true,
     label: "Cookies or storage replaced",
     description: "How the page stores cookies or data was replaced. Cookie-consent tools do this, so it is only noted.",
     targets: ["Document.prototype.cookie", "Storage.prototype.getItem", "Storage.prototype.setItem"] },
-  { id: TAMPER_RULE.MANY_HOOKS, layer: TAMPER_LAYER.STATIC, points: 20,
+  { id: TAMPER_RULE.MANY_HOOKS, layer: TAMPER_LAYER.STATIC, points: 20, context: true,
     label: "Many functions replaced",
     description: "Several important built-in functions were replaced on the same page (counted by the service worker; the common low-point ones are not included).",
     targets: [] },
@@ -141,10 +150,10 @@ export const TAMPER_RULES = Object.freeze([
   { id: TAMPER_RULE.FORM_CHANGED, layer: TAMPER_LAYER.DYNAMIC, points: 60,
     label: "Sign-in or payment form redirected",
     description: "After the page loaded, a form with a password or card field was changed to send to a different site." },
-  { id: TAMPER_RULE.HIDDEN_CREDENTIAL, layer: TAMPER_LAYER.DYNAMIC, points: 20,
+  { id: TAMPER_RULE.HIDDEN_CREDENTIAL, layer: TAMPER_LAYER.DYNAMIC, points: 20, context: true,
     label: "Hidden password or card field",
-    description: "A password or card field was hidden as a trick — a hidden field named like one, or a field made invisible while the form around it is visible. Your browser may fill it in without you seeing it. Fields in closed menus or dialogs do not count." },
-  { id: TAMPER_RULE.INVISIBLE_FRAME, layer: TAMPER_LAYER.DYNAMIC, points: 10,
+    description: "A password or card field is on the page but made invisible (see-through, tiny) or moved off-screen while the form around it is visible. Your browser may fill it in without you seeing it. Fields that are not shown at all — the hidden fields sign-in pages keep for password managers — and fields in closed menus or dialogs only start closer watching." },
+  { id: TAMPER_RULE.INVISIBLE_FRAME, layer: TAMPER_LAYER.DYNAMIC, points: 10, context: true,
     label: "Invisible frame from another site",
     description: "An invisible frame from another site was added after the page loaded. Common for analytics, so it is only noted." },
   { id: TAMPER_RULE.INTEGRITY_REMOVED, layer: TAMPER_LAYER.DYNAMIC, points: 40,
@@ -195,6 +204,25 @@ export const TAMPER_RULES = Object.freeze([
     label: "Disguised code stopped", detailHead: "Stopped in:",
     description: "This page tried to run disguised code through eval(), Function() or a timer — the way skimmers and other malicious scripts hide. 3P Matrix stopped it.",
     sinks: ["eval", "Function", "setTimeout", "setInterval"] },
+  // 5.2.0 (T2, design doc "Late arrival next to a form") — a script host that was NOT on the page when watching
+  // began (security/tamper-guard-bridge.js scriptHosts, the same baseline as tgSuspiciousScript) is added AFTER a
+  // password/card field already exists; the host is already known not to be on the built-in or popular-sites list
+  // (security/tamper-guard-bridge.js noteScript / core/tamper-guard.js suspiciousScriptFinding filtering — reused,
+  // not duplicated). Small on its own (never warns alone); with tgSuspiciousScript or a domain-age finding it does.
+  { id: TAMPER_RULE.LATE_SCRIPT, layer: TAMPER_LAYER.DYNAMIC, points: 20,
+    label: "Late script after a sign-in form", detailHead: "Added from:",
+    description: "A script from a host not seen when this page started being watched was added only after a sign-in or payment field was already on the page — a sign of code injected once the page is ready to collect what you type." },
+  // 5.2.0 (T3, design doc "Domain age after a finding") — derived by the service worker (core/tamper-guard.js
+  // maybeCheckDomainAge), never reported by a page: once a finding already names a destination or script host, that
+  // host's registration age is looked up ONCE (checkRdap(), core/online-checks.js — reused as-is) and arrives as an
+  // ordinary later finding, updating an open window exactly as the download check's late VirusTotal answer does.
+  // Thresholds are the site check's own RDAP_YOUNG_DAYS / RDAP_RECENT_DAYS (data/constants.js).
+  { id: TAMPER_RULE.YOUNG_DOMAIN, layer: TAMPER_LAYER.DYNAMIC, points: 40,
+    label: "Newly registered domain", detailHead: "The domain:",
+    description: "A host this page sent data to, or loaded an unfamiliar script from, was registered only days ago (RDAP) — short-lived scam and skimmer infrastructure is usually very new." },
+  { id: TAMPER_RULE.RECENT_DOMAIN, layer: TAMPER_LAYER.DYNAMIC, points: 20,
+    label: "Recently registered domain", detailHead: "The domain:",
+    description: "A host this page sent data to, or loaded an unfamiliar script from, was registered only a few months ago (RDAP) — a weaker version of the same sign." },
   // 5.1.3 (issue 3, user decision 2026-11-24) — the protections under the tamper switch with a warning of their OWN.
   // They keep that warning (in-page for the password form, the red warning page for the other two) and are ALSO
   // recorded as a finding of TAMPER_OWN_WARNING_POINTS, so the page's risk rating, the popup's "This page" box and
@@ -227,9 +255,13 @@ export const TAMPER_RULE_OF_TARGET = Object.freeze(Object.fromEntries(
 // 5.1.3 — the own-warning rules: protection key → rule (core/tamper-guard.js recordOwnWarning).
 export const TAMPER_RULE_OF_OWN_WARNING = Object.freeze(Object.fromEntries(
   TAMPER_RULES.filter((r) => r.ownWarning).map((r) => [r.ownWarning, r.id])));
-// Rules the service worker derives itself — a page can never report them (5.1.3: + the own-warning rules).
+// Rules the service worker derives itself — a page can never report them through the generic onReport path
+// (5.1.3: + the own-warning rules; 5.2.0: + the domain-age findings, T3).
 export const TAMPER_DERIVED_RULES = Object.freeze([TAMPER_RULE.MANY_HOOKS, TAMPER_RULE.SECOND_CARD_FORM,
+                                                   TAMPER_RULE.YOUNG_DOMAIN, TAMPER_RULE.RECENT_DOMAIN,
                                                    ...Object.values(TAMPER_RULE_OF_OWN_WARNING)]);
+// 5.2.0 (FP2) — the context rules (see `context` above).
+export const TAMPER_CONTEXT_RULES = Object.freeze(TAMPER_RULES.filter((r) => r.context).map((r) => r.id));
 // Which rules a page may report.
 export const TAMPER_PAGE_RULES = Object.freeze(TAMPER_RULE_IDS.filter((id) => !TAMPER_DERIVED_RULES.includes(id)));
 // Distinct static targets of tampering-sign rules (data/constants.js TAMPER_SIGN_POINTS_MIN) that make MANY_HOOKS.

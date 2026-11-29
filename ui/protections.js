@@ -51,6 +51,8 @@ const LINE_SPLIT_RE = /\r\n|\r|\n/;                                  // 5.1.3: a
 const TAMPER_LIST_HEAD = "Signs of tampering — points add up to the page's risk rating";
 const TAMPER_WARNS_AT_ONCE = "warns at once";
 function tamperPointsText(points) { return `${points} points.`; }
+// 5.2.0 (FP2) — the tooltip's note on a context sign (core/tamper-guard.js tamperView `context`).
+const TAMPER_CONTEXT_NOTE = "Never warns on its own — only together with a sign of a dubious source or of data leaving the page.";
 // 5.1.3 (owner) — on these tabs the switch the other rows depend on gets a card of its own ABOVE their group, titled
 // here; while it is off the whole tab is shown off (TAB_OFF_CLASS on its panel: dependent ticks disabled and unticked,
 // the explanation and lists dimmed). UI only: core/policy.js already makes every dependent protection inactive.
@@ -58,6 +60,14 @@ const SWITCH_CARD_TITLE = Object.freeze({ [PROTECTION_TAB.TAMPER]: "Tamper prote
 // 5.1.6 (owner): tabs whose groups stand side by side (first group left, the extra one right) instead of one column.
 const SIDE_BY_SIDE_TABS = Object.freeze([PROTECTION_TAB.DOWNLOAD]);
 const TAB_OFF_CLASS = "tab-off";
+// 5.1.11 — explanation-window placement guard (placeTip): the row/window selectors, the two flip classes
+// (ui/protections.css .tip-up / .tip-left) and the CSS variable holding the min distance to the viewport edge
+// (read from the stylesheet, so the margin is declared once, in ui/protections.css :root).
+const TIP_ROW_SELECTOR = ".prot-item";
+const TIP_SELECTOR = ".p-tip";
+const TIP_UP_CLASS = "tip-up";
+const TIP_LEFT_CLASS = "tip-left";
+const TIP_EDGE_VAR = "--tip-edge";
 
 // ── Page state (guarded: null until the first model arrives) ─────────────────
 let model = null;                      // last options/protections model
@@ -68,6 +78,28 @@ function masterOffText(label) { return `Does nothing while “${label}” is off
 function send(type, extra = {}) {
   return chrome.runtime.sendMessage({ type, ...extra })
     .then((res) => { if (!res || !res.ok) throw new Error(res && res.error || "no response"); return res.data; });
+}
+
+// ── Explanation window placement (5.1.11) ────────────────────────────────────
+// The window opens below its row, left-aligned. Just before it shows (hover or keyboard focus) this checks it fits
+// the viewport and, when it does not, opens it above the row and/or right-aligned instead. Each call first clears
+// the previous flip (a row can move when the page scrolls or the window is resized), so no stale state is left;
+// nothing is kept between calls. ONE delegated listener pair for the whole page, added once at start-up.
+function tipEdgePx() {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(TIP_EDGE_VAR));
+  return Number.isFinite(v) ? v : 0;                                // guard: variable missing → no margin, still placed
+}
+
+function placeTip(event) {
+  const row = event.target instanceof Element ? event.target.closest(TIP_ROW_SELECTOR) : null;
+  const tip = row && row.querySelector(TIP_SELECTOR);
+  if (!tip) return;
+  tip.classList.remove(TIP_UP_CLASS, TIP_LEFT_CLASS);               // clear: measure from the default place
+  const edge = tipEdgePx();
+  const t = tip.getBoundingClientRect();
+  const r = row.getBoundingClientRect();
+  if (t.bottom > window.innerHeight - edge && r.top - edge >= t.height) tip.classList.add(TIP_UP_CLASS);
+  if (t.right > window.innerWidth - edge) tip.classList.add(TIP_LEFT_CLASS);
 }
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
@@ -101,9 +133,8 @@ function buildProtGroup(g) {
       text.append(why);
     }
     lab.append(...(num ? [cb, num, text] : [cb, text]));
-    // Hover/focus tooltip with what this protection does (data/protections.js' own description field —
-    // never a copy typed here, C39a). CSS caps it to 3 lines (-webkit-line-clamp) as a guard against any
-    // future description running long.
+    // Hover/focus explanation window with what this protection does (data/protections.js' own description field —
+    // never a copy typed here, C39a). 5.1.11: never cut off (no line cap); placeTip() keeps it on screen.
     if (it.description) {
       const tip = document.createElement("span"); tip.className = "p-tip"; tip.textContent = it.description;
       tip.setAttribute("role", "tooltip");
@@ -156,7 +187,7 @@ function tamperRow(r) {
     label.append(note);
   }
   const tip = document.createElement("span"); tip.className = "p-tip"; tip.setAttribute("role", "tooltip");
-  tip.textContent = `${r.description} ${tamperPointsText(r.points)}`;
+  tip.textContent = `${r.description} ${tamperPointsText(r.points)}${r.context ? ` ${TAMPER_CONTEXT_NOTE}` : ""}`;
   item.append(label, tip);
   return item;
 }
@@ -487,6 +518,8 @@ async function resetSettings() {
 
 document.addEventListener("DOMContentLoaded", async () => {
   fillDerivedText(document);
+  document.addEventListener("mouseover", placeTip);                 // 5.1.11: explanation windows stay on screen
+  document.addEventListener("focusin", placeTip);
   buildDownloadControls();
   bindDownloadControls();
   for (const t of Object.values(TAB)) $(TAB_BTN_ID[t]).addEventListener("click", () => showTab(t));
@@ -514,3 +547,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 window.addEventListener("pagehide", releaseStatus);          // release status timers with the page
+window.addEventListener("pagehide", () => {                   // 5.1.11: release the placement listeners with the page
+  document.removeEventListener("mouseover", placeTip);
+  document.removeEventListener("focusin", placeTip);
+});

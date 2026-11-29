@@ -9,7 +9,7 @@
 // Public interface:
 //   hasOpenWarning(tabId)          — a warning window is open (or opening) for this tab
 //   showWarning(w)                 — Promise<bool>; opens the tab's window or updates the open one;
-//                                    w = { tabId, site, rating, score, sensitive, signals: [{ rule, kind, items }] }
+//                                    w = { tabId, site, rating, score, sensitive, signals: [{ rule, kind, items, points }] }
 //   warningModel(id)               — the window's model (texts from data/tamper-rules.js), or null
 //   warningRecord(id)              — { tabId, site } for an action, or null
 //   closeWarning(id)               — Promise — closes the window and releases the record
@@ -48,7 +48,9 @@ export function hasOpenWarning(tabId) { return _byTab.has(tabId); }
 // Only the known rules, with bounded items — the window never shows anything the rules table does not name.
 function cleanSignals(signals) {
   return (Array.isArray(signals) ? signals : []).filter((s) => s && TAMPER_RULE_BY_ID[s.rule])
-    .map((s) => ({ rule: s.rule, kind: s.kind, items: (Array.isArray(s.items) ? s.items : []).slice(0, TAMPER_DETAIL_ITEMS_MAX) }));
+    .map((s) => ({ rule: s.rule, kind: s.kind, items: (Array.isArray(s.items) ? s.items : []).slice(0, TAMPER_DETAIL_ITEMS_MAX),
+                   // 5.2.0: the counted points (core/tamper-guard.js findingPoints); the table's when none were passed
+                   points: Number.isFinite(s.points) ? s.points : TAMPER_RULE_BY_ID[s.rule].points }));
 }
 function fill(rec, w) {
   rec.site = w.site;
@@ -96,7 +98,8 @@ export function warningModel(id) {
     critical, countdownS: critical ? 0 : TAMPER_COUNTDOWN_S,
     signals: w.signals.map((s) => {
       const rule = TAMPER_RULE_BY_ID[s.rule];
-      return { rule: s.rule, label: rule.label, description: rule.description, points: rule.points,
+      // 5.2.0 (FP1/FP4): the points this finding counted on this page (its origin may lower them), not the table's.
+      return { rule: s.rule, label: rule.label, description: rule.description, points: s.points,
                detailKind: s.kind, detailHead: rule.detailHead || "", items: s.items.slice() };
     })
   };

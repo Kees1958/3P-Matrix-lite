@@ -12,6 +12,53 @@ analysis documents in this folder.
 
 ---
 
+## 5.2.0
+Compare at 5.1.10. Changed zips: extension, tools, docs. Includes 5.1.11 (submitted to CWS 2026-11-28) and 5.1.12
+(never released on its own). Built from the owner's tested 5.2.x extension build; this entry was written from the
+code difference against 5.1.10 and the project design docs "3P Matrix — design draft: 2026 threat signals" and
+"3P Matrix — design: Tamper false positives on sign-in pages".
+
+- **Tamper false positives on sign-in pages (owner report 2026-11-29: Google developer-console sign-in rated
+  Suspicious, 50 points: hidden password field 20 + data reading replaced 20 + network functions replaced 10).**
+  - FP1 hook origin: `security/tamper-guard-page.js` turns every still-original, writable, configurable function
+    target into an accessor on armed pages (`trapTargets`; Function.prototype call/apply/bind/toString skipped as hot
+    paths, `guardData` keeps JSON.parse/Response.prototype.json). An assignment is reported at once with `from` = the
+    first non-3PM stack frame's host or the token `extension` (`callerOrigin`; unknown under a page-set
+    Error.prepareStackTrace). Assignments on an instance stay on the instance (also fixed in `guardData`);
+    `wrapOuter` writes through a trap. `core/tamper-guard.js originOf` → SITE/OTHER/EXTENSION/UNKNOWN,
+    × `TAMPER_ORIGIN_FACTOR`, highest factor of a finding's reports counts; an OTHER host goes through
+    `suspiciousScriptFinding` (T1/T3 reuse). Known gap: inline-injected extension code looks like the page's own.
+  - FP2: registry flag `context: true`; `scoreOf` caps context-only pages at `TAMPER_CONTEXT_ONLY_MAX_SCORE`
+    (Suspicious − 1, derived). Own-warning findings count as evidence.
+  - FP3: bridge `hiddenKindOf` — NOT_SHOWN (type=hidden, display:none, visibility:hidden) = trigger only (`hidden`);
+    SHOWN_INVISIBLE = finding (`hiddenShown`, and the observer path).
+  - FP4: `TAMPER_SIGN_IN_SERVICES` (google, microsoft, apple, yahoo; exact https hosts; owner groups, country
+    domains via `TAMPER_OWNER_COUNTRY_SUFFIX_RE`; no tenant hosts, no user-content domains). `isOwnSite` replaces
+    every own-site test (destinations, suspicious/late script hosts, hook origin); context findings on such a page
+    use `TAMPER_SIGN_IN_ORIGIN_FACTOR`.
+  - Consumers: the warning window shows counted points (`warningOf` → `core/tamper-warnings.js` `points`); the
+    Protections page tooltip notes context signs; popup only shows Suspicious+ (unchanged).
+- **2026 threat signals (design draft of 2026-11-28):** T1 generic-infrastructure script hosts
+  (`TAMPER_GENERIC_INFRA_MIN_PARTS`), T2 `tgLateScript`, T3 `tgYoungDomain`/`tgRecentDomain` via the exported
+  `checkRdap()` of `core/online-checks.js`, T4 effective opacity (`INVISIBLE_MAX_OPACITY`), S1
+  `blockInvisibleFormFocus`, S3 wallet-address swap in `blockClickFix` (`PAGE_SCAM_KIND.WALLET_SWAP`). S2
+  (double-click swap) built and removed; F1 (level-4 "cdn" allowance) kept, relying on T1–T3.
+- **5.1.11:** Protections-page explanation windows (MalwareTips report: no line cap, 420px, `placeTip()` placement
+  guard, listeners released with the page); long hosts cut with a hover title (popup, matrix); download trust by file
+  or page via DS 3.6.1's shared `DownloadTrust.isTrustedByFileOrPage` (levels 1–3 only); `data/suspicious-hosting.js`
+  deleted with its references (tools/check-magic-numbers.mjs, tools/data-sources.json, ARCHITECTURE.md,
+  THIRD_PARTY_LICENSES.md, HostList.js header).
+- **Lists (minor version):** abused TLDs 2026.1129.0835.44; PSL and platform suffixes from one fresh snapshot;
+  host-risk list re-merged from fresh sources; top sites CrUX 202610 (unchanged); RDAP ccTLDs from the cached IANA
+  bootstrap 2026-10-22 (data.iana.org was not reachable from the build environment).
+
+**tools 5.2.0:** test-tamper-guard.mjs — FP1–FP4 cases, `ORIGIN_EXTENSION` copy check, existing factor/MANY_HOOKS
+cases use a 20-point evidence sign (tgLateScript) since context signs alone are capped; e2e-tamper-guard.mjs — the
+payment-page badge cases use a late unknown script (`HOST_LATE`), `/login/hidden-type` expects no hidden-field sign
+(FP3), a replaced JSON.parse alone gives no "?"; check-magic-numbers.mjs and data-sources.json without the deleted
+list file; data-sources.json lists recorded for 5.2. Note: the owner's local 5.1.11/5.1.12 tools (the T1–S3 browser
+tests) were not available for this release; their unit coverage here is test-tamper-guard.mjs.
+
 ## 5.1.10
 Compare at 5.1.9. Changed zips: extension, tools, docs. Ported from Safe Surfing Sentinel 1.0.1→1.0.2.
 

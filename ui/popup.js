@@ -138,6 +138,7 @@ function render() {
   $("startupSelect").style.borderColor = m.levelInfo[m.startupLevel - 1].color;
 
   $("siteHost").textContent = m.host || "—";
+  $("siteHost").title = m.host || "";                       // 5.1.11: a long host is cut with "…" (CSS .site-host) — full name on hover
   const zone = $("siteZone");
   const saferRelevant = m.saferRegionsRelevant;             // from the view model (core/policy.js)
   zone.hidden = !saferRelevant || !m.scorable;
@@ -177,7 +178,8 @@ function render() {
   $("bullets").replaceChildren(...bulletsFor(m).map((b) => {
     const row = el("div", "bullet");
     const dot = el("span", "b-dot"); dot.style.background = b.c;
-    row.append(dot, el("span", "b-text", b.t));
+    const text = el("span", "b-text", b.t); text.title = b.t;   // 5.1.11: cut with "…" if ever too long — full line on hover
+    row.append(dot, text);
     return row;
   }));
 

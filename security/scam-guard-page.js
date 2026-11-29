@@ -427,6 +427,9 @@
     // Kept equal by tools/check-shipped-terms.mjs (fails on any difference).
     const LOG_PREFIX = '[3PMCF]';
     const CLICKFIX_BLOCKED_EVENT = '3pmcf-clickfix-blocked';
+    // 5.2.0 (S3) — event name in security/wallet-swap-bridge.js (part of scam-guard-bridge.js): kept equal by
+    // tools/check-shipped-terms.mjs.
+    const WALLET_SWAP_BLOCKED_EVENT = '3pmcf-wallet-swap-blocked';
     try {
         // ── Captured builtins (C35) ──────────────────────────────────────
         const reflectApply = Reflect.apply;
@@ -438,6 +441,9 @@
         const strReplace = String.prototype.replace;
         const toStr = String;
         const logWarn = console.warn.bind(console);
+        // 5.2.0 (S3) — to read the user's own selection at the moment of a clipboard write (never anything else).
+        const windowGetSelection = window.getSelection;
+        const selectionToString = Selection.prototype.toString;
         const textContentGet = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent').get;
         const dispatch = EventTarget.prototype.dispatchEvent;
         const CustomEventCtor = CustomEvent;
@@ -529,6 +535,58 @@
         ];
         const PLUS_SPACING = /\s*\+\s*/g;
 
+        // 5.2.0 (S3) — Wallet address swap: the user's own copied crypto address replaced by a different one of the
+        // same format before it reaches the clipboard (seen in the Optimizely incident). Shape-only (no per-chain
+        // checksum — EIP-55/base58check need a hash this content script does not carry); covers the two formats most
+        // reports name: EVM-style hex addresses (ETH and EVM-compatible chains) and Bitcoin addresses (legacy
+        // base58 and bech32/bech32m). "Needs prototype" per the design doc — revisit if real false alarms turn up.
+        const WALLET_FORMAT = Object.freeze({ EVM: 'evm', BTC: 'btc' });
+        const EVM_ADDRESS_RE = /0x[0-9a-f]{40}/i;
+        const BASE58_CHARS = 'A-HJ-NP-Za-km-z1-9';                         // base58: no 0, O, I, l
+        const BTC_LEGACY_RE = new RegExp(`[13][${BASE58_CHARS}]{25,34}`);
+        const BTC_BECH32_RE = /bc1[ac-hj-np-z02-9]{25,59}/i;               // bech32/bech32m: no 1, b, i, o after bc1
+        const MAX_SELECTION_CHARS = 512;                                   // a selected address is short
+
+        // → { format, address } for the first wallet-shaped token in `text`, else null.
+        function addressOf(text) {
+            if ( typeof text !== 'string' || text === '' ) { return null; }
+            const head = reflectApply(strSlice, text, [ 0, MAX_INSPECTED_CHARS ]);
+            let m = reflectApply(regexExec, EVM_ADDRESS_RE, [ head ]);
+            if ( m !== null ) { return { format: WALLET_FORMAT.EVM, address: lower(m[0]) }; }
+            m = reflectApply(regexExec, BTC_BECH32_RE, [ head ]);
+            if ( m !== null ) { return { format: WALLET_FORMAT.BTC, address: lower(m[0]) }; }
+            m = reflectApply(regexExec, BTC_LEGACY_RE, [ head ]);
+            if ( m !== null ) { return { format: WALLET_FORMAT.BTC, address: m[0] }; }      // base58 is case-sensitive
+            return null;
+        }
+
+        // → { from, to } when the write swaps the user's own selected address for a different one of the same
+        // format, else null. "A copy button with no selection is never judged" (design doc): nothing to compare
+        // against when the selection itself holds no address.
+        function looksLikeWalletSwap(writtenText) {
+            let selText = '';
+            try { selText = toStr(reflectApply(selectionToString, reflectApply(windowGetSelection, window, []), [])); }
+            catch { return null; }
+            const selAddr = addressOf(reflectApply(strSlice, selText, [ 0, MAX_SELECTION_CHARS ]));
+            if ( selAddr === null ) { return null; }
+            const writtenAddr = addressOf(writtenText);
+            if ( writtenAddr === null || writtenAddr.format !== selAddr.format || writtenAddr.address === selAddr.address ) {
+                return null;
+            }
+            return { from: selAddr.address, to: writtenAddr.address };
+        }
+
+        let warnedWallet = false;            // guard: the warning is requested once per page
+
+        function walletBlocked() {
+            logWarn(`${LOG_PREFIX} clipboard write blocked — a copied wallet address was swapped for a different one. ` +
+                'Your own copy was kept. If this site is legitimate, add it to the 3P Matrix allow list (Options) to stop this check there.');
+            if ( warnedWallet ) { return; }
+            warnedWallet = true;
+            try { reflectApply(dispatch, doc, [ new CustomEventCtor(WALLET_SWAP_BLOCKED_EVENT) ]); }
+            catch { /* the block stands; only the warning is lost */ }
+        }
+
         let warned = false;                  // guard: the warning is requested once per page
 
         function lower(s) { return reflectApply(strToLowerCase, s, []); }
@@ -591,11 +649,16 @@
             clipboard.writeText = new Proxy(clipboard.writeText, {
                 __proto__: null,
                 apply(target, thisArg, args) {
-                    const matched = looksLikeClickFix(toStr(args[0]));
+                    const text = toStr(args[0]);
+                    const matched = looksLikeClickFix(text);
                     if ( matched !== null ) {
                         blocked(matched, 'writeText');
                         // Resolve, not reject: a rejection is a signal the
                         // page can branch on to try another route.
+                        return Promise.resolve();
+                    }
+                    if ( looksLikeWalletSwap(text) !== null ) {
+                        walletBlocked();
                         return Promise.resolve();
                     }
                     return reflectApply(target, thisArg, args);
@@ -618,6 +681,7 @@
                             const text = await (await item.getType('text/plain')).text();
                             const matched = looksLikeClickFix(text);
                             if ( matched !== null ) { blocked(matched, 'write'); return; }
+                            if ( looksLikeWalletSwap(text) !== null ) { walletBlocked(); return; }
                         }
                     } catch {
                         // Unreadable item: fall through and let it proceed
@@ -635,11 +699,19 @@
         window.addEventListener('copy', ev => {
             const dt = ev.clipboardData;
             if ( dt === null || typeof dt?.getData !== 'function' ) { return; }
-            const matched = looksLikeClickFix(dt.getData('text/plain'));
-            if ( matched === null ) { return; }
-            blocked(matched, 'copy event');
-            ev.preventDefault();
-            ev.stopImmediatePropagation();
+            const text = dt.getData('text/plain');
+            const matched = looksLikeClickFix(text);
+            if ( matched !== null ) {
+                blocked(matched, 'copy event');
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+                return;
+            }
+            if ( looksLikeWalletSwap(text) !== null ) {
+                walletBlocked();
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+            }
         }, true);
 
         // ── 4. macOS Script Editor links: 5.1.5 (owner) moved to security/scam-guard-mac.js, registered on macOS

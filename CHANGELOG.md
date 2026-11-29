@@ -3,6 +3,32 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 5.2.0
+Includes the changes of 5.1.11 and 5.1.12 (5.1.11 was submitted to the Chrome Web Store; 5.1.12 was never released on its own).
+
+**Fewer false tamper warnings (sign-in pages)**
+- **Fixed: signing in to Google (e.g. the Google developer console) gave a "This page shows signs of tampering" warning.** Signs that only show a page *changed* something — replaced built-in functions, a hidden password field, an invisible frame — no longer warn on their own. They count only next to a real sign, such as your data being sent to another site or a script from a dubious source.
+- **Who made the change now counts.** On a closely watched page, 3P Matrix records which script replaced a built-in function: the site's own code counts half, another site's code or an extension counts fully, and another site's script is also checked as a possibly suspicious script.
+- **Hidden fields that sign-in pages keep for password managers** (fields not shown at all) only start closer watching; a field that is drawn but made invisible or moved off-screen is still a sign.
+- **Known sign-in services recognised** (Google, Microsoft, Apple, Yahoo — on their exact sign-in addresses, https only): their own domains count as the same site there. Your password or a code sent anywhere else still gives a critical warning.
+- **The warning window shows the points each sign actually counted.** On the Protections page, the explanation of these signs says they never warn on their own.
+
+**New protections against this year's attacks (Tamper and Scam protection)**
+- **Script hosts with a generic "helper" name** (such as cdn-cookie.com) now count as "Script from a suspicious domain".
+- **New sign: a script from an unknown site added after a sign-in or payment form is on the page.**
+- **New signs: a script host or data destination with a newly registered domain** — looked up only after something else was found, never slowing a page.
+- **Almost-invisible forms** (opacity 0.001) now count as hidden fields.
+- **New Scam protection: "Block invisible sign-in forms from triggering your password manager"** — a hidden password or card field can no longer grab focus to open your password manager's fill menu.
+- **"Block ClickFix-style clipboard hijacking scams" also blocks a page from swapping a crypto wallet address you copied.**
+
+**From 5.1.11**
+- **Fixed: some explanations on the Protections page were cut off** (user report, MalwareTips). Explanation windows are wider, never cut off and stay on screen.
+- **Long site names** in the popup and matrix are cut with "…" and shown in full on hover.
+- **Downloads:** at levels 1–3, a file from a trusted page is trusted even when it is served from another address (e.g. SharePoint/OneDrive zips). Levels 4–5 never widen trust.
+- **The old "suspicious hosting" list file is gone** (it no longer blocked anything since 5.1.10); that list still feeds the risk score.
+
+**Lists refreshed for 5.2:** abused TLDs, public suffix list, platform suffixes, host-risk list.
+
 ## 5.1.10
 - **Two domain-list hard blocks are now risk-score signals only, not outright blocks:** "Block 3P requests to raw IPs, odd ports or DDNS hosts" no longer blocks DDNS/free-hosting domains by list membership (raw IPs and odd ports still blocked, unchanged); "Block 3P WebAssembly from dubious or non-safer-region hosts" no longer blocks WebAssembly by that same list. A domain being on a reputation list says something about a shared platform, not about this specific request — so it now only feeds the site-visit and download risk scores, same as every other domain-reputation list already did.
 - **Fixed: an unusual-port block also caught :80 and :8080**, which are common and no longer meant to be flagged (ports 443 and 8443 are the two "usual" explicit ports).

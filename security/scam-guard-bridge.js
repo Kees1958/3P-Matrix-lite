@@ -60,6 +60,101 @@
         chrome.runtime.sendMessage({ type: MSG_PAGE_SCAM_BLOCKED, kind: PAGE_SCAM_CLICK_FIX })
             .catch((err) => console.warn(LOG_PREFIX, 'ClickFix warning could not be opened', err));
     }, true);
+
+    // 5.2.0 (S3) — WALLET_SWAP_BLOCKED_EVENT = security/scam-guard-page.js's own copy (MAIN-world Proxy on the
+    // clipboard write, cannot import), PAGE_SCAM_WALLET_SWAP = data/page-scam-reasons.js PAGE_SCAM_KIND.WALLET_SWAP;
+    // kept equal by tools/check-shipped-terms.mjs.
+    const WALLET_SWAP_BLOCKED_EVENT = '3pmcf-wallet-swap-blocked';
+    const PAGE_SCAM_WALLET_SWAP = 'walletSwap';
+    let walletSwapSent = false;                           // guard: one warning request per page
+
+    window.addEventListener(WALLET_SWAP_BLOCKED_EVENT, () => {
+        if (walletSwapSent) return;
+        walletSwapSent = true;
+        chrome.runtime.sendMessage({ type: MSG_PAGE_SCAM_BLOCKED, kind: PAGE_SCAM_WALLET_SWAP })
+            .catch((err) => console.warn(LOG_PREFIX, 'wallet-swap warning could not be opened', err));
+    }, true);
+})();
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+// ── part: invisible-form-focus-guard.js (5.2.0, new — blockInvisibleFormFocus, S1) ──
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+/*
+ * DOM-based extension clickjacking (Marek Tóth, DEF CON 33): a page hides a password/card field (near-zero
+ * opacity), focuses it by script so a password manager's fill menu opens, hides or covers that menu, then waits
+ * for the next click — meant for the menu — to land on the page's own button instead.
+ * Action: a password/card field that receives focus while effectively transparent to the user loses focus again
+ * at once (bounded: BLUR_ATTEMPTS_MAX per page) — the fill menu closes before the click can land on it.
+ * Reporting: none from here. If Tamper protection is also on, its own "Hidden password or card field" sign
+ * (tgHiddenCredential, security/tamper-guard-bridge.js) already explains the page via the toolbar icon — the same
+ * field this rule acts on is exactly what that sign already looks for (one registry: no duplicate sign here).
+ * Limit (stated in the design): 3PM cannot see or intercept a click inside another extension's own menu, and a
+ * *visible* form with only the menu hidden is not caught by this rule.
+ * Reuse: the opacity formula and its threshold are T4's own (security/tamper-guard-bridge.js effectiveOpacity,
+ * INVISIBLE_MAX_OPACITY / OPACITY_ANCESTORS_MAX) and CARD_SELECTOR/CREDENTIAL_SELECTOR, copied here — a content
+ * script cannot share state (or import) across files; kept equal by hand (string constants are additionally
+ * checked by tools/check-shipped-terms.mjs SHARED_SCRIPT_CONSTS).
+ * Cost: one focusin listener (capture, document_start — runs before any page script); the opacity walk runs only
+ * for an element that already matches CREDENTIAL_SELECTOR.
+ * False positive fixed 2026-11-28 (reported live on a Google sign-in): a single opacity read at the instant of
+ * focus cannot tell a deliberate hide from a legitimate step-transition animation (e.g. a sign-in page sliding
+ * its password step in and autofocusing the field before the fade/slide finishes) — exactly the "fade-in
+ * animations" risk this design already named for T4's OWN periodic check, which is why T4 requires its finding
+ * to hold on two consecutive checks before it is reported (security/tamper-guard-bridge.js). S1 reused T4's
+ * opacity formula but not that safeguard, acting on one instantaneous read. Fixed by requiring the same thing
+ * here: a CONFIRM_DELAY_MS-later re-read that is still at or below threshold AND has not risen since the first
+ * read (a genuine transition's opacity climbs; a deliberate hide's does not) before the field is blurred.
+ */
+'use strict';
+(function(){
+    'use strict';
+    // ── Settings (one place) ──
+    const INVISIBLE_MAX_OPACITY = 0.1;
+    const OPACITY_ANCESTORS_MAX = 20;
+    const CARD_SELECTOR = 'input[autocomplete^="cc-"], input[name*="cardnumber" i], input[name*="card_number" i], input[id*="cardnumber" i], input[name*="ccnum" i], input[name*="cvc" i], input[name*="cvv" i]';
+    const CREDENTIAL_SELECTOR = 'input[type="password"], ' + CARD_SELECTOR;
+    const BLUR_ATTEMPTS_MAX = 20;          // guard: bounded — a page endlessly refocusing is not fought forever
+    // How long a low-opacity moment must hold before it is treated as a deliberate hide rather than a legitimate
+    // fade-in/slide-in transition still in flight. Short enough that a real attack (which keeps the field hidden
+    // for as long as the fill-menu trick needs) is still defused well before a human can click; long enough for
+    // an ordinary UI step-transition (typically well under this) to finish and raise the opacity back up.
+    const CONFIRM_DELAY_MS = 150;
+
+    let attemptsLeft = BLUR_ATTEMPTS_MAX;
+    let pendingTimer = null;        // guard: at most one confirm-check in flight; cleared below before every re-arm
+
+    function effectiveOpacity(el) {
+        let product = 1;
+        let node = el;
+        for (let i = 0; i < OPACITY_ANCESTORS_MAX && node && node.nodeType === Node.ELEMENT_NODE; i++) {
+            const o = Number(getComputedStyle(node).opacity);
+            if (Number.isFinite(o)) product *= o;
+            if (product <= INVISIBLE_MAX_OPACITY) return product;
+            node = node.parentElement;
+        }
+        return product;
+    }
+
+    function clearPending() {
+        if (pendingTimer !== null) { clearTimeout(pendingTimer); pendingTimer = null; }
+    }
+
+    window.addEventListener('focusin', (e) => {
+        if (attemptsLeft <= 0) return;
+        const el = e.target;
+        if (!el || typeof el.matches !== 'function' || !el.matches(CREDENTIAL_SELECTOR)) return;
+        const firstRead = effectiveOpacity(el);
+        if (firstRead > INVISIBLE_MAX_OPACITY) return;
+        clearPending();
+        pendingTimer = setTimeout(() => {
+            pendingTimer = null;
+            if (document.activeElement !== el) return;                       // moved on its own; nothing to defuse
+            const secondRead = effectiveOpacity(el);
+            if (secondRead > INVISIBLE_MAX_OPACITY || secondRead > firstRead) return;   // now visible, or rising: a transition
+            attemptsLeft--;
+            try { el.blur(); } catch { /* the field stays focused; nothing else to do */ }
+        }, CONFIRM_DELAY_MS);
+    }, true);
 })();
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════

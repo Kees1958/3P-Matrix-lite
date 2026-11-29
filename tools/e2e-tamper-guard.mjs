@@ -42,6 +42,8 @@ const LOCAL_ADDRESS = "127.0.0.1";
 const HOST_A = "shop-a.test";                       // the page under test
 const HOST_B = "collector-b.test";                  // "another site"
 const HOST_FAKE_CDN = "jquery-cdn.net";             // 5.1.2: a script host that imitates a provider (mapped locally)
+const HOST_LATE = "late-vendor.test";                 // 5.2.0: an unknown script host added late (tgLateScript, 20 points)
+const LATE_SCRIPT_DELAY_MS = 2500;                    // > the bridge's LATE_SCRIPT_MIN_MS after watching began
 const XSS_PAYLOAD = "<img src=x onerror=window.xssRan=1>";     // 5.1.2: script code in an address
 const SW_SETTLE_MS = 1500;                          // first rule/script apply after install
 const APPLY_SETTLE_MS = 1500;                       // a level/protection change re-registers scripts
@@ -56,8 +58,10 @@ const EDITED_FIELD = "price";
 // What chrome.action.getBadgeText returns while Chrome shows its own block count (displayActionCountAsBadgeText).
 const CHROME_COUNT_RE = /ActionCount/;
 // 5.1.3 (issue 4): the hidden-field trigger pages — path → expected: true = hidden as a trick (arms), false = layout.
+// 5.2.0 (FP3): HIDDEN_NOT_SHOWN = a field not shown at all — arms (trigger), but is no "Hidden password or card field" sign.
+const HIDDEN_NOT_SHOWN = "notShown";
 const HIDDEN_FIELD_CASES = Object.freeze({
-  "/login/hidden-type":  true,    // <input type=hidden name=password>
+  "/login/hidden-type":  HIDDEN_NOT_SHOWN,   // <input type=hidden name=password> — 5.2.0 (FP3): arms, but no finding
   "/login/transparent":  true,    // a password field with opacity 0 in a visible form
   "/login/off-page":     true,    // a password field placed far off the page
   "/login/closed-menu":  false,   // the whole sign-in form inside a closed (display:none) menu
@@ -103,6 +107,10 @@ const DOM_PAGE = `<!doctype html><title>dom</title><div id="out"></div>
       <script>document.getElementById("out").innerHTML = decodeURIComponent(location.hash.slice(1));</script>`;
 const PACKED_PAGE = `<!doctype html><title>packed</title><p>packed<script>window.runPacked = () => { try { eval(${JSON.stringify(PACKED)}); } catch {} };</script>`;
 
+function lateScript(port) {
+  return `setTimeout(() => { const s = document.createElement("script"); s.src = "http://${HOST_LATE}:${port}/late.js";
+    document.head.append(s); }, ${LATE_SCRIPT_DELAY_MS});`;
+}
 function buildPages(port) {
   const other = (path) => `http://${HOST_B}:${port}${path}`;
   return Object.freeze({
@@ -114,10 +122,12 @@ function buildPages(port) {
     // same page with that provider's frame visible (a real card form).
     // 5.1.7: the hidden frame holds a normal-sized frame of its own (like Stripe's m-outer → m.stripe.network).
     "/nest": `<!doctype html><title>nest</title><iframe src="http://${PAY_HOST}:${port}/frame"></iframe>`,
-    "/article-hidden-pay": `<!doctype html><title>article</title><p>news<iframe src="http://${PAY_HOST}:${port}/nest"
-      style="position:fixed;top:0;left:0;width:100%;height:1px;border:0;visibility:hidden"></iframe><script>${JSON_EDIT}</script>`,
-    "/article-pay": `<!doctype html><title>article</title><p>news<iframe src="http://${PAY_HOST}:${port}/frame"
-      width="300" height="80"></iframe><script>${JSON_EDIT}</script>`,
+    // 5.2.0 (FP2): a replaced JSON.parse alone no longer marks a page, so the sign used to tell a payment page is a
+    // 20-point evidence sign instead: an unknown script added late next to a sign-in field (tgLateScript, × 1.5 = "?").
+    "/article-hidden-pay": `<!doctype html><title>article</title><p>news<input type="password" name="pw"><iframe src="http://${PAY_HOST}:${port}/nest"
+      style="position:fixed;top:0;left:0;width:100%;height:1px;border:0;visibility:hidden"></iframe><script>${lateScript(port)}</script>`,
+    "/article-pay": `<!doctype html><title>article</title><p>news<input type="password" name="pw"><iframe src="http://${PAY_HOST}:${port}/frame"
+      width="300" height="80"></iframe><script>${lateScript(port)}</script>`,
     // 5.1.2: the card field has an ordinary name (only its VALUE says card); the data leaves in an image address.
     "/checkout/image": `<!doctype html><title>pay</title><form onsubmit="return false"><input id="num" name="payment[number]">
       <button id="pay">Pay</button></form>
@@ -178,7 +188,7 @@ try {
     headless: false, executablePath: arg("chromium") || undefined,
     args: ["--headless=new", `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
            `--host-resolver-rules=MAP ${HOST_A} ${LOCAL_ADDRESS}, MAP ${HOST_B} ${LOCAL_ADDRESS}, ` +
-           `MAP ${PAY_HOST} ${LOCAL_ADDRESS}, MAP ${HOST_FAKE_CDN} ${LOCAL_ADDRESS}`]
+           `MAP ${PAY_HOST} ${LOCAL_ADDRESS}, MAP ${HOST_FAKE_CDN} ${LOCAL_ADDRESS}, MAP ${HOST_LATE} ${LOCAL_ADDRESS}`]
   });
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent("serviceworker");
@@ -243,9 +253,10 @@ try {
   let warnP = nextWarning(NO_WINDOW_WAIT_MS);
   let pg = await open(HOST_A, "/checkout");
   let w = await warnP;
-  ok("checkout page, JSON.parse replaced: Suspicious at level 2 — no window", !w);
-  const markedText = await badgeOf(url(HOST_A, "/checkout"), C.BADGE_TEXT.SUSPECT);
-  ok("…only the toolbar badge: \"?\" (Suspicious)", markedText === C.BADGE_TEXT.SUSPECT, markedText);
+  ok("checkout page, JSON.parse replaced: no window", !w);
+  await sleep(ARM_SETTLE_MS);
+  const markedText = await badgeNow(url(HOST_A, "/checkout"));
+  ok("5.2.0 (FP2): …a replaced JSON.parse alone is a context sign — no \"?\" either (Chrome's own count)", isChromeCount(markedText), markedText);
   warnP = nextWarning();
   const parsed = await pg.evaluate(() => window.doParse());
   ok("the page still gets the replaced function's result (Tamper Guard never changes it)", parsed[EDITED_FIELD] === 0, parsed);
@@ -298,7 +309,7 @@ try {
   await pg.close();
 
   // ── 5.1.6 (CNN): a payment provider's hidden helper frame does not make a news page a payment page ──
-  // (the replaced JSON.parse is Suspicious on a payment page at level 2 — the "?" badge — and only noted elsewhere)
+  // (5.2.0: the late unknown script is Suspicious on a payment page at level 2 — the "?" badge — and not watched elsewhere)
   pg = await open(HOST_B, "/article-hidden-pay");
   await sleep(ARM_SETTLE_MS);
   const hiddenPay = await badgeNow(url(HOST_B, "/article-hidden-pay"));
@@ -449,7 +460,12 @@ try {
     warnP = nextWarning(trick ? WINDOW_TIMEOUT_MS : NO_WINDOW_WAIT_MS);
     await pg.evaluate(() => window.doParse());
     w = await warnP;
-    if (trick) {
+    if (trick === HIDDEN_NOT_SHOWN) {
+      ok(`5.2.0 (FP3): ${path} — not shown at all: watched closely, its edited data warns, NOT listing tgHiddenCredential`,
+         !!w && !(await signalsOf(w)).includes(ruleLabel(T.HIDDEN_CREDENTIAL)) && (await signalsOf(w)).includes(ruleLabel(T.DATA_EDITED)),
+         { list: w && await signalsOf(w).catch(() => null) });
+      if (w) await click(w, "btnIgnore");
+    } else if (trick) {
       ok(`5.1.3: ${path} — hidden as a trick: watched closely, its edited data warns, listing tgHiddenCredential`,
          !!w && (await signalsOf(w)).includes(ruleLabel(T.HIDDEN_CREDENTIAL)) && (await signalsOf(w)).includes(ruleLabel(T.DATA_EDITED)),
          { list: w && await signalsOf(w).catch(() => null) });

@@ -105,7 +105,6 @@ data/
                          on a first-party visit, at levels 3–4 only; its payment hosts
                          (BUILTIN_PAYMENT) are also exempt from blockPaymentHandlers there
   spam-tlds.js           GENERATED — HaGeZi abused TLDs (tools/build-spam-tlds.mjs)
-  suspicious-hosting.js  DDNS / free-hosting domains (blockSuspicious3p)
   network-data.js        high-risk sites, local-network patterns
   tld-constants.js, country-data.js   safer-regions (TLD whitelist) tables from 3P-Matrix-lite
 core/
@@ -217,6 +216,5 @@ Copyright (C) 2026 Kees1958 and co-authors. Licence: GPLv3 (`LICENSE.txt`); ever
 - HaGeZi DNS blocklists — "Most Abused TLDs" (level-2+ TLD block, `data/spam-tlds.js`) and "DynDNS" + "Badware
   Hoster" (site-visit/download risk score only, via DownloadSentinel's `HostList.default.js`) — see
   github.com/hagezi/dns-blocklists for licence.
-- Kees1958 "Suspicious websites" — used twice: a hard block for blockSuspicious3p (`data/suspicious-hosting.js`,
-  3P Matrix's own snapshot) and, separately, a risk score merged into the same `HostList.default.js` above
-  (DownloadSentinel's snapshot) — see github.com/Kees1958/W3C_annual_most_used_survey_blocklist.
+- Kees1958 "Suspicious websites" — a risk score merged into the same `HostList.default.js` above (its former
+  hard-block snapshot `data/suspicious-hosting.js` was deleted in 5.1.11) — see github.com/Kees1958/W3C_annual_most_used_survey_blocklist.

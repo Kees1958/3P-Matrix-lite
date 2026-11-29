@@ -101,6 +101,8 @@ for (const [file, src] of [[PAGE_SCRIPT, page], [BRIDGE_SCRIPT, bridge]]) {
   ok(`${file}: MAX_REPORTED_ITEMS = TAMPER_DETAIL_ITEMS_MAX`, numIn(src, "MAX_REPORTED_ITEMS") === C.TAMPER_DETAIL_ITEMS_MAX);
   ok(`${file}: MAX_ITEM_CHARS = TAMPER_DETAIL_TEXT_MAX`, numIn(src, "MAX_ITEM_CHARS") === C.TAMPER_DETAIL_TEXT_MAX);
 }
+ok("page script ORIGIN_EXTENSION = TAMPER_ORIGIN_EXTENSION_TOKEN (5.2.0, FP1)",
+   new RegExp(`const ORIGIN_EXTENSION = '${C.TAMPER_ORIGIN_EXTENSION_TOKEN}';`).test(page));
 ok("bridge MAX_FRAME_HOSTS = TAMPER_FRAME_HOSTS_MAX", numIn(bridge, "MAX_FRAME_HOSTS") === C.TAMPER_FRAME_HOSTS_MAX);
 ok("bridge MAX_SCRIPT_HOSTS = TAMPER_SCRIPT_HOSTS_MAX (5.1.2)", numIn(bridge, "MAX_SCRIPT_HOSTS") === C.TAMPER_SCRIPT_HOSTS_MAX);
 for (const [file, src] of [[PAGE_SCRIPT, page], [BRIDGE_SCRIPT, bridge]]) {     // 5.1.2 card number by value
@@ -219,6 +221,7 @@ function badgeRatingOf(tabId) { const m = marks.filter((x) => x.tabId === tabId)
 function markedOn(tabId) { return badgeRatingOf(tabId) === C.TAMPER_RATING.SUSPICIOUS; }
 const settle = () => sleep(5);                   // let the collect timer fire
 const RT = C.TAMPER_RATING;
+const LATE_HOST = "cdn.unknown-vendor-example.net";      // 5.2.0: an unknown script host (tgLateScript, 20 points, evidence)
 function riskOf(tabId) { return G.pageRisk(tabId); }
 
 { // rating table
@@ -260,9 +263,10 @@ function riskOf(tabId) { return G.pageRisk(tabId); }
   const s = stateAt(C.LEVEL.MILD);
   ok(`level 2, known payment site (${payHost}): hello arms`, G.onHello(s, sender(TAB.C, PAY)).arm === true && armedFor(TAB.C));
   const before = windows.length;
-  G.onReport(s, report(T.DATA_PARSING, D.TARGETS, ["JSON.parse"]), sender(TAB.C, PAY));
+  // 5.2.0 (FP2): a context sign alone stays below Suspicious, even × the factor — a 20-point evidence sign is used here
+  G.onReport(s, report(T.LATE_SCRIPT, D.DEST, [LATE_HOST]), sender(TAB.C, PAY));
   await settle();
-  const expect = Math.round(R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points * C.TAMPER_SENSITIVE_FACTOR);
+  const expect = Math.round(R.TAMPER_RULE_BY_ID[T.LATE_SCRIPT].points * C.TAMPER_SENSITIVE_FACTOR);
   ok(`payment page: the score counts × ${C.TAMPER_SENSITIVE_FACTOR}`, riskOf(TAB.C).score === expect, riskOf(TAB.C));
   ok("level 2: Suspicious gives only the badge (Suspicious → \"?\"), no window", riskOf(TAB.C).rating === RT.SUSPICIOUS && windows.length === before &&
      markedOn(TAB.C) && riskOf(TAB.C).outcome === G.TAMPER_OUTCOME.MARKED, riskOf(TAB.C));
@@ -341,12 +345,15 @@ function riskOf(tabId) { return G.pageRisk(tabId); }
   ok("\"…checkout and payment keywords\" unticked: an address word does not arm", G.onHello(sw, sender(56, CART)).arm === false);
   G.releaseTab(56);
   const sh = stateAt(C.LEVEL.MILD);
-  const r = G.onSignals(sh, { type: M.MSG_TAMPER_SIGNALS, card: false, bank: false, hidden: true, frames: [] }, sender(57, ORDINARY));
-  ok("a hidden password/card field: armed (trigger) and recorded as a finding", r.arm === true &&
+  const r = G.onSignals(sh, { type: M.MSG_TAMPER_SIGNALS, card: false, bank: false, hidden: true, hiddenShown: true, frames: [] }, sender(57, ORDINARY));
+  ok("a hidden password/card field drawn but invisible: armed (trigger) and recorded as a finding", r.arm === true &&
      G.pageRisk(57).armedBy === G.ARMED_BY.HIDDEN_FIELD && eventsFor(57).some((e) => e.rule === T.HIDDEN_CREDENTIAL));
   G.releaseTab(57);
+  const rn = G.onSignals(sh, { type: M.MSG_TAMPER_SIGNALS, card: false, bank: false, hidden: true, frames: [] }, sender(60, ORDINARY));
+  ok("5.2.0 (FP3) a field not shown at all: armed (trigger), no finding", rn.arm === true && eventsFor(60).length === 0);
+  G.releaseTab(60);
   const shOff = stateAt(C.LEVEL.MILD, (st) => { st.disabledProtections[K.TAMPER_ON_HIDDEN_FIELD] = true; });
-  ok("…unticked: recorded, not armed", G.onSignals(shOff, { card: false, bank: false, hidden: true, frames: [] }, sender(58, ORDINARY)).arm === false &&
+  ok("…unticked: recorded, not armed", G.onSignals(shOff, { card: false, bank: false, hidden: true, hiddenShown: true, frames: [] }, sender(58, ORDINARY)).arm === false &&
      eventsFor(58).some((e) => e.rule === T.HIDDEN_CREDENTIAL));
   G.releaseTab(58);
   const lock = (lvl) => stateAt(C.LEVEL.MILD, (st) => { st.siteLocks["news.example"] = lvl; st.siteLocksOrder.push("news.example"); });
@@ -422,11 +429,11 @@ function riskOf(tabId) { return G.pageRisk(tabId); }
   const CART = "https://shop3.example/checkout";
   const t = 31;
   ok("level 2: an address word arms at hello", G.onHello(s, sender(t, CART)).arm === true && armedFor(t));
-  G.onReport(s, report(T.DATA_PARSING, D.TARGETS, ["Response.prototype.json"]), sender(t, CART));
-  ok("…but the page is not a payment page by it: no factor", riskOf(t).score === R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points, riskOf(t));
+  G.onReport(s, report(T.LATE_SCRIPT, D.DEST, [LATE_HOST]), sender(t, CART));
+  ok("…but the page is not a payment page by it: no factor", riskOf(t).score === R.TAMPER_RULE_BY_ID[T.LATE_SCRIPT].points, riskOf(t));
   G.onSignals(s, { type: M.MSG_TAMPER_SIGNALS, card: true, bank: false, frames: [] }, sender(t, CART));
   ok("a card field confirms it: the factor applies", riskOf(t).score ===
-     Math.round(R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points * C.TAMPER_SENSITIVE_FACTOR), riskOf(t));
+     Math.round(R.TAMPER_RULE_BY_ID[T.LATE_SCRIPT].points * C.TAMPER_SENSITIVE_FACTOR), riskOf(t));
   G.releaseTab(t);
   ok("level 1: an address word does nothing", G.onHello(stateAt(C.LEVEL.ALLOW_ALL), sender(32, CART)).arm === false);
 }
@@ -579,9 +586,12 @@ function riskOf(tabId) { return G.pageRisk(tabId); }
   G.onHello(s, sender(t, PAY));
   G.onReport(s, report(T.FUNCTION_HOOKS, D.TARGETS, ["Function.prototype.toString", "Function.prototype.call"]), sender(t, PAY));
   G.onReport(s, report(T.DATA_PARSING, D.TARGETS, ["JSON.parse"]), sender(t, PAY));
-  ok("three sign targets: MANY_HOOKS derived, its points counted", eventsFor(t).some((e) => e.rule === T.MANY_HOOKS) &&
+  ok("5.2.0 (FP2) context signs only: capped below Suspicious", eventsFor(t).some((e) => e.rule === T.MANY_HOOKS) &&
+     riskOf(t).score === C.TAMPER_CONTEXT_ONLY_MAX_SCORE && riskOf(t).rating === RT.LOW, riskOf(t));
+  G.onReport(s, report(T.LATE_SCRIPT, D.DEST, [LATE_HOST]), sender(t, PAY));
+  ok("three sign targets: MANY_HOOKS derived, its points counted (next to an evidence sign)", eventsFor(t).some((e) => e.rule === T.MANY_HOOKS) &&
      riskOf(t).score === Math.round((R.TAMPER_RULE_BY_ID[T.FUNCTION_HOOKS].points + R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points +
-       R.TAMPER_RULE_BY_ID[T.MANY_HOOKS].points) * C.TAMPER_SENSITIVE_FACTOR), riskOf(t));
+       R.TAMPER_RULE_BY_ID[T.MANY_HOOKS].points + R.TAMPER_RULE_BY_ID[T.LATE_SCRIPT].points) * C.TAMPER_SENSITIVE_FACTOR), riskOf(t));
   ok("a page can never report MANY_HOOKS itself", !R.TAMPER_PAGE_RULES.includes(T.MANY_HOOKS));
   G.releaseTab(t);
   const sx = stateAt(C.LEVEL.MILD, (st) => { st.allowCategories.tamper.push(payHost); });   // 5.1.3: "Tamper: site"
@@ -673,6 +683,74 @@ const ownRule = (k) => R.TAMPER_RULE_OF_OWN_WARNING[k];
        eventsFor(t).length === 0);
     ok("level 1 → no own-warning finding", G.recordOwnWarning(stateAt(C.LEVEL.ALLOW_ALL), K.WARN_PAYMENT_SKIMMER, sender(158, ORDINARY)) === false);
   }
+}
+{ // 5.2.0 — false positives on sign-in pages (design doc "Tamper false positives on sign-in pages"): FP1 origin, FP2 cap, FP4
+  const s = stateAt(C.LEVEL.HIGH);
+  const SIGN_IN = "https://accounts.google.com/v3/signin/challenge";
+  const SHOP = "https://shop.example.com/login";
+  const DATA = ["JSON.parse", "Response.prototype.json"];
+  const NET = ["fetch", "XMLHttpRequest.prototype.open", "XMLHttpRequest.prototype.send"];
+  const from = (rule, items, origin, kind = D.TARGETS) => ({ ...report(rule, kind, items), from: origin });
+  let t = 170;
+  const arm = (url) => { t++; G.onHello(s, sender(t, url)); G.onSignals(s, { card: false, bank: false, hidden: true, hiddenShown: true, frames: [] }, sender(t, url)); return t; };
+  const pts = (tab, rule) => (eventsFor(tab).find((e) => e.rule === rule) || {}).points;
+
+  let a = arm(SIGN_IN);
+  G.onReport(s, report(T.DATA_PARSING, D.TARGETS, DATA), sender(a, SIGN_IN));
+  G.onReport(s, report(T.NETWORK_HOOKS, D.TARGETS, NET), sender(a, SIGN_IN));
+  ok("FP4 the screenshot case: Google sign-in with a hidden field and two hook signs rates Low, every sign 0 points",
+     riskOf(a).armed && riskOf(a).rating === RT.LOW && eventsFor(a).length === 3 && eventsFor(a).every((e) => e.points === 0), eventsFor(a));
+  a = arm(SHOP);
+  G.onReport(s, report(T.DATA_PARSING, D.TARGETS, DATA), sender(a, SHOP));
+  G.onReport(s, report(T.NETWORK_HOOKS, D.TARGETS, NET), sender(a, SHOP));
+  ok("FP2 the same signs on an ordinary site: capped at TAMPER_CONTEXT_ONLY_MAX_SCORE",
+     riskOf(a).score === C.TAMPER_CONTEXT_ONLY_MAX_SCORE && riskOf(a).rating === RT.LOW, riskOf(a));
+  G.onReport(s, report(T.PASSWORD_SENT, D.DEST, ["evil-collector.example"]), sender(a, SHOP));
+  ok("FP2 …with a password copied to another site: Critical, context points count again",
+     riskOf(a).rating === RT.CRITICAL && riskOf(a).score === 100 + 20 + 10 + 20, riskOf(a));
+  a = arm(SIGN_IN);
+  G.onReport(s, report(T.PASSWORD_SENT, D.DEST, ["evil-collector.example"]), sender(a, SIGN_IN));
+  ok("FP4 sign-in page, password sent outside the owner group: Critical", riskOf(a).rating === RT.CRITICAL, riskOf(a));
+  t++; G.onHello(s, sender(t, SIGN_IN));
+  G.onReport(s, report(T.PASSWORD_SENT, D.DEST, ["www.youtube.com"]), sender(t, SIGN_IN));
+  G.onReport(s, report(T.PASSWORD_SENT, D.DEST, ["accounts.google.nl"]), sender(t, SIGN_IN));
+  ok("FP4 sign-in page, data to its owner group (youtube.com, google.nl): no finding",
+     !eventsFor(t).some((e) => e.rule === T.PASSWORD_SENT), eventsFor(t));
+  a = arm(SIGN_IN);
+  G.onReport(s, from(T.DATA_PARSING, DATA, C.TAMPER_ORIGIN_EXTENSION_TOKEN), sender(a, SIGN_IN));
+  ok("FP4 sign-in page, a hook by another extension: full points", pts(a, T.DATA_PARSING) === R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points);
+  a = arm(SIGN_IN);
+  G.onReport(s, from(T.DATA_PARSING, DATA, "www.gstatic.com"), sender(a, SIGN_IN));
+  ok("FP4 sign-in page, a hook by the owner's own script host (gstatic.com): 0 points", pts(a, T.DATA_PARSING) === 0);
+  a = arm(SHOP);
+  G.onReport(s, from(T.DATA_PARSING, DATA, "static.shop.example.com"), sender(a, SHOP));
+  ok("FP1 a hook by the site's own script: × TAMPER_ORIGIN_FACTOR.site", pts(a, T.DATA_PARSING) ===
+     Math.round(R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points * C.TAMPER_ORIGIN_FACTOR[C.TAMPER_HOOK_ORIGIN.SITE]));
+  a = arm(SHOP);
+  G.onReport(s, report(T.DATA_PARSING, D.TARGETS, ["JSON.parse"]), sender(a, SHOP));
+  G.onReport(s, from(T.DATA_PARSING, ["JSON.stringify"], "shop.example.com"), sender(a, SHOP));
+  ok("FP1 an 'own site' report never lowers an earlier unknown one (highest factor counts)",
+     pts(a, T.DATA_PARSING) === R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points);
+  a = arm(SHOP);
+  G.onReport(s, from(T.DATA_PARSING, DATA, "javascript:alert(1)"), sender(a, SHOP));
+  ok("FP1 an invalid origin counts as unknown (full points)", pts(a, T.DATA_PARSING) === R.TAMPER_RULE_BY_ID[T.DATA_PARSING].points);
+  a = arm(SHOP);
+  G.onReport(s, from(T.NETWORK_HOOKS, NET, "cdn-cookie.com"), sender(a, SHOP));
+  ok("FP1 a hook from a generic-infrastructure host also gives 'Script from a suspicious domain' (T1 reuse)",
+     eventsFor(a).some((e) => e.rule === T.SUSPICIOUS_SCRIPT), eventsFor(a));
+  ok("FP4 only https and the exact sign-in host count",
+     !G.isOwnSiteForTests("www.youtube.com", "http://accounts.google.com/") &&
+     !G.isOwnSiteForTests("www.youtube.com", "https://accounts.google.com.evil.example/") &&
+     G.isOwnSiteForTests("accounts.google.co.uk", "https://accounts.google.com/") &&
+     !G.isOwnSiteForTests("google.xyz", "https://accounts.google.com/") &&
+     !G.isOwnSiteForTests("x.googleusercontent.com", "https://accounts.google.com/"));
+  a = arm(SHOP);
+  G.onReport(s, report(T.INPUT_HOOKS, D.TARGETS, R.TAMPER_RULE_BY_ID[T.INPUT_HOOKS].targets.slice(0, 1)), sender(a, SHOP));
+  ok("FP2 a typing hook is not a context sign: it lifts the cap, the hidden field's points count with it",
+     riskOf(a).score === R.TAMPER_RULE_BY_ID[T.INPUT_HOOKS].points + R.TAMPER_RULE_BY_ID[T.HIDDEN_CREDENTIAL].points, riskOf(a));
+  ok("FP2 context rules = the rules flagged context in the table", JSON.stringify(R.TAMPER_CONTEXT_RULES) ===
+     JSON.stringify(R.TAMPER_RULES.filter((r) => r.context).map((r) => r.id)) && !R.TAMPER_CONTEXT_RULES.includes(T.INPUT_HOOKS));
+  for (let i = 171; i <= t; i++) G.releaseTab(i);
 }
 { // the Protections page list: plain, most points first, points on every row
   const rules = G.tamperView().rules;

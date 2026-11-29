@@ -47,6 +47,13 @@
 // page; one from an unarmed page is ignored. A site locked at level 1 ("Trust this site") gets nothing: the scripts
 // are not even registered there (core/script-builder.js).
 //
+// 5.2.0 (design doc "Tamper false positives on sign-in pages") — FP1: a replaced built-in reported with the address of
+// the script that replaced it (`msg.from`) gets an ORIGIN (originOf): the page's own site counts less, another site's
+// script is also checked as a script host; FP2: context findings alone are capped below Suspicious (scoreOf); FP3: a
+// password/card field that is not shown at all only arms (onSignals `hidden`), one drawn but invisible is the finding
+// (`hiddenShown`); FP4: on a known sign-in service's own page (pages.signIn) its owner group counts as the page's own
+// site (isOwnSite) and context findings follow TAMPER_SIGN_IN_ORIGIN_FACTOR (findingPoints).
+//
 // Per tab — a state machine (B3a, C14), one phase at a time, transitions only through transition():
 //   STANDBY  — not watched closely: nothing is reported, recorded or shown
 //   ENHANCED — watched closely: the page's dynamic layer is on, the rating may warn
@@ -67,12 +74,16 @@ import { LOG_PREFIX, TAMPER_RATING, TAMPER_RATING_MIN_POINTS, TAMPER_SENSITIVE_F
          TAMPER_SENSITIVE_THRESHOLD, TAMPER_ADDRESS_WORDS, TAMPER_ADDRESS_ENDINGS, TAMPER_ADDRESS_TOKENS_MAX,
          TAMPER_CRYPTO_WORDS, TAMPER_CRYPTO_ENDINGS,
          TAMPER_ADDRESS_LETTER_FOLD, TAMPER_COOLDOWN_MS, TAMPER_TABS_CAP, TAMPER_SCRIPT_VERDICTS_CAP, SEVERITY,
-         TAMPER_SCRIPT_PROVIDERS, TAMPER_SCRIPT_TYPO,
-         TAMPER_DETAIL_ITEMS_MAX, TAMPER_DETAIL_TEXT_MAX, TAMPER_FRAME_HOSTS_MAX, TAMPER_DEBUG_LOG } from "../data/constants.js";
+         TAMPER_SCRIPT_PROVIDERS, TAMPER_SCRIPT_TYPO, TAMPER_GENERIC_INFRA_WORDS, TAMPER_GENERIC_INFRA_MIN_PARTS,
+         TAMPER_DETAIL_ITEMS_MAX, TAMPER_DETAIL_TEXT_MAX, TAMPER_FRAME_HOSTS_MAX, TAMPER_DEBUG_LOG,
+         TAMPER_RDAP_LOOKUPS_MAX_PER_PAGE, TAMPER_RDAP_CACHE_CAP, RDAP_YOUNG_DAYS, RDAP_RECENT_DAYS,
+         TAMPER_CONTEXT_ONLY_MAX_SCORE, TAMPER_HOOK_ORIGIN, TAMPER_ORIGIN_EXTENSION_TOKEN, TAMPER_ORIGIN_FACTOR,
+         TAMPER_SIGN_IN_ORIGIN_FACTOR, TAMPER_SIGN_IN_SERVICES, TAMPER_OWNER_COUNTRY_SUFFIX_RE } from "../data/constants.js";
 import { MSG_TAMPER_ARM } from "../data/message-types.js";
 import { PROTECTION_KEY } from "../data/protections.js";
 import { TAMPER_RULE, TAMPER_RULES, TAMPER_RULE_BY_ID, TAMPER_PAGE_RULES, TAMPER_RULE_OF_TARGET, TAMPER_ADDED_PROPS,
-         TAMPER_DETAIL, TAMPER_LAYER, TAMPER_MANY_HOOKS_MIN, TAMPER_RULE_OF_OWN_WARNING } from "../data/tamper-rules.js";
+         TAMPER_DETAIL, TAMPER_LAYER, TAMPER_MANY_HOOKS_MIN, TAMPER_RULE_OF_OWN_WARNING,
+         TAMPER_CONTEXT_RULES } from "../data/tamper-rules.js";
 import { BUILTIN_PAYMENT, BUILTIN_SIGN_IN, BUILTIN_ALL } from "../data/builtin-domains.js";
 import { isValidHost } from "../data/state-storage.js";
 import { effectiveLevel, lockedLevelOf, isProtectionActive, isProtectionActiveOrHighRisk, isAllowedFor,
@@ -81,6 +92,8 @@ import { ALLOW_CATEGORY } from "../data/allow-categories.js";
 import * as Warnings from "./tamper-warnings.js";
 import { parseHttpUrl, registeredDomain, isInDomainList } from "../util/domain.js";
 import { scoreLocal } from "./site-scorer.js";
+import { TopSitesFilter } from "../lib/downloadsentinel/util/TopSitesFilter.js";   // 5.2.0 (T1/T2): "is this host popular?"
+import { checkRdap, CHECK_STATUS } from "./online-checks.js";                      // 5.2.0 (T3): domain age, reused as-is
 
 export const TAMPER_PHASE = Object.freeze({ STANDBY: "standby", ENHANCED: "enhanced", COOLDOWN: "cooldown" });
 const TRANSITIONS = Object.freeze({
@@ -146,6 +159,8 @@ function freshPage(rec, site) {
   rec.armedBy = null;
   rec.paymentHosts = new Set();  // 5.1.2: payment providers' frame hosts on the page (Payment list; ≤ TAMPER_FRAME_HOSTS_MAX)
   rec.ownCardNumber = false;     // 5.1.2: a card-number field in the shop's own page (top page or a same-site frame)
+  rec.rdapChecked = new Set();   // 5.2.0 (T3): registered domains already asked about, this page (never asked twice)
+  rec.rdapLookupsLeft = TAMPER_RDAP_LOOKUPS_MAX_PER_PAGE;   // guard (B6): at most this many RDAP calls per page
 }
 
 function watchOf(tabId, site) {
@@ -180,6 +195,34 @@ function newPage(rec, site, now) {
   freshPage(rec, site);
 }
 
+// ── 5.2.0 (FP4) Sign-in services: exact sign-in page host → service key, built once from the table (one source).
+const HTTPS_PROTOCOL = "https:";
+const SIGN_IN_PAGE_OF_HOST = new Map(Object.entries(TAMPER_SIGN_IN_SERVICES)
+  .flatMap(([key, svc]) => svc.pages.map((host) => [host, key])));
+function signInServiceOf(top) {
+  return top.protocol === HTTPS_PROTOCOL ? (SIGN_IN_PAGE_OF_HOST.get(top.host) || null) : null;
+}
+// Is registered domain `site` one of the service's own (its owner list, or a country domain of an owner name)?
+function ownedByService(key, site) {
+  const svc = key ? TAMPER_SIGN_IN_SERVICES[key] : null;
+  if (!svc || !site) return false;
+  if (svc.owners.includes(site)) return true;
+  const dot = site.indexOf(LABEL_SEPARATOR);
+  return dot > 0 && svc.ownerCountryNames.includes(site.slice(0, dot)) &&
+         TAMPER_OWNER_COUNTRY_SUFFIX_RE.test(site.slice(dot + 1));
+}
+// The page's own site: the top page's or the reporting frame's registered domain, or (FP4) its sign-in service's.
+function isOwnSite(host, pages) {
+  const site = registeredDomain(host);
+  return site === pages.site || site === pages.frameSite || ownedByService(pages.signIn, site);
+}
+export function isOwnSiteForTests(host, pageUrl) {
+  const top = parseHttpUrl(pageUrl);
+  if (!top) return false;
+  const site = registeredDomain(top.host);
+  return isOwnSite(host, { site, frameSite: site, signIn: signInServiceOf(top) });
+}
+
 // The page the user sees (the tab's top page) and the frame that sent the message — both from the SENDER (C28).
 function pagesOf(sender) {
   const tab = sender && sender.tab;
@@ -188,7 +231,7 @@ function pagesOf(sender) {
   if (!top) return null;
   const frame = parseHttpUrl(sender.url || "") || top;
   return { tabId: tab.id, url: top.url, host: top.host, site: registeredDomain(top.host), frameHost: frame.host,
-           frameSite: registeredDomain(frame.host) };
+           frameSite: registeredDomain(frame.host), signIn: signInServiceOf(top) };
 }
 
 function modeFor(state, host) {
@@ -290,8 +333,12 @@ export function onSignals(state, msg, sender) {
   if (msg.bank === true) addReason(rec, REASON.BANK_FIELD);
   if (msg.cardNumber === true && pages.frameSite === pages.site && !isInDomainList(pages.host, BUILTIN_PAYMENT)) rec.ownCardNumber = true;
   if (updateSensitive(state, pages.tabId, rec, pages) && mode.onSensitive) arm(state, pages.tabId, rec, ARMED_BY.SENSITIVE, pages);
-  if (msg.hidden === true) {                         // 5.1.3: a hidden password/card field — a finding and a trigger
-    record(rec, TAMPER_RULE.HIDDEN_CREDENTIAL, { kind: TAMPER_DETAIL.DEST, items: [pages.frameHost] });
+  // 5.1.3: a hidden password/card field is a trigger. 5.2.0 (FP3): it is a FINDING only when it is drawn on the page
+  // but made invisible or moved off-screen (`hiddenShown`); one not shown at all (`hidden` only: type=hidden,
+  // display:none — the fields sign-in pages keep for password managers) only starts the closer watching.
+  const hiddenShown = msg.hiddenShown === true;
+  if (msg.hidden === true || hiddenShown) {
+    if (hiddenShown) record(rec, TAMPER_RULE.HIDDEN_CREDENTIAL, { kind: TAMPER_DETAIL.DEST, items: [pages.frameHost] }, pages);
     if (mode.onHidden) arm(state, pages.tabId, rec, ARMED_BY.HIDDEN_FIELD, pages);
     evaluate(state, pages.tabId, rec, pages);
   }
@@ -339,13 +386,19 @@ function staticFinding(state, def, detail, pages, rec, mode) {
 }
 
 // Many important built-ins replaced on one page (low-point rules not counted) — derived here, never reported by a page.
+// 5.2.0 (FP1): its origins are those of the findings it counts (never more trusted than they are).
+function ruleOfTarget(n) {
+  return TAMPER_RULE_OF_TARGET[n] || Object.keys(TAMPER_ADDED_PROPS).find((r) => n.startsWith(`${TAMPER_ADDED_PROPS[r]}.`));
+}
 function manyHooksFinding(rec) {
   if (rec.findings.has(TAMPER_RULE.MANY_HOOKS)) return null;
   const counted = [...rec.staticTargets].filter((n) => {
-    const rule = TAMPER_RULE_OF_TARGET[n] || Object.keys(TAMPER_ADDED_PROPS).find((r) => n.startsWith(`${TAMPER_ADDED_PROPS[r]}.`));
+    const rule = ruleOfTarget(n);
     return rule && TAMPER_RULE_BY_ID[rule].points >= TAMPER_SIGN_POINTS_MIN;
   });
-  return counted.length >= TAMPER_MANY_HOOKS_MIN ? { kind: TAMPER_DETAIL.TARGETS, items: counted.slice(0, TAMPER_DETAIL_ITEMS_MAX) } : null;
+  if (counted.length < TAMPER_MANY_HOOKS_MIN) return null;
+  const origins = new Set(counted.flatMap((n) => { const f = rec.findings.get(ruleOfTarget(n)); return f ? [...f.origins] : []; }));
+  return { kind: TAMPER_DETAIL.TARGETS, items: counted.slice(0, TAMPER_DETAIL_ITEMS_MAX), origins };
 }
 
 // 5.1.2 — tgAddressScript, 5.1.3 tgObfuscatedCode: the sink names must be the rule's own (data/tamper-rules.js `sinks`).
@@ -393,17 +446,39 @@ export function imitatesProvider(host) {
   }
   return false;
 }
+// 5.2.0 (T1) — a host made up ENTIRELY of generic infrastructure words (data/constants.js
+// TAMPER_GENERIC_INFRA_WORDS), none of them a real provider's own brand name ("cdn-cookie.com",
+// "gtm-statistic.com") — the mark of a skimmer-style helper domain that borrows no real identity to typo-squat
+// (imitatesProvider needs a real name to squat on; this needs none). A real provider's domain always has at least
+// one part that is its own brand, so this never fires on one.
+const GENERIC_INFRA_WORDS = new Set(TAMPER_GENERIC_INFRA_WORDS);
+export function looksLikeGenericInfra(host) {
+  const site = registeredDomain(host);
+  if (TopSitesFilter.mightBeTopSite(site)) return false;    // design doc: "neither built-in nor popular-sites"
+  const label = site.split(LABEL_SEPARATOR)[0];
+  const parts = label.split(DASH_SEPARATOR).filter(Boolean);
+  return parts.length >= TAMPER_GENERIC_INFRA_MIN_PARTS && parts.every((p) => GENERIC_INFRA_WORDS.has(p));
+}
 function isSuspiciousHost(host) {
   if (_scriptVerdicts.has(host)) return _scriptVerdicts.get(host);
   const local = scoreLocal(`https://${host}/`);
-  const verdict = (!!local && local.severity !== SEVERITY.NONE) || imitatesProvider(host);
+  const verdict = (!!local && local.severity !== SEVERITY.NONE) || imitatesProvider(host) || looksLikeGenericInfra(host);
   _scriptVerdicts.set(host, verdict);
   while (_scriptVerdicts.size > TAMPER_SCRIPT_VERDICTS_CAP) _scriptVerdicts.delete(_scriptVerdicts.keys().next().value);   // guard
   return verdict;
 }
 function suspiciousScriptFinding(detail, pages) {
   const hosts = detail.items.map((h) => h.toLowerCase()).filter((h) => isValidHost(h) &&
-    registeredDomain(h) !== pages.site && registeredDomain(h) !== pages.frameSite && !isInDomainList(h, BUILTIN_ALL) && isSuspiciousHost(h));
+    !isOwnSite(h, pages) && !isInDomainList(h, BUILTIN_ALL) && isSuspiciousHost(h));     // 5.2.0 FP4: isOwnSite
+  return hosts.length ? { kind: TAMPER_DETAIL.DEST, items: hosts } : null;
+}
+// 5.2.0 (T2) — of the script hosts the bridge saw added after a credential form already existed (never the page's
+// own site, already checked there), keep only those neither on the built-in list nor the popular-sites list — the
+// design's own exclusion, independent of isSuspiciousHost's name/score test: lateness alone is the sign here.
+function lateScriptFinding(detail, pages) {
+  const hosts = detail.items.map((h) => h.toLowerCase()).filter((h) => isValidHost(h) &&
+    !isOwnSite(h, pages) && !isInDomainList(h, BUILTIN_ALL) &&                           // 5.2.0 FP4: isOwnSite
+    !TopSitesFilter.mightBeTopSite(registeredDomain(h)));
   return hosts.length ? { kind: TAMPER_DETAIL.DEST, items: hosts } : null;
 }
 
@@ -412,10 +487,10 @@ function dynamicFinding(def, detail, pages) {
   if (def.id === TAMPER_RULE.DATA_EDITED) return detail.kind === TAMPER_DETAIL.KEYS ? detail : null;
   if (detail.kind !== TAMPER_DETAIL.DEST) return null;
   if (def.id === TAMPER_RULE.SUSPICIOUS_SCRIPT) return suspiciousScriptFinding(detail, pages);   // a list of hosts
+  if (def.id === TAMPER_RULE.LATE_SCRIPT) return lateScriptFinding(detail, pages);               // a list of hosts
   const dest = detail.items[0].toLowerCase();
   if (!isValidHost(dest)) return null;
-  const destSite = registeredDomain(dest);
-  const ownSite = destSite === pages.frameSite || destSite === pages.site;
+  const ownSite = isOwnSite(dest, pages);              // 5.2.0 FP4: + the sign-in service's owner group
   switch (def.id) {
     case TAMPER_RULE.PASSWORD_SENT:
     case TAMPER_RULE.FORM_CHANGED:
@@ -432,6 +507,14 @@ function dynamicFinding(def, detail, pages) {
   return { kind: TAMPER_DETAIL.DEST, items: [dest] };
 }
 
+// 5.2.0 (FP1) — a static report's `from`: the host of the script that replaced the built-in, the extension token, or
+// nothing (not seen being made). Validated here like every other page value (C28): anything else is UNKNOWN.
+function originOf(from, pages) {
+  if (from === TAMPER_ORIGIN_EXTENSION_TOKEN) return TAMPER_HOOK_ORIGIN.EXTENSION;
+  if (typeof from !== "string" || !isValidHost(from.toLowerCase())) return TAMPER_HOOK_ORIGIN.UNKNOWN;
+  return isOwnSite(from.toLowerCase(), pages) ? TAMPER_HOOK_ORIGIN.SITE : TAMPER_HOOK_ORIGIN.OTHER;
+}
+
 export function onReport(state, msg, sender) {
   const pages = pagesOf(sender);
   if (!pages || !msg || !TAMPER_PAGE_RULES.includes(msg.rule)) return { arm: false };
@@ -443,12 +526,22 @@ export function onReport(state, msg, sender) {
   if (!isArmed(rec)) return { arm: false };            // only closely watched pages report (owner 2026-11-24)
   const def = TAMPER_RULE_BY_ID[msg.rule];
   if (def.layer === TAMPER_LAYER.STATIC) {
+    const origin = originOf(msg.from, pages);
     const finding = staticFinding(state, def, detail, pages, rec, mode);
-    if (!finding) return { arm: true };
-    record(rec, def.id, finding);
-    const many = manyHooksFinding(rec);
-    if (many) record(rec, TAMPER_RULE.MANY_HOOKS, many);
-    evaluate(state, pages.tabId, rec, pages);
+    if (finding) {
+      record(rec, def.id, { ...finding, origins: new Set([origin]) }, pages);
+      const many = manyHooksFinding(rec);
+      if (many) record(rec, TAMPER_RULE.MANY_HOOKS, many, pages);
+      evaluate(state, pages.tabId, rec, pages);
+    } else if (origin !== TAMPER_HOOK_ORIGIN.UNKNOWN && rec.findings.has(def.id)) {
+      addOrigin(rec, def.id, origin, pages);         // FP1: the same target seen again, now with who did it
+      evaluate(state, pages.tabId, rec, pages);
+    }
+    // FP1: another site's script replaced a built-in — that script host is checked as any script host is (T1/T3 reuse).
+    if (origin === TAMPER_HOOK_ORIGIN.OTHER) {
+      const script = suspiciousScriptFinding({ kind: TAMPER_DETAIL.DEST, items: [msg.from] }, pages);
+      if (script) decide(state, pages.tabId, rec, TAMPER_RULE.SUSPICIOUS_SCRIPT, script, pages);
+    }
   } else if (def.sinks) {                              // tgAddressScript, tgObfuscatedCode: the rule's own sink names
     const finding = sinkFinding(def, detail);
     if (finding) decide(state, pages.tabId, rec, def.id, finding, pages);
@@ -479,21 +572,97 @@ export function recordOwnWarning(state, key, sender, items) {
 
 // ── Deciding: record, score, rate, warn (5.1.3) ──
 // One finding per rule per page; a later report of the same rule adds its new items (capped).
-function record(rec, rule, detail) {
+// 5.2.0 (FP1/FP4): a finding keeps the ORIGINS of its reports (detail.origins; default: not seen being made) and its
+// points follow them (findingPoints). Bounded: at most the four TAMPER_HOOK_ORIGIN values.
+function record(rec, rule, detail, pages) {
   const before = rec.findings.get(rule);
   const items = before ? [...new Set([...before.items, ...detail.items])].slice(0, TAMPER_DETAIL_ITEMS_MAX) : detail.items.slice();
-  rec.findings.set(rule, { points: TAMPER_RULE_BY_ID[rule].points, items, kind: detail.kind });
+  const origins = new Set([...(before ? before.origins : []), ...(detail.origins || [TAMPER_HOOK_ORIGIN.UNKNOWN])]);
+  rec.findings.set(rule, { points: findingPoints(rule, origins, pages), items, kind: detail.kind, origins });
 }
+function addOrigin(rec, rule, origin, pages) {
+  const f = rec.findings.get(rule);
+  f.origins.add(origin);
+  f.points = findingPoints(rule, f.origins, pages);
+}
+// The highest factor among the finding's origins: a faked "own site" report can never lower a real one (C28).
+// On a known sign-in service's page a CONTEXT finding uses that table instead (FP4).
+function findingPoints(rule, origins, pages) {
+  const def = TAMPER_RULE_BY_ID[rule];
+  const table = pages && pages.signIn && def.context ? TAMPER_SIGN_IN_ORIGIN_FACTOR : TAMPER_ORIGIN_FACTOR;
+  let factor = 0;
+  for (const o of origins) factor = Math.max(factor, table[o] ?? table[TAMPER_HOOK_ORIGIN.UNKNOWN]);
+  return Math.round(def.points * factor);
+}
+
+// 5.2.0 (T3) — a host → young/recent/clean-or-unknown verdict, asked once per session (cap TAMPER_RDAP_CACHE_CAP;
+// never stored, never a browsing history: only the registered domain, never which page sent it). `undefined` = not
+// yet asked; `null` = asked, neither young nor recent (or the lookup failed/does not apply) — never asked again.
+const _rdapVerdicts = new Map();
+// Rules whose DEST items are worth a domain-age lookup once they are findings: the destinations data was copied to,
+// and script hosts already known not to be built-in or popular (suspiciousScriptFinding / the T2 late-script sign
+// already filtered those out before decide() is ever called for them) — never SECOND_CARD_FORM (a known payment
+// provider's own frame: its age is never informative).
+const RDAP_CANDIDATE_RULES = new Set([TAMPER_RULE.PASSWORD_SENT, TAMPER_RULE.CARD_SENT, TAMPER_RULE.FORM_CHANGED,
+  TAMPER_RULE.IBAN_SENT, TAMPER_RULE.SEED_SENT, TAMPER_RULE.SUSPICIOUS_SCRIPT, TAMPER_RULE.LATE_SCRIPT]);
+
+let _checkRdap = checkRdap;                 // tests substitute a fake (setCheckRdapForTests) — no real network call
+export function setCheckRdapForTests(fn) { _checkRdap = typeof fn === "function" ? fn : checkRdap; }
+function rdapRuleFor(ageDays) {
+  if (ageDays < RDAP_YOUNG_DAYS) return TAMPER_RULE.YOUNG_DOMAIN;
+  if (ageDays < RDAP_RECENT_DAYS) return TAMPER_RULE.RECENT_DOMAIN;
+  return null;
+}
+// Looks up each new destination/script host's domain age, at most TAMPER_RDAP_LOOKUPS_MAX_PER_PAGE per page, a host
+// asked once per page (rec.rdapChecked) and once per session (_rdapVerdicts). The result is applied as an ordinary
+// LATER finding (decide → evaluate → Warnings.showWarning), exactly like the download check's late VirusTotal
+// answer — never on page load, only once a finding already exists (B11: raises scrutiny, never starts it).
+function maybeCheckDomainAge(state, tabId, rec, pages, hosts) {
+  for (const h of hosts) {
+    if (rec.rdapLookupsLeft <= 0) return;
+    const site = registeredDomain(h);
+    if (!site || rec.rdapChecked.has(site)) continue;
+    rec.rdapChecked.add(site);
+    if (_rdapVerdicts.has(site)) {
+      const rule = _rdapVerdicts.get(site);
+      if (rule) decide(state, tabId, rec, rule, { kind: TAMPER_DETAIL.DEST, items: [site] }, pages);
+      continue;                                           // cached: no network call, does not count against the cap
+    }
+    rec.rdapLookupsLeft--;
+    const page = rec.page;
+    _checkRdap(site).then((res) => {
+      const rule = res.status === CHECK_STATUS.ALLOWED ? rdapRuleFor(res.ageDays) : null;
+      _rdapVerdicts.set(site, rule);
+      while (_rdapVerdicts.size > TAMPER_RDAP_CACHE_CAP) _rdapVerdicts.delete(_rdapVerdicts.keys().next().value);   // guard
+      if (!rule) return;
+      const rec2 = _tabs.get(tabId);
+      if (!rec2 || rec2.page !== page) return;            // the user left this page meanwhile — drop it (no history)
+      decide(state, tabId, rec2, rule, { kind: TAMPER_DETAIL.DEST, items: [site] }, pages);
+    }).catch(() => { /* unavailable: adds nothing, never a false "clean" — same guard as core/online-checks.js */ });
+  }
+}
+// Tests only: forget the RDAP verdicts (memory is otherwise released by the cap).
+export function clearRdapVerdicts() { _rdapVerdicts.clear(); }
+
 function decide(state, tabId, rec, rule, detail, pages) {
-  record(rec, rule, detail);
+  record(rec, rule, detail, pages);
   evaluate(state, tabId, rec, pages);
+  if (RDAP_CANDIDATE_RULES.has(rule) && detail.kind === TAMPER_DETAIL.DEST) maybeCheckDomainAge(state, tabId, rec, pages, detail.items);
 }
 
 // `withOwn` false (issue 3): leave out the findings whose protection gave its own warning — they never open a window.
+// 5.2.0 (FP2): while no finding with points is anything but a context finding (own-warning findings count as evidence
+// either way), the score stays below Suspicious (TAMPER_CONTEXT_ONLY_MAX_SCORE) — context alone never warns.
+const CONTEXT_RULES = new Set(TAMPER_CONTEXT_RULES);
 function scoreOf(rec, withOwn) {
   let points = 0;
-  for (const [rule, f] of rec.findings) if (withOwn || !TAMPER_RULE_BY_ID[rule].ownWarning) points += f.points;
-  return rec.sensitive ? Math.round(points * TAMPER_SENSITIVE_FACTOR) : points;
+  let evidence = false;
+  for (const [rule, f] of rec.findings) {
+    if (!CONTEXT_RULES.has(rule) && f.points > 0) evidence = true;
+    if (withOwn || !TAMPER_RULE_BY_ID[rule].ownWarning) points += f.points;
+  }
+  const score = rec.sensitive ? Math.round(points * TAMPER_SENSITIVE_FACTOR) : points;
+  return evidence ? score : Math.min(score, TAMPER_CONTEXT_ONLY_MAX_SCORE);
 }
 export function ratingOf(score) {
   for (const rating of [TAMPER_RATING.CRITICAL, TAMPER_RATING.HIGH, TAMPER_RATING.SUSPICIOUS]) {
@@ -512,7 +681,7 @@ function warns(state, rating, pages, level) {
 // The window's content: every finding, most points first.
 function warningOf(rec, pages) {
   const signals = [...rec.findings].sort((a, b) => b[1].points - a[1].points)
-    .map(([rule, f]) => ({ rule, items: f.items.slice(), kind: f.kind }));
+    .map(([rule, f]) => ({ rule, items: f.items.slice(), kind: f.kind, points: f.points }));   // 5.2.0: counted points
   return { tabId: pages.tabId, site: pages.site, rating: rec.rating, score: rec.score, sensitive: rec.sensitive, signals };
 }
 
@@ -586,7 +755,7 @@ export function clearScriptVerdicts() { _scriptVerdicts.clear(); }
 // source); their rows carry `warnsAtOnce` (the list says so). blockObfuscatedEval is a block (its finding is listed).
 export function tamperView() {
   const rows = TAMPER_RULES.map((r) => ({ id: r.id, label: r.label, description: r.description, points: r.points,
-                                          warnsAtOnce: !!r.ownWarning }));
+                                          warnsAtOnce: !!r.ownWarning, context: !!r.context }));
   // most points first; within equal points the own-warning rows first, then the table's order (stable sort)
   return { rules: rows.sort((a, b) => (b.points - a.points) || (Number(b.warnsAtOnce) - Number(a.warnsAtOnce))) };
 }
