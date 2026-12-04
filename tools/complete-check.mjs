@@ -84,6 +84,8 @@ const STEPS = Object.freeze([
   { id: "e2e-worker-blocks",     what: "real Chromium: WebAssembly/WebSocket blocks hold in dedicated and shared workers; blockWasmDubious and blockAbusedTlds by host (5.0.5)", script: "e2e-worker-blocks.mjs",
     args: (ext, opts) => ["--extension", ext, ...(opts.chromium ? ["--chromium", opts.chromium] : [])] },
   { id: "e2e-tamper-guard",      what: "real Chromium: Tamper Guard warning windows — json-edit-like data edit, hostile page, card skimmer, exceptions, level 4 (5.1.0)", script: "e2e-tamper-guard.mjs",
+    args: (ext, opts) => ["--extension", ext, ...(opts.chromium ? ["--chromium", opts.chromium] : [])] },
+  { id: "e2e-exfil-channels",    what: "real Chromium: outgoing-data check over binary/Blob bodies, WebRTC, blank frames, workers, encodings, navigation (5.2.1)", script: "e2e-exfil-channels.mjs",
     args: (ext, opts) => ["--extension", ext, ...(opts.chromium ? ["--chromium", opts.chromium] : [])] }
 ]);
 // Scripts in this folder that are deliberately NOT suite steps, with the reason.

@@ -458,6 +458,15 @@ const HANDLERS = {
     return PageScam.onPageScamBlocked(state, kind, sender);
   },
 
+  // 5.2.1 — a frame blocked a dialog (security/scam-guard-bridge.js, dialog notice): the "popup blocked" notice is
+  // shown in the TOP page of the same tab (frame 0) — tab from the sender only (C28); the message carries no data.
+  [M.MSG_DIALOG_BLOCKED]: async (msg, sender) => {
+    if (!sender.tab || typeof sender.tab.id !== "number") throw new Error("dialog notice without a tab");
+    await chrome.tabs.sendMessage(sender.tab.id, { type: M.MSG_SHOW_DIALOG_NOTICE }, { frameId: 0 })
+      .catch(() => { /* the top page has no listening bridge (exempt site, or it is navigating) — nothing to show */ });
+    return true;
+  },
+
   // ── Tamper Guard (5.1.0) — content scripts report; core/tamper-guard.js decides from the sender (C28) ──
   [M.MSG_TAMPER_HELLO]:   async (msg, sender) => Tamper.onHello(await loadState(), sender),
   [M.MSG_TAMPER_SIGNALS]: async (msg, sender) => Tamper.onSignals(await loadState(), msg, sender),

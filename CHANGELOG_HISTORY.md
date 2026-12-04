@@ -12,6 +12,99 @@ analysis documents in this folder.
 
 ---
 
+## 5.2.1
+Compare at 5.2.0. Changed zips: extension, tools, docs. Design: project doc "3P Matrix / Safe Surfing Sentinel —
+design: exfiltration channels (E1–E6)" (2026-12-03). Starting point measured in Chrome 158 with a 14-route probe on a
+watched checkout page: only a text body sent by fetch was seen.
+
+- **E1 binary and Blob bodies:** `bodyText` decodes ArrayBuffer / typed arrays / DataView (brand checks through the
+  captured getters, so another frame's realm counts; first `MAX_BODY_CHARS` bytes, UTF-8, never failing). Blob/File
+  bodies via `blobLater` — read after the call started, only ≤ `MAX_BODY_CHARS` bytes, the page's call unchanged (C53).
+  A Request object's own body stays a documented gap (cloning it would buffer an unknown-size stream).
+- **E2 WebRTC:** `RTCPeerConnection.prototype.createDataChannel` maps channel → connection (WeakMap);
+  `RTCDataChannel.prototype.send` checks like WebSocket send. Destination = first non-0.0.0.0 IPv4 candidate in the
+  remote description, else `TAMPER_PEER_DEST_TOKEN`. `core/tamper-guard.js`: the token is accepted only for the four
+  "copied to another site" rules (`PEER_DEST_RULES`); `maybeCheckDomainAge` skips the token and IP addresses.
+  `RTCDataChannel.prototype.send` is also a static `tgNetworkHooks` target.
+- **E3 blank frames:** verified that Chrome injects a registered content script synchronously into a new
+  about:blank frame and a `window.open("")` window only with `matchOriginAsFallback` (Chrome 119+; minimum is 120),
+  not at all without it, and not into a srcdoc frame's first moment. New protection field `inheritedFrames`
+  (`watchTamperSensitive` only) → `matchOriginAsFallback: true`; it is part of the script merge key (a protection
+  never gains it by merging; the tamper scripts now have registrations of their own) and of the apply manager's
+  registration comparison (`SCRIPT_KEY_FIELDS`, false = absent). In such a frame the page script resolves its HOST
+  window (`hostWindowOf`: nearest parent/opener with a web address, same origin, ≤ `MAX_HOST_HOPS`), reads the typed
+  values and the page address there, reports through the host window's bridge (a popup's own tab has no web address,
+  so the service worker could not place its report — found by the browser test), and asks the host's own copy by
+  `TG_CHILD_EVENT` whether it is armed / watching outgoing data (`TG_ARM_EVENT` / `TG_OUTGOING_EVENT`; later starts
+  passed on to ≤ `MAX_CHILD_REALMS` frames, released on pagehide). A page faking these events only gets more watching.
+- **E4 hand-off:** `postMessage` of Worker, MessagePort and BroadcastChannel → `messageText` (own data properties only,
+  no getter called, `MESSAGE_LIMITS`) → `secretRulesIn` → new dynamic sink rule `tgSecretToWorker` (40 points,
+  sinks = channel names, validated by `sinkFinding`). `sinkSeen` generalised to `sinkOnce(rule, name)`.
+- **E5 encodings:** `secretRulesIn` (one place for all four secret kinds, shared by every channel) adds hex (case-blind)
+  and reversed copies for passwords, card numbers and IBANs (IBAN hex also of its upper-case form), base64/hex of a
+  card number as typed and of its digits.
+- **E6 navigation:** `window.open`, `HTMLFormElement.prototype.submit` / `requestSubmit` (form data included) and the
+  Navigation API `navigate` event when not `userInitiated` (location.href, form.submit to the same window). User clicks
+  stay with warnPasswordForms / tgFormChanged / tgSecondCardForm, so a login form posting to an SSO host is not
+  reported twice.
+- **Consumers checked:** `data/tamper-rules.js` (rule, target, header note on workers), `data/constants.js`,
+  `security/tamper-guard-page.js`, `security/tamper-guard-bridge.js` (PAGE_RULES), `core/tamper-guard.js`
+  (dynamicFinding, sink path, RDAP), `data/protections.js`, `core/script-builder.js`, `core/apply-manager.js`,
+  Protections page (rule list is generated from the rules table; the switch text already names password, card and
+  IBAN), warning window (shows rule label and items as-is), `core/badge.js` / popup (rating only — unchanged).
+  Not changed on purpose: `security/sec-no-obfuscated-code.js` and the other page-script protections do not get
+  `inheritedFrames` (same fresh-frame bypass applies — owner decision pending).
+
+- **Browser-locker dialogs (user report 2026-12-03, pharmacy logout: console `[3PMCF] confirm blocked: Confirmez-vous
+  la déconnexion ?`):** `security/scam-guard-page.js` — the alert and confirm/prompt proxies never called the native
+  function, so every legitimate confirm returned false (Cancel) silently at level 2 (blockDialogSpam, every site).
+  First fix: a gate per part (one dialog per trusted press while `navigator.userActivation.isActive`). Owner decision
+  after the risk review (same day, all three options): (a) no activation time limit — a press stays usable until its
+  budget is spent; (c) `DIALOGS_PER_PRESS = 2`; the alert and confirm/prompt parts merged into ONE closure so alert,
+  confirm and prompt share that budget (`pressBudget`, refilled — never added up — by each trusted
+  `pointerdown`/`keydown`; `isTrusted` is unforgeable); (b) safety net: a blocked dialog dispatches
+  `DIALOG_BLOCKED_EVENT` (no data) and the new "dialog notice" part of `security/scam-guard-bridge.js` shows a fixed
+  "Popup blocked" notice (closed shadow root, role=status, 8 s, one at a time) in the TOP page — a frame relays through
+  the service worker (`MSG_DIALOG_BLOCKED` → `MSG_SHOW_DIALOG_NOTICE` to frame 0, tab from the sender, C28). The page's
+  dialog text is never shown. Unchanged: dialogs without a press stay blocked; every dialog is still counted
+  (`countDialog`), so a loop started by one click shows at most two dialogs and the rest, blocked back to back, still
+  raise the loop sign; after the sign nothing is shown and no notice is sent. The reporter's point stands that the
+  5.1.9 GitHub test only checked "no warning", not that the dialog was shown — the new tests check the dialog itself.
+  Protection description updated. Consumers: data/message-types.js (2 types, MSG_DIALOG_BLOCKED on the content-script
+  list), background.js (relay), tools/check-shipped-terms.mjs (DIALOG_BLOCKED_EVENT); the same files are Safe Surfing
+  Sentinel's (2.0.0).
+
+- **blockRedirectsDialogs moved to levels 4–5 (owner decision 2026-12-03):** `data/protections.js` fromLevel SMART →
+  HIGH (scope and `alsoHighRisk` unchanged — the static high-risk rule still sandboxes frames on high-risk hosts at
+  every level); the Scam group "Scam protection — level 3 and up" became "Scam protection — level 4–5 only" (it held
+  only this protection). Why: the sandbox (no allow-top-navigation, no allow-modals) can break 3-D Secure / payment
+  frames that must send the top page back to the shop, while Chrome already blocks a cross-origin frame's top
+  navigation without user activation (framebusting intervention) and frame dialogs are covered by the dialog part on
+  every level. Consumers: core/rule-builder.js (comment), ui/protections.html (explanation line; the level is derived,
+  ui/derived-text.js), tools/e2e-page-protections.mjs (the level-3 "Leave site?" case no longer claims a sandbox).
+  Same change in Safe Surfing Sentinel 2.0.0.
+
+- **Payment sweep (owner request 2026-12-03):** `data/builtin-domains.js` PAYMENT +70 hosts (177 → 247; all TYPE.BOTH
+  except `js.verygoodvault.com`, TYPE.SCRIPT), kept alphabetical, each with its reason; hosts taken from the providers'
+  own integration documents (script/frame/payment-page hosts), registered domain where the provider owns it outright,
+  a subdomain where the parent is broader (`secure.lcl.fr`, `scelliuspaiement.labanquepostale.fr`,
+  `paymentpage.axepta.bnpparibas`, `mercanet.bnpparibas.net`). Left out on purpose: hosts that serve user or merchant
+  pages (`cash.app` profiles, `shop.app`, Payrexx merchant subdomains), a provider in receivership (Laybuy) and hosts
+  that could not be confirmed (SIBS, Fat Zebra's payment host). tools/check-whitelist.mjs: PASS (407 entries, none on a
+  download risk list, removed hosts stay out). Same file in Safe Surfing Sentinel 2.0.0. DownloadSentinel unchanged:
+  its built-in "never checked" list is app stores only, by design.
+
+**tools 5.2.1:** new `e2e-exfil-channels.mjs` (22 cases: E1–E6 positive, 4 negative, the `matchOriginAsFallback`
+registrations) wired into complete-check.mjs; test-tamper-guard.mjs — copy checks for `PEER_DEST_TOKEN`,
+`SECRET_TO_WORKER_RULE`, `WORKER_CHANNELS`, `inheritedFrames` only on the tamper switch, service-worker decisions for
+the peer token and the hand-off sign; test-exfil-and-password.mjs — the password-form guard must be in one of the
+ISOLATED registrations (the tamper bridge has its own now); e2e-page-protections.mjs — `/ask-confirm` (a confirm after a
+click is shown and returns OK, twice; a timer's confirm stays blocked and raises the notice), `/ask-more` (one click
+shows DIALOGS_PER_PRESS dialogs, one more is blocked + notice), `/ask-late` (a confirm 5.5 s after the click is shown),
+`/frame-dialog` (a frame's blocked dialog → notice in the top page, found through DevTools DOM with pierce: the notice
+is in a closed shadow root); the support-scam loop shows exactly DIALOGS_PER_PRESS dialogs. Budget and notice title are
+read from the shipped files (C39a).
+
 ## 5.2.0
 Compare at 5.1.10. Changed zips: extension, tools, docs. Includes 5.1.11 (submitted to CWS 2026-11-28) and 5.1.12
 (never released on its own). Built from the owner's tested 5.2.x extension build; this entry was written from the

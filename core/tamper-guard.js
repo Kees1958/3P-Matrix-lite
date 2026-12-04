@@ -78,6 +78,7 @@ import { LOG_PREFIX, TAMPER_RATING, TAMPER_RATING_MIN_POINTS, TAMPER_SENSITIVE_F
          TAMPER_DETAIL_ITEMS_MAX, TAMPER_DETAIL_TEXT_MAX, TAMPER_FRAME_HOSTS_MAX, TAMPER_DEBUG_LOG,
          TAMPER_RDAP_LOOKUPS_MAX_PER_PAGE, TAMPER_RDAP_CACHE_CAP, RDAP_YOUNG_DAYS, RDAP_RECENT_DAYS,
          TAMPER_CONTEXT_ONLY_MAX_SCORE, TAMPER_HOOK_ORIGIN, TAMPER_ORIGIN_EXTENSION_TOKEN, TAMPER_ORIGIN_FACTOR,
+         TAMPER_PEER_DEST_TOKEN,
          TAMPER_SIGN_IN_ORIGIN_FACTOR, TAMPER_SIGN_IN_SERVICES, TAMPER_OWNER_COUNTRY_SUFFIX_RE } from "../data/constants.js";
 import { MSG_TAMPER_ARM } from "../data/message-types.js";
 import { PROTECTION_KEY } from "../data/protections.js";
@@ -90,7 +91,7 @@ import { effectiveLevel, lockedLevelOf, isProtectionActive, isProtectionActiveOr
          isInSaferRegions } from "./policy.js";
 import { ALLOW_CATEGORY } from "../data/allow-categories.js";
 import * as Warnings from "./tamper-warnings.js";
-import { parseHttpUrl, registeredDomain, isInDomainList } from "../util/domain.js";
+import { parseHttpUrl, registeredDomain, isInDomainList, isIpHost } from "../util/domain.js";
 import { scoreLocal } from "./site-scorer.js";
 import { TopSitesFilter } from "../lib/downloadsentinel/util/TopSitesFilter.js";   // 5.2.0 (T1/T2): "is this host popular?"
 import { checkRdap, CHECK_STATUS } from "./online-checks.js";                      // 5.2.0 (T3): domain age, reused as-is
@@ -482,12 +483,17 @@ function lateScriptFinding(detail, pages) {
   return hosts.length ? { kind: TAMPER_DETAIL.DEST, items: hosts } : null;
 }
 
+// 5.2.1 (E2) — the "copied to another site" rules, the only ones a WebRTC peer destination can belong to.
+const PEER_DEST_RULES = new Set([TAMPER_RULE.PASSWORD_SENT, TAMPER_RULE.CARD_SENT, TAMPER_RULE.IBAN_SENT, TAMPER_RULE.SEED_SENT]);
+
 // Destination checks: same site as the frame or the page, or a known sign-in / payment / embed host, is no finding.
 function dynamicFinding(def, detail, pages) {
   if (def.id === TAMPER_RULE.DATA_EDITED) return detail.kind === TAMPER_DETAIL.KEYS ? detail : null;
   if (detail.kind !== TAMPER_DETAIL.DEST) return null;
   if (def.id === TAMPER_RULE.SUSPICIOUS_SCRIPT) return suspiciousScriptFinding(detail, pages);   // a list of hosts
   if (def.id === TAMPER_RULE.LATE_SCRIPT) return lateScriptFinding(detail, pages);               // a list of hosts
+  // 5.2.1 (E2): a secret sent over a WebRTC data channel to a peer with no plain address — never the own site.
+  if (detail.items[0] === TAMPER_PEER_DEST_TOKEN && PEER_DEST_RULES.has(def.id)) return { kind: TAMPER_DETAIL.DEST, items: [TAMPER_PEER_DEST_TOKEN] };
   const dest = detail.items[0].toLowerCase();
   if (!isValidHost(dest)) return null;
   const ownSite = isOwnSite(dest, pages);              // 5.2.0 FP4: + the sign-in service's owner group
@@ -620,6 +626,7 @@ function rdapRuleFor(ageDays) {
 function maybeCheckDomainAge(state, tabId, rec, pages, hosts) {
   for (const h of hosts) {
     if (rec.rdapLookupsLeft <= 0) return;
+    if (!isValidHost(h) || isIpHost(h)) continue;         // 5.2.1 (E2): a WebRTC peer token or address has no domain age
     const site = registeredDomain(h);
     if (!site || rec.rdapChecked.has(site)) continue;
     rec.rdapChecked.add(site);

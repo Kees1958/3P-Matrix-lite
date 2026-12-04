@@ -111,13 +111,16 @@ function canonicalKey(list) {
 // builder sets (core/script-builder.js baseRegistration), with Chrome's defaults for absent ones.
 // Chrome returns match patterns SORTED (verified in Chromium 2026-11), and their order means nothing for
 // matching — so pattern lists are compared sorted. `js` keeps its order: it is the execution order.
-const SCRIPT_KEY_FIELDS = Object.freeze(["id", "js", "matches", "excludeMatches", "allFrames", "runAt", "world", "persistAcrossSessions"]);
+// 5.2.1 (E3): + matchOriginAsFallback (Chrome reports false when unset — the projection drops false like an absent value).
+const SCRIPT_KEY_FIELDS = Object.freeze(["id", "js", "matches", "excludeMatches", "allFrames", "runAt", "world", "persistAcrossSessions",
+                                         "matchOriginAsFallback"]);
 const SCRIPT_PATTERN_FIELDS = new Set(["matches", "excludeMatches"]);
+const SCRIPT_FALLBACK_FIELD = "matchOriginAsFallback";             // false (Chrome's default) = absent
 function scriptProjection(reg) {
   const out = {};
   for (const f of SCRIPT_KEY_FIELDS) {
     const v = reg[f];
-    if (v === undefined || (Array.isArray(v) && !v.length)) continue;
+    if (v === undefined || (Array.isArray(v) && !v.length) || (f === SCRIPT_FALLBACK_FIELD && v === false)) continue;
     out[f] = SCRIPT_PATTERN_FIELDS.has(f) ? [...v].sort() : v;
   }
   return out;

@@ -281,7 +281,7 @@ function headerRules(state, group, safeTlds) {
     if (withMain) rules.push(rule(group, ID.HDR_PP_MAIN, PRIORITY.HEADERS, action, cond(hrMainScope(group), outsideSafe, { resourceTypes: ["main_frame"] })));
     rules.push(rule(group, ID.HDR_PP_SUB,  PRIORITY.HEADERS, action, cond(subScope(group),  outsideSafe, { resourceTypes: ["sub_frame"] })));
   }
-  // blockRedirectsDialogs: sandbox CSP on FRAMES (outside safer regions at level 3). 5.1.3 (owner): no longer on the
+  // blockRedirectsDialogs: sandbox CSP on FRAMES (levels 4–5 since 5.2.1, owner; was level 3 outside safer regions). 5.1.3 (owner): no longer on the
   // top page — a sandboxed top page loses its own "Leave site?" prompt, print() and dialogs, and its popups inherit
   // the sandbox; top-page dialog spam is Scam protection's dialog part (every site from level 2).
   if (on(PROTECTION_KEY.BLOCK_REDIRECTS_DIALOGS)) {

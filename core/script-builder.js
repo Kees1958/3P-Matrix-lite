@@ -26,7 +26,9 @@
 // trustedExempt host list (blockPaymentHandlers: payment hosts), at the same levels (3–4, never 2 or 5).
 // Safer regions only count at SAFER_REGIONS_LEVELS (level 3); levels 4–5 run every
 // protection on every site except the built-in whitelist (3, 4 only). Every script: MAIN
-// world, all frames, document_start, persisted across sessions.
+// world, all frames, document_start, persisted across sessions. 5.2.1 (E3): a protection with `inheritedFrames` also
+// sets matchOriginAsFallback (blank frames that take the page's origin); that flag is part of the merge key, so a
+// protection without it never gains it by merging.
 // 4.5.4 (perf P5): registrations that end up with the SAME matches + excludeMatches are merged into one
 // (groupRegistrations): Chrome matches every registration's patterns against every frame and keeps a copy
 // of each list in every renderer, so five protections repeating the same ~320-site exclude list cost five
@@ -88,6 +90,7 @@ function baseRegistration(id, p, matches, excludeMatches) {
     world: WORLD.MAIN,
     persistAcrossSessions: true
   };
+  if (p.inheritedFrames) reg.matchOriginAsFallback = true;                 // 5.2.1 (E3)
   if (excludeMatches.length) reg.excludeMatches = [...new Set(excludeMatches)];
   return reg;
 }
@@ -172,9 +175,9 @@ function highRiskRegistrationsFor(state, p) {
   return [baseRegistration(SCRIPT_ID_PREFIX + p.key + SCRIPT_ID_SUFFIX.HIGH_RISK, p, hosts.map(hostMatchPattern), [])];
 }
 
-// Same match scope = same world + sorted matches + sorted excludeMatches.
+// Same match scope = same world + same frame reach (5.2.1: matchOriginAsFallback) + sorted matches + sorted excludeMatches.
 function scopeKey(reg) {
-  return JSON.stringify([reg.world, [...reg.matches].sort(), [...(reg.excludeMatches || [])].sort()]);
+  return JSON.stringify([reg.world, reg.matchOriginAsFallback === true, [...reg.matches].sort(), [...(reg.excludeMatches || [])].sort()]);
 }
 
 // Merges registrations with the same scope (input order = PROTECTIONS order, kept for files and groups).

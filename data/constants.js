@@ -626,6 +626,11 @@ export const TAMPER_HOOK_ORIGIN = Object.freeze({
 });
 // The page reports an extension origin as this token instead of a host (= security/tamper-guard-page.js copy).
 export const TAMPER_ORIGIN_EXTENSION_TOKEN = "extension";
+// 5.2.1 (E2, design doc "Exfiltration channels") — a secret sent over a WebRTC data channel whose peer has no plain
+// IPv4 address in the connection's remote description is reported with this destination instead of a host
+// (= security/tamper-guard-page.js copy). Shown as-is in the warning window's "Where to:" list. A peer is never the
+// page's own site and never a known payment provider; no domain-age lookup is made for it.
+export const TAMPER_PEER_DEST_TOKEN = "direct connection (WebRTC)";
 // A replaced-built-in finding's points × this factor, by origin (the highest factor of its reports counts, so a
 // faked "own site" report can never lower a real one).
 export const TAMPER_ORIGIN_FACTOR = Object.freeze({

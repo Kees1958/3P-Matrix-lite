@@ -33,6 +33,9 @@ export const MSG_PASSWORD_FORM_LEAVE  = "PASSWORD_FORM_LEAVE";   // {} — "Go b
 export const MSG_CHECK_FAKE_WINDOW    = "CHECK_FAKE_WINDOW";     // { shownText } → { warned } — Browser-in-the-Browser; 5.0.6: the SW opens the warning page itself
 export const MSG_PAGE_SCAM_BLOCKED    = "PAGE_SCAM_BLOCKED";     // { kind: PAGE_SCAM_KIND.* } — a page scam was blocked: open
                                                                  // the warning (page = sender tab, C28)
+// 5.2.1 — "popup blocked" notice (copies in security/scam-guard-bridge.js kept equal by tools/check-shipped-terms.mjs):
+export const MSG_DIALOG_BLOCKED       = "DIALOG_BLOCKED";        // {} — a frame blocked a dialog: show the notice in the top page
+export const MSG_SHOW_DIALOG_NOTICE   = "SHOW_DIALOG_NOTICE";    // {} — SW → frame 0 of the sender's tab (chrome.tabs.sendMessage)
 
 // 5.1.0 — Tamper Guard (copies in security/tamper-guard-bridge.js kept equal by tools/check-shipped-terms.mjs).
 // Content script → SW (page and tab from the SENDER only, C28):
@@ -107,6 +110,7 @@ export const CONTENT_SCRIPT_MESSAGES = Object.freeze(new Set([
   MSG_PASSWORD_FORM_LEAVE,   // security/password-form-guard.js
   MSG_CHECK_FAKE_WINDOW,     // security/fake-window-guard.js
   MSG_PAGE_SCAM_BLOCKED,     // security/scam-guard-bridge.js (ClickFix, ConsentFix, shared codes), skimmer-bridge.js
+  MSG_DIALOG_BLOCKED,        // security/scam-guard-bridge.js (dialog notice, 5.2.1)
   MSG_TAMPER_HELLO,          // security/tamper-guard-bridge.js (5.1.0)
   MSG_TAMPER_SIGNALS,        // security/tamper-guard-bridge.js
   MSG_TAMPER_REPORT          // security/tamper-guard-bridge.js

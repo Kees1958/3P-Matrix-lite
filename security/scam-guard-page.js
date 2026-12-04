@@ -2,9 +2,9 @@
  * scam-guard-page.js — Scam protection, MAIN-world bundle (3P Matrix 5.1.3, owner decision 2026-11-24).
  *
  * ONE file for the switch "Enable scam protection" (data/protections.js ENABLE_SCAM_PROTECTION) — one injection per
- * frame instead of seven. Each part below is the former separate scriptlet, unchanged, in its own closure (they share
+ * frame instead of seven. Each part below is the former separate scriptlet in its own closure (they share
  * no variables), in the order they used to run:
- *   browser-locker scams (alertbuster, dialogbuster, browser-locker) · ClickFix · notification prompts without a click ·
+ *   browser-locker scams (dialogs — alert, confirm and prompt in one closure since 5.2.1 —, browser-locker) · ClickFix · notification prompts without a click ·
  *   fake payment handlers · custom protocol handlers.
  * 5.1.5: the first support-scam sign (dialog loop — 5.1.9: 3 dialogs within 1 s —, keyboard lock, fullscreen re-entry) is reported (LOCKER_SIGN_EVENT →
  * the bridge → the red warning page); "Leave site?" is blocked only after such a sign (typing detector removed). The
@@ -16,102 +16,58 @@
  */
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
-// ── part: sec-alertbuster.js (until 5.1.2 a separate file) ──
+// ── part: sec-alertbuster.js + sec-dialogbuster.js (until 5.1.2 separate files; one closure since 5.2.1) ──
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 /*
- * sec-alertbuster.js — Security scriptlet: blockDialogSpam toggle
- * (3P Matrix blockDialogSpam runs this file together with sec-dialogbuster.js)
+ * Dialog part — blockDialogSpam (runs together with the browser-locker part below).
  *
- * Silences window.alert() — used by tech-support fraud sites to lock the
- * browser in an endless dialog loop. Proxies alert to console.info and
- * spoofs .toString() so native-code detection checks still pass.
- * Source: originally scriptlets.js alertBuster (uBO-lite resources).
+ * Silences window.alert(), window.confirm() -> false and window.prompt() -> null — used by tech-support fraud sites
+ * to lock the browser in an endless dialog loop; false and null are always the safe/cancel outcome for the calling
+ * page. The proxies spoof .toString() so native-code detection checks still pass.
+ * Source: originally scriptlets.js alertBuster + dialogBuster (uBO-lite resources).
  *
- * Registered by: js/core/compiled-filters.js (SECURITY_SCRIPTLETS)
- * Injected by:   js/core/scripting-manager.js (registerSecurityContentScripts)
+ * 5.2.1 (user report 2026-12-03: a pharmacy's logout "Confirmez-vous la déconnexion ?" was answered Cancel
+ * silently; owner decision the same day after the risk review):
+ *   • A dialog the person ASKED for is shown: each press of their own (a trusted pointerdown or keydown) allows up
+ *     to DIALOGS_PER_PRESS native dialogs — alert, confirm and prompt share ONE budget (hence one closure: the two
+ *     former parts could not share it). A new press refills the budget; it never adds up beyond DIALOGS_PER_PRESS.
+ *   • No time limit: a press stays usable until its budget is spent (the browser's ~5 s user-activation window is
+ *     NOT required — a site that asks after a slow network reply still gets its dialog).
+ *   • Everything else stays blocked: dialogs without a press (load, timers on an untouched page), dialogs beyond the
+ *     budget, and every dialog once the loop sign was sent. Blocked dialogs are counted as before, so a loop started
+ *     by one click still fires the loop sign (the shown ones wait for the person; the blocked ones return at once).
+ *   • Safety net: every blocked dialog (until the loop sign) dispatches DIALOG_BLOCKED_EVENT; the ISOLATED half
+ *     (security/scam-guard-bridge.js, dialog-notice part) shows a short "popup blocked" notice in the top page.
+ *     The event carries no data — the page's dialog text is never shown in the notice.
+ *
+ * Registered by: core/script-builder.js (ENABLE_SCAM_PROTECTION scripts)
  * World:         MAIN, all frames, document_start
  */
 'use strict';
 (function(){'use strict';
-            // ── Settings (one place) ── copy of data/constants.js LOG_PREFIX: MAIN-world scripts cannot
-            // import it. Kept equal by tools/check-shipped-terms.mjs (fails on any difference).
+            // ── Settings (one place) ── copies (MAIN-world scripts cannot import), kept equal by
+            // tools/check-shipped-terms.mjs: LOG_PREFIX (data/constants.js); LOCKER_SIGN_EVENT, DIALOG_SPAM_MIN,
+            // DIALOG_LOOP_WINDOW_MS, DIALOG_BLOCKED_EVENT (every security/ file that declares them).
             const LOG_PREFIX = '[3PMCF]';
-            // ── Captured builtins (audit 9.7.5, C35) ────────────────────────────────
-            // Taken at injection (document_start, before any page script), so page
-            // code that later replaces a builtin can neither switch this protection
-            // off nor be handed the unprotected original. Handlers use
-            // `__proto__: null` — Proxy looks traps up through the handler's
-            // prototype chain, so an ordinary `{}` handler lets a page define
-            // Object.prototype.get/apply and receive `target` itself.
-            const reflectGet = Reflect.get;
-            const logInfo = console.info.bind(console);
-            const nativeAlert = window.alert;
-            // Bound once, here — previously built at call time through
-            // target.toString.bind, both page-replaceable, and a replaced
-            // bind would have been handed the original alert as `this`.
-            const nativeToString = nativeAlert.toString.bind(nativeAlert);
             // 5.1.5 (owner): an endless dialog loop is a support-scam sign — at DIALOG_SPAM_MIN dialogs this page
             // dispatches LOCKER_SIGN_EVENT (= the same constant in the browser-locker part and in
-            // security/scam-guard-bridge.js, kept equal by tools/check-shipped-terms.mjs): the bridge opens the warning.
+            // security/scam-guard-bridge.js): the bridge opens the warning.
             const LOCKER_SIGN_EVENT = '3pmcf-browser-locker';
             const DIALOG_SPAM_MIN = 3;
             // 5.1.9 (owner, GitHub editor false alarm): a LOOP is DIALOG_SPAM_MIN dialogs within DIALOG_LOOP_WINDOW_MS —
             // a scam loop fires them back to back (each blocked dialog returns at once); a person clicking Cancel a few
             // times over minutes (GitHub's "discard changes?") never gets that fast.
             const DIALOG_LOOP_WINDOW_MS = 1000;
-            const dispatch = EventTarget.prototype.dispatchEvent;
-            const EventCtor = Event;
-            const nowMs = performance.now.bind(performance);
-            const dialogTimes = [];                 // the last DIALOG_SPAM_MIN dialog times (bounded: shift on overflow)
-            let loopSent = false;                   // the sign is sent once per page
-            function countDialog() {
-                if (loopSent) return;
-                dialogTimes.push(nowMs());
-                if (dialogTimes.length > DIALOG_SPAM_MIN) dialogTimes.shift();
-                if (dialogTimes.length === DIALOG_SPAM_MIN && dialogTimes[DIALOG_SPAM_MIN - 1] - dialogTimes[0] <= DIALOG_LOOP_WINDOW_MS) {
-                    loopSent = true;
-                    dialogTimes.length = 0;         // released — no longer needed
-                    try { Reflect.apply(dispatch, window, [new EventCtor(LOCKER_SIGN_EVENT)]); } catch { /* block stands */ }
-                }
-            }
-            window.alert = new Proxy(nativeAlert, {
-                __proto__: null,
-                apply: function(target, thisArg, args) {
-                    logInfo(LOG_PREFIX + ' alert blocked:', args[0]);
-                    countDialog();
-                },
-                get(target, prop) {
-                    if ( prop === 'toString' ) { return nativeToString; }
-                    return reflectGet(target, prop);
-                },
-            });
-        })();
-
-// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
-// ── part: sec-dialogbuster.js (until 5.1.2 a separate file) ──
-// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
-/*
- * sec-dialogbuster.js — Security scriptlet: blockDialogSpam toggle
- * (3P Matrix blockDialogSpam runs this file together with sec-alertbuster.js)
- *
- * Silences window.confirm() -> false and window.prompt() -> null.
- * Tech-support fraud sites loop these dialogs to lock the browser; false and
- * null are always the safe/cancel outcome for the calling page.
- * Source: originally scriptlets.js dialogBuster (uBO-lite resources).
- *
- * Registered by: js/core/compiled-filters.js (SECURITY_SCRIPTLETS)
- * Injected by:   js/core/scripting-manager.js (registerSecurityContentScripts)
- * World:         MAIN, all frames, document_start
- *
- * Uses const/let, not var: this whole file's body sits inside the
- * (function(){...})() IIFE below, so each re-injection gets a fresh
- * function scope — no top-level redeclaration hazard to guard against.
- */
-'use strict';
-(function(){'use strict';
-            // ── Settings (one place) ── copy of data/constants.js LOG_PREFIX: MAIN-world scripts cannot
-            // import it. Kept equal by tools/check-shipped-terms.mjs (fails on any difference).
-            const LOG_PREFIX = '[3PMCF]';
+            // 5.2.1 (owner): dialogs one press may open (shared by alert, confirm and prompt).
+            const DIALOGS_PER_PRESS = 2;
+            const GESTURE_EVENTS = Object.freeze(['pointerdown', 'keydown']);   // a person's own press or key
+            // 5.2.1 — a dialog was blocked: the bridge shows the "popup blocked" notice (no data in the event).
+            const DIALOG_BLOCKED_EVENT = '3pmcf-dialog-blocked';
+            const DIALOG_KIND = Object.freeze([                 // [window property, value returned when blocked]
+                Object.freeze(['alert', undefined]),
+                Object.freeze(['confirm', false]),
+                Object.freeze(['prompt', null])
+            ]);
             // ── Captured builtins (audit 9.7.5, C35) ────────────────────────────────
             // Taken at injection (document_start, before any page script), so page
             // code that later replaces a builtin can neither switch this protection
@@ -120,17 +76,14 @@
             // prototype chain, so an ordinary `{}` handler lets a page define
             // Object.prototype.get/apply and receive `target` itself.
             const reflectGet = Reflect.get;
+            const reflectApply = Reflect.apply;
             const logInfo = console.info.bind(console);
-            // 5.1.5: the dialog-loop sign, as in the alert part (same constants, kept equal by check-shipped-terms).
-            const LOCKER_SIGN_EVENT = '3pmcf-browser-locker';
-            const DIALOG_SPAM_MIN = 3;
-            // 5.1.9 (owner, GitHub editor false alarm): a LOOP is DIALOG_SPAM_MIN dialogs within DIALOG_LOOP_WINDOW_MS —
-            // a scam loop fires them back to back (each blocked dialog returns at once); a person clicking Cancel a few
-            // times over minutes (GitHub's "discard changes?") never gets that fast.
-            const DIALOG_LOOP_WINDOW_MS = 1000;
             const dispatch = EventTarget.prototype.dispatchEvent;
+            const addListener = EventTarget.prototype.addEventListener;
             const EventCtor = Event;
             const nowMs = performance.now.bind(performance);
+
+            // ── Loop sign ──
             const dialogTimes = [];                 // the last DIALOG_SPAM_MIN dialog times (bounded: shift on overflow)
             let loopSent = false;                   // the sign is sent once per page
             function countDialog() {
@@ -140,17 +93,37 @@
                 if (dialogTimes.length === DIALOG_SPAM_MIN && dialogTimes[DIALOG_SPAM_MIN - 1] - dialogTimes[0] <= DIALOG_LOOP_WINDOW_MS) {
                     loopSent = true;
                     dialogTimes.length = 0;         // released — no longer needed
-                    try { Reflect.apply(dispatch, window, [new EventCtor(LOCKER_SIGN_EVENT)]); } catch { /* block stands */ }
+                    try { reflectApply(dispatch, window, [new EventCtor(LOCKER_SIGN_EVENT)]); } catch { /* block stands */ }
                 }
             }
-            function _makeDialogProxy(native, returnValue, label) {
-                // Bound once, at install — see sec-alertbuster.js.
+
+            // ── Press budget ──
+            let pressBudget = 0;                    // dialogs the last press may still open (0 = none, initialised)
+            // e.isTrusted is [LegacyUnforgeable] (an own property of every event): a page cannot fake it.
+            function onGesture(e) { if (e && e.isTrusted === true) pressBudget = DIALOGS_PER_PRESS; }
+            for (let i = 0; i < GESTURE_EVENTS.length; i++) reflectApply(addListener, window, [GESTURE_EVENTS[i], onGesture, true]);
+            function takeFromBudget() {
+                if (loopSent || pressBudget <= 0) return false;
+                pressBudget--;
+                return true;
+            }
+
+            function reportBlocked(label, text) {
+                logInfo(LOG_PREFIX + ' ' + label + ' blocked:', text);
+                if (loopSent) return;               // the warning page takes over; no notice on top of it
+                try { reflectApply(dispatch, window, [new EventCtor(DIALOG_BLOCKED_EVENT)]); } catch { /* block stands */ }
+            }
+
+            function makeDialogProxy(native, returnValue, label) {
+                // Bound once, at install — previously built at call time through target.toString.bind, both
+                // page-replaceable, and a replaced bind would have been handed the original as `this`.
                 const nativeToString = native.toString.bind(native);
                 return new Proxy(native, {
                     __proto__: null,
                     apply: function(target, thisArg, args) {
-                        logInfo(LOG_PREFIX + ' ' + label + ' blocked:', args[0]);
                         countDialog();
+                        if (takeFromBudget()) return reflectApply(target, thisArg, args);   // 5.2.1: asked for
+                        reportBlocked(label, args[0]);
                         return returnValue;
                     },
                     get(target, prop) {
@@ -159,8 +132,10 @@
                     },
                 });
             }
-            window.confirm = _makeDialogProxy(window.confirm, false,  'confirm');
-            window.prompt  = _makeDialogProxy(window.prompt,  null,   'prompt');
+            for (let i = 0; i < DIALOG_KIND.length; i++) {
+                const name = DIALOG_KIND[i][0];
+                if (typeof window[name] === 'function') window[name] = makeDialogProxy(window[name], DIALOG_KIND[i][1], name);
+            }
         })();
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════

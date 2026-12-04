@@ -56,6 +56,24 @@
  * 5.1.3: an element inserted as HTML text or a CSS url() is caught by ADDRESS once it loads — the resource watcher
  * (PerformanceObserver, type "resource") compares every address the page loads with the typed values; it sees the
  * request only after it started (warn, as everything here), and only its address, never a body.
+ * 5.2.1 (design doc "Exfiltration channels", E1–E6): the outgoing-data check also sees
+ *   E1 binary bodies (ArrayBuffer, typed arrays, DataView: decoded as text) and Blob/File bodies (read AFTER the call
+ *      started, never delaying it, only up to MAX_BODY_CHARS bytes) — fetch, XHR, sendBeacon, WebSocket, WebRTC;
+ *   E2 RTCDataChannel send: destination = the peer's plain IPv4 address from the connection's remote description, else
+ *      PEER_DEST_TOKEN (a channel the page received, or a peer known only by an mDNS name);
+ *   E3 new blank frames (about:blank, window.open("")): the registration sets matchOriginAsFallback, so this script
+ *      runs there at once; such a frame reads the typed values and the page address from its HOST window (the nearest
+ *      parent/opener with a web address, same origin) and asks that window's own copy, by TG_CHILD_EVENT, whether it
+ *      is armed and already watching outgoing data (answered with TG_ARM_EVENT / TG_OUTGOING_EVENT; a later start is
+ *      passed on too — at most MAX_CHILD_REALMS frames, released on pagehide);
+ *   E4 a secret handed to a Worker, MessagePort or BroadcastChannel (postMessage; message strings collected without
+ *      calling getters, bounded by MESSAGE_LIMITS) → tgSecretToWorker, reported with the channel name only;
+ *   E5 encoded copies: hex (either case) and reversed, for passwords, card numbers and IBANs; a card number also as
+ *      the base64 of its digits;
+ *   E6 window.open, script-submitted forms (submit / requestSubmit, with their form data) and every navigation the page
+ *      starts by script (Navigation API "navigate" event that is not user-initiated: location.href = …, form.submit()).
+ * Known limits (5.2.1): a Request object's own body; chunked, XOR-ed or encrypted copies; postMessage to a frame of
+ * another site; a srcdoc frame's first moment (Chrome injects only once its document loads); data: frames.
  * Wrappers (C53): every wrapper returns exactly what the replaced function returned (the native promise for
  * fetch/json) and does its own work on a side branch; a failure in that work is swallowed, never the page's.
  * Cost: an ordinary page pays one descriptor snapshot (~40 lookups) and three comparisons. Armed pages pay one
@@ -85,6 +103,7 @@
         tgDataParsing: ['JSON.parse', 'JSON.stringify', 'Response.prototype.json', 'Response.prototype.text'],
         tgNetworkHooks: ['fetch', 'XMLHttpRequest.prototype.open', 'XMLHttpRequest.prototype.send', 'XMLHttpRequest.prototype.response',
                          'XMLHttpRequest.prototype.responseText', 'Navigator.prototype.sendBeacon', 'WebSocket.prototype.send',
+                         'RTCDataChannel.prototype.send',
                          'EventTarget.prototype.addEventListener', 'EventTarget.prototype.removeEventListener'],
         tgFunctionHooks: ['Function.prototype.toString', 'Function.prototype.call', 'Function.prototype.apply', 'Function.prototype.bind'],
         tgCryptoHooks: ['Crypto.prototype.getRandomValues', 'SubtleCrypto.prototype.encrypt', 'SubtleCrypto.prototype.decrypt',
@@ -183,6 +202,31 @@
                                      'Function.prototype.bind']);
     // Wrapped by guardData (tgDataEdited) — its own accessor reports the origin; not trapped twice.
     const TRAP_BY_GUARD_DATA = Object.freeze(['JSON.parse', 'Response.prototype.json']);
+    // ── 5.2.1 — exfiltration channels (design doc "Exfiltration channels", E1–E6) ──
+    // E2: = data/constants.js TAMPER_PEER_DEST_TOKEN (checked by tools/test-tamper-guard.mjs).
+    const PEER_DEST_TOKEN = 'direct connection (WebRTC)';
+    const SDP_CANDIDATE_RE = /^a=candidate:\S+ \d+ \S+ \d+ (\d{1,3}(?:\.\d{1,3}){3}) \d+ typ /;   // group 1 = IPv4
+    const SDP_LINE_SEPARATOR = '\n';
+    const SDP_UNSPECIFIED_IP = '0.0.0.0';
+    // E4: = data/tamper-rules.js SECRET_TO_WORKER (rule id and sinks; checked by tools/test-tamper-guard.mjs).
+    const SECRET_TO_WORKER_RULE = 'tgSecretToWorker';
+    const WORKER_CHANNELS = Object.freeze({ WORKER: 'Worker', PORT: 'MessagePort', BROADCAST: 'BroadcastChannel' });
+    // E4: a postMessage message is searched as text: its strings (and decoded binary parts), collected without calling
+    // any getter — at most NODES values, DEPTH levels deep; the text is capped at MAX_BODY_CHARS like a request body.
+    const MESSAGE_LIMITS = Object.freeze({ NODES: 500, DEPTH: 6 });
+    // E3: host-window handshake (page script ↔ page script; never read by the ISOLATED bridge).
+    const TG_CHILD_EVENT = '3pmcf-tg-child';
+    const TG_OUTGOING_EVENT = '3pmcf-tg-outgoing';
+    const INHERITED_PROTOCOL = 'about:';         // a frame with this address takes its document's origin from its creator
+    const MAX_HOST_HOPS = 8;                      // parents/openers walked up to find the host window
+    const MAX_CHILD_REALMS = 20;                  // blank frames a host window keeps telling about a later start (guard)
+    // E5: hex copies — two hex digits per character code (characters above BYTE_MAX are not hex-encoded this way).
+    const HEX_RADIX = 16;
+    const HEX_PAD = 2;
+    const HEX_PAD_CHAR = '0';
+    const BYTE_MAX = 255;
+    // E6: the address of a form, read as its action
+    const FORM_SUBMIT_METHODS = Object.freeze(['submit', 'requestSubmit']);
 
     // ── Captured builtins (C35) ──────────────────────────────────────────────
     const logInfo = console.info.bind(console);
@@ -204,6 +248,7 @@
     const strIncludes = String.prototype.includes;
     const strReplace = String.prototype.replace;
     const strToLower = String.prototype.toLowerCase;
+    const strToUpper = String.prototype.toUpperCase;              // 5.2.1 (E5)
     const strTrim = String.prototype.trim;              // 5.1.4
     const strCharCode = String.prototype.charCodeAt;
     const reTest = RegExp.prototype.test;
@@ -228,9 +273,30 @@
         const d = getOwnPropertyDescriptor(locationObj, prop) || getOwnPropertyDescriptor(Location.prototype, prop);
         return d && typeof d.get === 'function' ? d.get : null;
     }
-    const locationHrefGet = locationGetter('href');
     const qsAll = Document.prototype.querySelectorAll;
-    const documentObj = document;
+    // 5.2.1 (E3) — the HOST window: this window itself, or — in a new blank frame (about:blank, window.open("")) that
+    // took its origin from its creator — the nearest parent/opener with a web address of the same origin. The typed
+    // values live there and its address is "this site". Found once, here, before any page script of this frame runs.
+    function hostWindowOf(start) {
+        let host = start;
+        for (let hop = 0; hop < MAX_HOST_HOPS; hop++) {
+            let protocol = '';
+            try { protocol = host.location.protocol; } catch { return host; }
+            if (protocol !== INHERITED_PROTOCOL) return host;
+            let next = null;
+            try { next = host.parent !== host ? host.parent : host.opener; } catch { next = null; }
+            if (!next) return host;
+            try { if (typeof next.location.href !== 'string') return host; } catch { return host; }   // another origin
+            host = next;
+        }
+        return host;
+    }
+    const hostWindow = hostWindowOf(globalObj);
+    const isInheritedFrame = hostWindow !== globalObj;
+    const hostLocation = isInheritedFrame ? hostWindow.location : locationObj;
+    const hostHrefDesc = getOwnPropertyDescriptor(hostLocation, 'href');   // [LegacyUnforgeable]: the page cannot replace it
+    const hostHrefGet = hostHrefDesc && typeof hostHrefDesc.get === 'function' ? hostHrefDesc.get : null;
+    const documentObj = isInheritedFrame ? hostWindow.document : document;   // where the typed values are read
     const inputValueGet = getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').get;
     const textareaValueGet = getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').get;   // 5.1.4
     const HTMLTextAreaCtor = HTMLTextAreaElement;
@@ -268,6 +334,36 @@
     const ErrorCtor = Error;
     const reExec = RegExp.prototype.exec;
     const objectIs = Object.is;
+    // 5.2.1 — exfiltration channels
+    function getterOf(holderName, prop) {          // a prototype accessor's getter, or null when this browser lacks it
+        const holder = globalThis[holderName];
+        const d = holder && holder.prototype ? getOwnPropertyDescriptor(holder.prototype, prop) : undefined;
+        return d && typeof d.get === 'function' ? d.get : null;
+    }
+    const isView = ArrayBuffer.isView;
+    const arrayBufferBytesGet = getterOf('ArrayBuffer', 'byteLength');
+    const Uint8ArrayCtor = Uint8Array;
+    const typedBufferGet = getOwnPropertyDescriptor(getPrototypeOf(Uint8Array.prototype), 'buffer').get;
+    const typedOffsetGet = getOwnPropertyDescriptor(getPrototypeOf(Uint8Array.prototype), 'byteOffset').get;
+    const typedLengthGet = getOwnPropertyDescriptor(getPrototypeOf(Uint8Array.prototype), 'byteLength').get;
+    const dataViewBufferGet = getterOf('DataView', 'buffer');
+    const dataViewOffsetGet = getterOf('DataView', 'byteOffset');
+    const dataViewLengthGet = getterOf('DataView', 'byteLength');
+    const TextDecoderCtor = typeof TextDecoder === 'function' ? TextDecoder : null;
+    const textDecode = TextDecoderCtor ? TextDecoderCtor.prototype.decode : null;
+    const blobSizeGet = getterOf('Blob', 'size');
+    const blobText = typeof Blob === 'function' ? Blob.prototype.text : null;
+    const rtcRemoteDescGet = getterOf('RTCPeerConnection', 'remoteDescription');
+    const rtcSdpGet = getterOf('RTCSessionDescription', 'sdp');
+    const formActionGet = getterOf('HTMLFormElement', 'action');
+    const navigationObj = typeof globalObj.navigation === 'object' && globalObj.navigation !== null ? globalObj.navigation : null;
+    const navigateDestinationGet = getterOf('NavigateEvent', 'destination');
+    const navigateFormDataGet = getterOf('NavigateEvent', 'formData');
+    const navigateUserInitiatedGet = getterOf('NavigateEvent', 'userInitiated');
+    const destinationUrlGet = getterOf('NavigationDestination', 'url');
+    const eventDetailGet = getOwnPropertyDescriptor(CustomEvent.prototype, 'detail').get;
+    const NumberToString = Number.prototype.toString;
+    const strPadStart = String.prototype.padStart;
 
     // ── Baseline: the original descriptors (taken now, before page scripts run) ──
     // target name → { holderPath, holder, prop, desc } ; holder path is resolved from the saved descriptors only.
@@ -346,7 +442,10 @@
                      (from ? ',"from":' + quote(clip(from)) : '') + '}';
         }
         catch { return; }
-        apply(dispatch, globalObj, [new CustomEventCtor(TG_REPORT_EVENT, { __proto__: null, detail })]);
+        // 5.2.1 (E3): a blank frame or window.open("") window reports through its HOST window's bridge — a new
+        // window has no web address of its own, so the service worker could not place its report.
+        try { apply(dispatch, hostWindow, [new CustomEventCtor(TG_REPORT_EVENT, { __proto__: null, detail })]); }
+        catch { /* the host went away */ }
     }
 
     // ── Static comparison ──
@@ -693,9 +792,33 @@
         }
         return out;
     }
+    // 5.2.1 (E1) — a binary body (ArrayBuffer, typed array, DataView) as text: its first MAX_BODY_CHARS bytes decoded
+    // (UTF-8, never failing). Brand checks by the captured getters, so a body from another frame's realm counts too.
+    function bytesOf(body) {
+        let buffer = null, offset = 0, length = 0;
+        try { length = apply(arrayBufferBytesGet, body, []); buffer = body; } catch { /* not an ArrayBuffer */ }
+        if (!buffer && isView(body)) {
+            try { buffer = apply(typedBufferGet, body, []); offset = apply(typedOffsetGet, body, []); length = apply(typedLengthGet, body, []); }
+            catch {
+                try { buffer = apply(dataViewBufferGet, body, []); offset = apply(dataViewOffsetGet, body, []); length = apply(dataViewLengthGet, body, []); }
+                catch { return null; }
+            }
+        }
+        if (!buffer) return null;
+        return new Uint8ArrayCtor(buffer, offset, length < MAX_BODY_CHARS ? length : MAX_BODY_CHARS);
+    }
+    function binaryText(body) {
+        if (!TextDecoderCtor || !arrayBufferBytesGet) return '';
+        try {
+            const bytes = bytesOf(body);
+            return bytes ? apply(textDecode, new TextDecoderCtor(), [bytes]) : '';
+        } catch { return ''; }
+    }
     function bodyText(body) {
         if (body === undefined || body === null) return '';
         if (typeof body === 'string') return body;
+        const binary = binaryText(body);                                  // 5.2.1 (E1)
+        if (binary) return binary;
         try {
             if (apply(instanceOf, URLSearchParamsCtor, [body])) return apply(searchParamsToString, body, []);
             if (apply(instanceOf, FormDataCtor, [body])) {
@@ -707,22 +830,107 @@
                 return apply(arrJoin, parts, ['&']);
             }
         } catch { /* unreadable body */ }
-        return '';                                       // Blob, ArrayBuffer, stream: not inspected (documented gap)
+        return '';                                       // Blob: blobLater (5.2.1, E1); a stream: not inspected (documented gap)
     }
-    function containsSecret(text, secret) {
+    // 5.2.1 (E1) — a Blob/File body is read AFTER the call started (its text is only available asynchronously), when no
+    // larger than MAX_BODY_CHARS bytes; `then` decides what to do with the text. Never delays or changes the page's call.
+    function blobLater(body, then) {
+        if (!blobSizeGet || !blobText || body === undefined || body === null || typeof body !== 'object') return;
+        let size = -1;
+        try { size = apply(blobSizeGet, body, []); } catch { return; }       // not a Blob
+        if (size <= 0 || size > MAX_BODY_CHARS) return;
+        try { apply(PromiseThen, apply(blobText, body, []), [(text) => { try { then(text); } catch { /* never the page's */ } }, () => {}]); }
+        catch { /* unreadable */ }
+    }
+    // 5.2.1 (E5) — hex (two lower-case digits per character; '' when a character is above BYTE_MAX) and reversed copies.
+    function hexOf(v) {
+        let out = '';
+        for (let i = 0; i < v.length; i++) {
+            const code = apply(strCharCode, v, [i]);
+            if (code > BYTE_MAX) return '';
+            out += apply(strPadStart, apply(NumberToString, code, [HEX_RADIX]), [HEX_PAD, HEX_PAD_CHAR]);
+        }
+        return out;
+    }
+    function reversedOf(v) {
+        let out = '';
+        for (let i = v.length - 1; i >= 0; i--) out += v[i];
+        return out;
+    }
+    // 5.2.1 (E5) — the base64 or hex copy of `v` (a card number as typed, or its digits) in the text.
+    function encodedIn(text, lowerText, v) {
+        try { if (apply(strIncludes, text, [toBase64(v)])) return true; } catch { /* not Latin-1 */ }
+        const hex = hexOf(v);
+        return !!hex && apply(strIncludes, lowerText, [hex]);
+    }
+    // `lowerText`: the same text in lower case (hex is compared case-blind).
+    function containsSecret(text, lowerText, secret) {
         if (apply(strIncludes, text, [secret])) return true;
         try { if (apply(strIncludes, text, [encodeComponent(secret)])) return true; } catch { /* lone surrogate */ }
         try { if (apply(strIncludes, text, [toBase64(secret)])) return true; } catch { /* not Latin-1 */ }
-        return false;
+        const hex = hexOf(secret);                                          // 5.2.1 (E5)
+        if (hex && apply(strIncludes, lowerText, [hex])) return true;
+        return apply(strIncludes, text, [reversedOf(secret)]);
     }
     function pageHost() {
-        try { return destinationHost(locationHrefGet ? apply(locationHrefGet, locationObj, []) : ''); } catch { return ''; }
+        try { return destinationHost(hostHrefGet ? apply(hostHrefGet, hostLocation, []) : ''); } catch { return ''; }
     }
     function destinationHost(address) {
         try {
-            const base = locationHrefGet ? apply(locationHrefGet, locationObj, []) : undefined;
+            const base = hostHrefGet ? apply(hostHrefGet, hostLocation, []) : undefined;
             return apply(urlHostGet, new URLCtor(StringCtor(address), base), []);
         } catch { return ''; }
+    }
+    // 5.2.1 — which secrets typed on the page appear in `text` (raw, URL-decoded or encoded, E5): the rule of each,
+    // in the order password, card, IBAN, recovery phrase. Bounded by MAX_BODY_CHARS. No values ever leave here.
+    function secretRulesIn(rawText) {
+        const found = [];
+        const passwords = fieldValues(PASSWORD_SELECTOR, MAX_SECRET_FIELDS);
+        const cards = cardValues();
+        const ibans = ibanValues();                                      // 5.1.3
+        const seeds = seedPhrases();                                     // 5.1.4
+        if (!passwords.length && !cards.length && !ibans.length && !seeds.length) return found;
+        const text = rawText.length > MAX_BODY_CHARS ? apply(strSlice, rawText, [0, MAX_BODY_CHARS]) : rawText;
+        const lowerText = apply(strToLower, text, []);
+        for (let i = 0; i < passwords.length; i++) {
+            const pw = passwords[i];
+            if (pw.length >= MIN_PASSWORD_CHARS && containsSecret(text, lowerText, pw)) { apply(arrPush, found, [RULE.PASSWORD_SENT]); break; }
+        }
+        // Card digits are looked for in the text as sent AND URL-decoded ("%20" between digit groups would
+        // otherwise add digits of its own). 5.2.1 (E5): also reversed, and the base64 / hex of the digits.
+        let decoded = text;
+        try { decoded = decodeComponent(apply(strReplace, text, [FORM_SPACE_RE, ' '])); } catch { /* malformed escape: as sent */ }
+        const digitsText = apply(strReplace, text, [NON_DIGIT_RE, '']) + ' ' + apply(strReplace, decoded, [NON_DIGIT_RE, '']);
+        for (let i = 0; i < cards.length; i++) {
+            const digits = apply(strReplace, cards[i], [NON_DIGIT_RE, '']);
+            if (digits.length < CARD_DIGITS_MIN || digits.length > CARD_DIGITS_MAX) continue;
+            if (apply(strIncludes, digitsText, [digits]) || apply(strIncludes, digitsText, [reversedOf(digits)]) ||
+                encodedIn(text, lowerText, digits) || (cards[i] !== digits && encodedIn(text, lowerText, cards[i]))) {
+                apply(arrPush, found, [RULE.CARD_SENT]); break;
+            }
+        }
+        if (ibans.length) {                                              // 5.1.3: as sent and URL-decoded, compacted
+            const ibanText = compactText(text) + ' ' + compactText(decoded);
+            for (let i = 0; i < ibans.length; i++) {
+                const iban = ibans[i];
+                if (apply(strIncludes, ibanText, [iban]) || apply(strIncludes, ibanText, [reversedOf(iban)]) ||       // 5.2.1 (E5)
+                    apply(strIncludes, ibanText, [hexOf(iban)]) || apply(strIncludes, ibanText, [hexOf(apply(strToUpper, iban, []))])) {
+                    apply(arrPush, found, [RULE.IBAN_SENT]); break;
+                }
+            }
+        }
+        if (seeds.length) {                                              // 5.1.4: letters only, as sent and decoded
+            const lettersText = apply(strReplace, lowerText, [NON_LETTER_RE, '']) + ' ' +
+                                apply(strReplace, apply(strToLower, decoded, []), [NON_LETTER_RE, '']);
+            for (let i = 0; i < seeds.length; i++) {
+                if (containsSeed(lettersText, seeds[i])) { apply(arrPush, found, [RULE.SEED_SENT]); break; }
+            }
+        }
+        return found;
+    }
+    function reportSecretsTo(dest, text) {
+        const rules = secretRulesIn(text);
+        for (let i = 0; i < rules.length; i++) sendOnce(rules[i], dest);
     }
     function checkOutgoing(address, body) {
         try {
@@ -730,41 +938,8 @@
             // image or request to the page's own host — costs no field reads.
             const dest = destinationHost(address);
             if (!dest || dest === pageHost()) return;
-            const passwords = fieldValues(PASSWORD_SELECTOR, MAX_SECRET_FIELDS);
-            const cards = cardValues();
-            const ibans = ibanValues();                                  // 5.1.3
-            const seeds = seedPhrases();                                 // 5.1.4
-            if (!passwords.length && !cards.length && !ibans.length && !seeds.length) return;
-            let text = StringCtor(address) + ' ' + bodyText(body);
-            if (text.length > MAX_BODY_CHARS) text = apply(strSlice, text, [0, MAX_BODY_CHARS]);
-            for (let i = 0; i < passwords.length; i++) {
-                const pw = passwords[i];
-                if (pw.length >= MIN_PASSWORD_CHARS && containsSecret(text, pw)) { sendOnce(RULE.PASSWORD_SENT, dest); break; }
-            }
-            // Card digits are looked for in the text as sent AND URL-decoded ("%20" between digit groups would
-            // otherwise add digits of its own).
-            let decoded = text;
-            try { decoded = decodeComponent(apply(strReplace, text, [FORM_SPACE_RE, ' '])); } catch { /* malformed escape: as sent */ }
-            const digitsText = apply(strReplace, text, [NON_DIGIT_RE, '']) + ' ' + apply(strReplace, decoded, [NON_DIGIT_RE, '']);
-            for (let i = 0; i < cards.length; i++) {
-                const digits = apply(strReplace, cards[i], [NON_DIGIT_RE, '']);
-                if (digits.length >= CARD_DIGITS_MIN && digits.length <= CARD_DIGITS_MAX && apply(strIncludes, digitsText, [digits])) {
-                    sendOnce(RULE.CARD_SENT, dest); break;
-                }
-            }
-            if (ibans.length) {                                          // 5.1.3: as sent and URL-decoded, compacted
-                const ibanText = compactText(text) + ' ' + compactText(decoded);
-                for (let i = 0; i < ibans.length; i++) {
-                    if (apply(strIncludes, ibanText, [ibans[i]])) { sendOnce(RULE.IBAN_SENT, dest); break; }
-                }
-            }
-            if (seeds.length) {                                          // 5.1.4: letters only, as sent and decoded
-                const lettersText = apply(strReplace, apply(strToLower, text, []), [NON_LETTER_RE, '']) + ' ' +
-                                    apply(strReplace, apply(strToLower, decoded, []), [NON_LETTER_RE, '']);
-                for (let i = 0; i < seeds.length; i++) {
-                    if (containsSeed(lettersText, seeds[i])) { sendOnce(RULE.SEED_SENT, dest); break; }
-                }
-            }
+            reportSecretsTo(dest, StringCtor(address) + ' ' + bodyText(body));
+            blobLater(body, (text) => reportSecretsTo(dest, text));          // 5.2.1 (E1): a Blob body, read afterwards
         } catch { /* never break the page's request */ }
     }
     function sendOnce(rule, dest) {
@@ -810,6 +985,139 @@
             });
         }
         armAddresses();
+        armPeers();                                                       // 5.2.1 (E2)
+        armHandOffs();                                                    // 5.2.1 (E4)
+        armNavigation();                                                  // 5.2.1 (E6)
+    }
+
+    // ── 5.2.1 (E2) WebRTC data channels ──
+    const channelPeers = new WeakMapCtor();          // RTCDataChannel → the RTCPeerConnection that created it
+    // The peer's plain IPv4 address from the connection's remote description (its candidates), else PEER_DEST_TOKEN.
+    function peerDest(channel) {
+        const pc = apply(weakGet, channelPeers, [channel]);
+        if (!pc || !rtcRemoteDescGet || !rtcSdpGet) return PEER_DEST_TOKEN;
+        try {
+            const desc = apply(rtcRemoteDescGet, pc, []);
+            const lines = desc ? apply(strSplit, StringCtor(apply(rtcSdpGet, desc, [])), [SDP_LINE_SEPARATOR]) : [];
+            for (let i = 0; i < lines.length; i++) {
+                const m = apply(reExec, SDP_CANDIDATE_RE, [apply(strTrim, lines[i], [])]);
+                if (m && m[1] !== SDP_UNSPECIFIED_IP) return m[1];
+            }
+        } catch { /* no description yet */ }
+        return PEER_DEST_TOKEN;
+    }
+    function checkPeer(channel, data) {
+        try {
+            const dest = peerDest(channel);
+            reportSecretsTo(dest, bodyText(data));
+            blobLater(data, (text) => reportSecretsTo(dest, text));
+        } catch { /* never break the page's send */ }
+    }
+    function armPeers() {
+        const pcProto = holderOf('RTCPeerConnection.prototype');
+        if (pcProto) {
+            wrapOuter(pcProto, 'createDataChannel', 'RTCPeerConnection.prototype.createDataChannel', (current) => function createDataChannel() {
+                const channel = apply(current, this, arguments);
+                try { apply(weakSet, channelPeers, [channel, this]); } catch { /* not a channel */ }
+                return channel;
+            });
+        }
+        const dcProto = holderOf('RTCDataChannel.prototype');
+        if (dcProto) {
+            wrapOuter(dcProto, 'send', 'RTCDataChannel.prototype.send', (current) => function send(data) {
+                checkPeer(this, data);
+                return apply(current, this, arguments);
+            });
+        }
+    }
+
+    // ── 5.2.1 (E4) a secret handed to code this script cannot watch ──
+    // A message's strings (and decoded binary parts), collected by own data properties only — no getter is called.
+    function messageText(message) {
+        const parts = [];
+        const budget = { __proto__: null, nodes: MESSAGE_LIMITS.NODES, chars: MAX_BODY_CHARS };
+        function visit(v, depth) {
+            if (budget.nodes-- <= 0 || budget.chars <= 0) return;
+            if (typeof v === 'string') { apply(arrPush, parts, [v]); budget.chars -= v.length; return; }
+            if (v === null || typeof v !== 'object' || depth >= MESSAGE_LIMITS.DEPTH) return;
+            const binary = binaryText(v);
+            if (binary) { apply(arrPush, parts, [binary]); budget.chars -= binary.length; return; }
+            let keys;
+            try { keys = ownKeys(v); } catch { return; }
+            for (let i = 0; i < keys.length && budget.nodes > 0 && budget.chars > 0; i++) {
+                if (typeof keys[i] !== 'string') continue;
+                let d;
+                try { d = getOwnPropertyDescriptor(v, keys[i]); } catch { continue; }
+                if (d && 'value' in d) visit(d.value, depth + 1);
+            }
+        }
+        visit(message, 0);
+        return apply(arrJoin, parts, [' ']);
+    }
+    function checkHandOff(channelName, message) {
+        try {
+            const text = messageText(message);
+            if (text && secretRulesIn(text).length) sinkOnce(SECRET_TO_WORKER_RULE, channelName);
+        } catch { /* never break the page's message */ }
+    }
+    function wrapPostMessage(holderPath, channelName) {
+        const holder = holderOf(holderPath);
+        if (!holder) return;
+        wrapOuter(holder, 'postMessage', holderPath + PATH_SEPARATOR + 'postMessage', (current) => function postMessage(message) {
+            checkHandOff(channelName, message);
+            return apply(current, this, arguments);
+        });
+    }
+    function armHandOffs() {
+        wrapPostMessage('Worker.prototype', WORKER_CHANNELS.WORKER);
+        wrapPostMessage('MessagePort.prototype', WORKER_CHANNELS.PORT);          // also a SharedWorker's port
+        wrapPostMessage('BroadcastChannel.prototype', WORKER_CHANNELS.BROADCAST);
+    }
+
+    // ── 5.2.1 (E6) navigation and form channels ──
+    function onNavigate(e) {
+        try {
+            // The user's own click or submit: the password-form warning and tgFormChanged / tgSecondCardForm judge those.
+            if (navigateUserInitiatedGet && apply(navigateUserInitiatedGet, e, [])) return;
+            const address = apply(destinationUrlGet, apply(navigateDestinationGet, e, []), []);
+            const form = navigateFormDataGet ? apply(navigateFormDataGet, e, []) : null;
+            checkOutgoing(address, form || undefined);
+        } catch { /* never the page's problem */ }
+    }
+    function wrapFormSubmit(formProto, method) {
+        wrapOuter(formProto, method, 'HTMLFormElement.prototype.' + method, (current) => function() {
+            try { checkOutgoing(apply(formActionGet, this, []), new FormDataCtor(this)); } catch { /* not a form */ }
+            return apply(current, this, arguments);
+        });
+    }
+    function armNavigation() {
+        wrapOuter(globalObj, 'open', 'open', (current) => function open(address) {
+            if (address !== undefined && address !== null) checkOutgoing(address, undefined);
+            return apply(current, this, arguments);
+        });
+        const formProto = holderOf('HTMLFormElement.prototype');
+        if (formProto && formActionGet) for (let i = 0; i < FORM_SUBMIT_METHODS.length; i++) wrapFormSubmit(formProto, FORM_SUBMIT_METHODS[i]);
+        if (navigationObj && navigateDestinationGet && destinationUrlGet) {
+            try { apply(addListener, navigationObj, ['navigate', onNavigate, true]); } catch { /* no Navigation API */ }
+        }
+    }
+
+    // ── 5.2.1 (E3) blank frames of this window ──
+    const childRealms = [];                          // ≤ MAX_CHILD_REALMS windows; released on pagehide
+    function tellChild(child, eventName) {
+        try { apply(dispatch, child, [new CustomEventCtor(eventName)]); } catch { /* closed, or no longer this origin */ }
+    }
+    function tellChildren(eventName) {
+        for (let i = 0; i < childRealms.length; i++) tellChild(childRealms[i], eventName);
+    }
+    // A new blank frame's own copy of this script asks whether this window is armed / watching outgoing data.
+    function onChildHello(e) {
+        let child = null;
+        try { child = apply(eventDetailGet, e, []); } catch { return; }
+        if (!child || typeof child !== 'object' || childRealms.length >= MAX_CHILD_REALMS) return;
+        apply(arrPush, childRealms, [child]);
+        if (armed) tellChild(child, TG_ARM_EVENT);
+        if (outgoingStarted) tellChild(child, TG_OUTGOING_EVENT);
     }
     // 5.1.2 — an image, script, frame or link address set by script is a send too (the data rides in the address).
     // The setter keeps its getter; the new setter checks the address on the side and hands it on unchanged (C53).
@@ -875,12 +1183,13 @@
         for (let i = 0; i < pieces.length; i++) if (apply(strIncludes, value, [pieces[i]])) return true;
         return false;
     }
-    function sinkSeen(name) {
-        const key = ADDRESS_SCRIPT_RULE + ' ' + name;
+    function sinkOnce(rule, name) {                                       // 5.2.1: any sink rule (was XSS only)
+        const key = rule + ' ' + name;
         if (apply(setHas, sentReports, [key])) return;
         apply(setAdd, sentReports, [key]);
-        report(ADDRESS_SCRIPT_RULE, 'targets', [name]);
+        report(rule, 'targets', [name]);
     }
+    function sinkSeen(name) { sinkOnce(ADDRESS_SCRIPT_RULE, name); }
     function watchAddressSinks(pieces) {
         for (let i = 0; i < ADDRESS_SINKS.length; i++) {
             const sink = ADDRESS_SINKS[i];                                // index reads only (C35: no iterator)
@@ -956,6 +1265,7 @@
         for (let i = 0; i < SECRET_INPUT_EVENTS.length; i++) apply(removeListener, globalObj, [SECRET_INPUT_EVENTS[i], onSecretInput, true]);
         try { armOutgoing(); } catch { /* never the page's problem */ }
         startResourceWatch();
+        tellChildren(TG_OUTGOING_EVENT);                                  // 5.2.1 (E3)
     }
     function onSecretInput(e) {
         if (outgoingStarted || !e) return;
@@ -971,6 +1281,7 @@
     function arm() {
         if (armed) return;
         armed = true;
+        tellChildren(TG_ARM_EVENT);                                       // 5.2.1 (E3)
         for (let i = 0; i < pending.length; i++) report(pending[i].rule, pending[i].kind, pending[i].items, pending[i].from);
         pending.length = 0;                                          // released
         compare();
@@ -984,6 +1295,13 @@
     snapshot();
     startAddressWatch();                                             // 5.1.2: wraps nothing on an ordinary address
     apply(addListener, globalObj, [TG_ARM_EVENT, arm, true]);
+    // 5.2.1 (E3): a blank frame of this window asks; a blank frame itself asks its host window and listens for the start.
+    apply(addListener, globalObj, [TG_CHILD_EVENT, onChildHello, true]);
+    apply(addListener, globalObj, [TG_OUTGOING_EVENT, () => { if (armed) startOutgoing(); }, true]);
+    if (isInheritedFrame) {
+        try { apply(dispatch, hostWindow, [new CustomEventCtor(TG_CHILD_EVENT, { __proto__: null, detail: globalObj })]); }
+        catch { /* the host went away */ }
+    }
     function compareIfArmed() { if (armed) compare(); }              // owner 2026-11-24: unwatched pages compare nothing
     apply(addListener, globalObj, ['DOMContentLoaded', compareIfArmed, true]);
     apply(addListener, globalObj, ['load', () => {
@@ -993,6 +1311,7 @@
     apply(addListener, globalObj, ['pagehide', () => {                // release (B10)
         if (afterLoadTimer !== null) { clearTimer(afterLoadTimer); afterLoadTimer = null; }
         stopResourceWatch();                                         // 5.1.3
+        childRealms.length = 0;                                      // 5.2.1 (E3): released
     }, true]);
     apply(addListener, globalObj, ['pageshow', (e) => {              // back from the back/forward cache: watch again
         if (e && e.persisted && outgoingStarted) startResourceWatch();

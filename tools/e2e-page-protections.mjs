@@ -33,6 +33,11 @@ const HOST_B = "collector-b.test";                  // "another site" (registere
 const HOST_PREV = "previous-c.test";                // the website visited before the page under test
 const SW_SETTLE_MS = 1500;                          // first rule/script apply after install
 const APPLY_SETTLE_MS = 1500;                       // a level/protection change re-registers scripts
+const SETTLE_MS = 500;                              // 5.2.1: a click handler and its dialog have run
+const SLOW_REPLY_MS = 5500;                         // 5.2.1: > Chrome's ~5 s user-activation window (no time limit now)
+const NOTICE_WAIT_MS = 1000;                        // 5.2.1: a blocked dialog's notice has reached the top page
+const HUMAN_ANSWER_MS = 700;                        // 5.2.1: a person takes this long to answer a popup — answering at
+                                                    // once would make 3 popups inside the 1 s loop window (a scam loop)
 const HOLD_CHECK_MS = 1500;                         // a held form must NOT have navigated within this time
 const NAV_TIMEOUT_MS = 10000;
 const POLL_STEP_MS = 200;                            // 5.1.5: polling the tab address for the warning page
@@ -69,6 +74,14 @@ function scriptConst([file, name]) {
   return m[1];
 }
 const EVENT = Object.freeze({ CLICKFIX: scriptConst(SCRIPT_EVENT.CLICKFIX), SKIMMER: scriptConst(SCRIPT_EVENT.SKIMMER) });
+// 5.2.1 — the per-press dialog budget and the notice title, read from the shipped files (C39a).
+function shippedMatch(file, re, what) {
+  const m = readFileSync(join(EXT, file), "utf8").match(re);
+  if (!m) didNotRun(`${what} not found in ${file}`);
+  return m[1];
+}
+const DIALOGS_PER_PRESS = Number(shippedMatch("security/scam-guard-page.js", /const DIALOGS_PER_PRESS = (\d+);/, "DIALOGS_PER_PRESS"));
+const NOTICE_TITLE = shippedMatch("security/scam-guard-bridge.js", /title: '([^']+)'/, "the notice title");
 // A hostile page: stops the scriptlet's event in the window capture phase before anything later can see it.
 const STOP_EVENT = (ev) => `addEventListener(${JSON.stringify(ev)}, (e) => e.stopImmediatePropagation(), true);`;
 
@@ -94,7 +107,24 @@ function buildPages(port) {
   "/support-scam": `<!doctype html><title>infected</title><button id="b">click</button>
     <script>window.onbeforeunload = () => "Do not leave";
       document.getElementById("b").onclick = () => { for (let i = 0; i < 5; i++) alert("Your computer is infected! Call now"); };</script>`,
+  // 5.2.1 (user report: a pharmacy's logout confirm was answered Cancel silently) — a confirm the person asks for with a
+  // click is SHOWN and its answer reaches the page; one asked for by nobody (a timer) stays blocked.
+  "/ask-confirm": `<!doctype html><meta charset="utf-8"><title>logout</title><button id="b">Se déconnecter</button>
+    <script>window.answers = [];
+      document.getElementById("b").onclick = () => { window.answers.push(confirm("Confirmez-vous la déconnexion ?")); };
+      setTimeout(() => { window.unasked = confirm("Unasked confirm"); }, 300);</script>`,
   // 5.1.9 — GitHub's editor: one "discard changes?" confirm per click; a person clicks slower than the loop window.
+  // 5.2.1 (owner): up to DIALOGS_PER_PRESS dialogs per press — one more from the same click is blocked;
+  // no time limit — a confirm after a slow reply (past the activation window) is still shown.
+  "/ask-more": `<!doctype html><title>more</title><button id="b">more</button>
+    <script>window.answers = [];
+      document.getElementById("b").onclick = () => { for (let i = 0; i <= ${DIALOGS_PER_PRESS}; i++) window.answers.push(confirm("Step " + i)); };</script>`,
+  "/ask-late": `<!doctype html><title>late</title><button id="b">late</button>
+    <script>document.getElementById("b").onclick = () => setTimeout(() => { window.late = confirm("After a slow reply"); }, ${SLOW_REPLY_MS});</script>`,
+  // 5.2.1 — a blocked dialog in a frame: the notice appears in the TOP page (a frame always relays through the service
+  // worker, whatever its origin; a same-site frame, because level 3 blocks another site's frame outright).
+  "/frame-dialog": `<!doctype html><title>frame host</title><iframe src="/frame-unasked"></iframe>`,
+  "/frame-unasked": `<!doctype html><title>frame</title><script>setTimeout(() => { window.unasked = confirm("From a frame"); }, 300);</script>`,
   "/slow-dialogs": `<!doctype html><title>editor</title><button id="b">cancel</button>
     <script>document.getElementById("b").onclick = () => { confirm("Discard your changes?"); };</script>`,
   "/trap": `<!doctype html><title>trap</title><p>trap
@@ -180,6 +210,21 @@ try {
   await send({ type: M.MSG_SET_LEVEL, level: C.LEVEL.SMART });
   await sleep(APPLY_SETTLE_MS);
 
+  // 5.2.1 — the "popup blocked" notice sits in a CLOSED shadow root: found through the DevTools DOM with pierce.
+  async function noticeShown(p) {
+    const cdp = await p.context().newCDPSession(p);
+    try {
+      const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
+      const stack = [root];
+      while (stack.length) {
+        const n = stack.pop();
+        if (n.nodeType === 3 && n.nodeValue === NOTICE_TITLE) return true;
+        for (const k of [n.children, n.shadowRoots]) if (k) stack.push(...k);   // top document only, never a frame's
+      }
+      return false;
+    } finally { await cdp.detach().catch(() => {}); }
+  }
+
   async function open(host, path) {
     const pg = await ctx.newPage();
     pg.logs = [];
@@ -244,11 +289,68 @@ try {
   {
     const sp = await open(HOST_A, "/support-scam");
     let prompted = false;
-    sp.on("dialog", (d) => { if (d.type() === "beforeunload") prompted = true; d.dismiss().catch(() => {}); });
+    let alerts = 0;
+    sp.on("dialog", (d) => { if (d.type() === "beforeunload") prompted = true; if (d.type() === "alert") alerts++; d.dismiss().catch(() => {}); });
     await sp.click("#b");                                                  // sticky activation + the dialog loop
     ok("5.1.5: a dialog loop sends the page to the warning page, its \"Leave site?\" does not stop it",
        (await lockerWarned(sp)) && !prompted, { url: sp.url(), prompted });
+    ok(`5.2.1: …the loop started by ONE click shows ${DIALOGS_PER_PRESS} dialogs at most, the rest are blocked`,
+       alerts === DIALOGS_PER_PRESS, { alerts });
     await sp.close();
+  }
+
+  // ── 5.2.1: a confirm the person asked for (a click) is shown; an unasked one stays blocked ──
+  {
+    const UNASKED_WAIT_MS = 800;                      // > the page's 300 ms timer
+    const ac = await open(HOST_A, "/ask-confirm");
+    const shown = [];
+    ac.on("dialog", (d) => { shown.push(d.message()); d.accept().catch(() => {}); });
+    await sleep(UNASKED_WAIT_MS);
+    const unasked = await ac.evaluate(() => window.unasked);
+    ok("5.2.1: a confirm nobody asked for (a timer) is still blocked — answered Cancel, never shown",
+       unasked === false && !shown.includes("Unasked confirm"), { unasked, shown });
+    ok("5.2.1: …and the page shows the \"popup blocked\" notice", await noticeShown(ac), {});
+    await ac.click("#b");
+    await sleep(SETTLE_MS);
+    const answers = await ac.evaluate(() => window.answers);
+    ok("5.2.1: a confirm after the person's click is shown and its answer (OK) reaches the page",
+       shown.includes("Confirmez-vous la déconnexion ?") && answers.length === 1 && answers[0] === true, { shown, answers });
+    await ac.click("#b");
+    await sleep(SETTLE_MS);
+    ok("5.2.1: …and again on the next click (the budget refills per press)", (await ac.evaluate(() => window.answers)).join() === "true,true",
+       await ac.evaluate(() => window.answers));
+    ok("5.2.1: …the page stays (no warning page)", ac.url() === url(HOST_A, "/ask-confirm"), ac.url());
+    await ac.close();
+  }
+
+  // ── 5.2.1 (owner): budget per press, no time limit, notice from a frame ──
+  {
+    const mp = await open(HOST_A, "/ask-more");
+    const shown = [];
+    mp.on("dialog", (d) => { shown.push(d.message()); setTimeout(() => d.accept().catch(() => {}), HUMAN_ANSWER_MS); });
+    await mp.click("#b");
+    await sleep(DIALOGS_PER_PRESS * HUMAN_ANSWER_MS + SETTLE_MS);
+    const answers = await mp.evaluate(() => window.answers);
+    ok(`5.2.1: one click shows ${DIALOGS_PER_PRESS} dialogs; one more from the same click is blocked (Cancel)`,
+       shown.length === DIALOGS_PER_PRESS && answers.length === DIALOGS_PER_PRESS + 1 && answers[DIALOGS_PER_PRESS] === false,
+       { shown, answers });
+    ok("5.2.1: …and the notice says a popup was blocked", await noticeShown(mp), {});
+    await mp.close();
+
+    const lp = await open(HOST_A, "/ask-late");
+    const lateShown = [];
+    lp.on("dialog", (d) => { lateShown.push(d.message()); d.accept().catch(() => {}); });
+    await lp.click("#b");
+    await sleep(SLOW_REPLY_MS + SETTLE_MS);
+    ok("5.2.1: a confirm after a slow reply (past the activation window) is still shown",
+       (await lp.evaluate(() => window.late)) === true && lateShown.length === 1, { lateShown });
+    await lp.close();
+
+    const fp = await open(HOST_A, "/frame-dialog");
+    fp.on("dialog", (d) => d.dismiss().catch(() => {}));
+    await sleep(NOTICE_WAIT_MS);
+    ok("5.2.1: a dialog blocked in a frame shows the notice in the TOP page", await noticeShown(fp), {});
+    await fp.close();
   }
 
   // ── 5.1.9: dialogs spread over time (a person clicking Cancel) are not a loop ──
@@ -275,10 +377,10 @@ try {
     return prompted;
   }
   // 5.1.3: blockRedirectsDialogs sandboxes FRAMES only — before, the top page was sandboxed too (without allow-modals),
-  // which made Chrome suppress every "Leave site?" prompt from level 3 outside safer regions. These cases run at
-  // level 3 (the test hosts are outside safer regions), where the frames block is on: the site's own prompt survives.
+  // which made Chrome suppress every "Leave site?" prompt. 5.2.1 (owner): the frames block runs at levels 4–5 only;
+  // these cases run at level 3 and check the site's own prompt survives Scam protection there.
   ok("5.1.5: an ordinary page keeps its own \"Leave site?\" (no scam sign), typed or not", await leavePrompted(false));
-  ok("level 3 (frames sandboxed): \"Leave site?\" still shown after typing (unsaved changes)", await leavePrompted(true));
+  ok("level 3: \"Leave site?\" still shown after typing (unsaved changes)", await leavePrompted(true));
 
   // ── blockDialogSpam: back-button trap ──
   pg = await open(HOST_PREV, "/plain");

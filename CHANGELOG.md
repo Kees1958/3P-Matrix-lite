@@ -3,6 +3,26 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 5.2.1
+
+**Tamper protection sees more ways your data can be sent out** (on closely watched pages, as before — it warns, it never blocks)
+- **Data sent as binary or as a file** (not as text) is now recognised: a password, card number, IBAN or recovery phrase in it still gives "… copied to another site".
+- **Direct browser-to-browser connections (WebRTC)** — a way card skimmers have hidden what they send — are now watched like other connections. The warning names the other side's address, or says "direct connection (WebRTC)".
+- **New blank frames and windows** a page opens itself no longer give it untouched, unwatched ways to send data: tamper protection now also runs inside them.
+- **New sign: "Data handed to background code" (40 points)** — a password, card number, IBAN or recovery phrase you typed passed to code running in the background (a worker), where it could be sent on unseen.
+- **Disguised copies** are recognised: written backwards or in hex, and a card number encoded in base64.
+- **Sending by opening a window, changing the page address, or submitting a form by script** is now checked too. Your own clicks on links and buttons are judged by the existing password-form and form-changed checks, as before.
+- Still not recognisable (stated plainly): data split into pieces or encrypted, and data passed to a frame of another site.
+
+**Fixed: a site's own "Are you sure?" was answered Cancel without being shown** (user report: logging out of a pharmacy site did nothing at level 2)
+- "Block browser-locker scams" silenced every alert, confirm and prompt, so a logout, delete or "discard changes?" confirmation was cancelled silently. Now a popup you ask for with a click or key press is shown — up to two per press, with no time limit (a site that asks after a slow reply still gets its popup). Popups nobody asked for (on page load, from a timer on an untouched page) stay blocked, and a scam loop started by one click gets at most two popups before the red warning page. New safety net: when a popup is blocked, a short notice at the top of the page says so ("Popup blocked — click the button again if you expected one"); it never shows the page's own popup text.
+
+**More payment providers recognised** (user report: a pharmacy paying through LCL's Sherlock's)
+- 70 payment services were added to the built-in list of trusted payment providers. Their payment pages, card fields and pay-later checkouts now load at every level where the built-in list applies, and the protections that skip known payment providers also skip them now. They cover France (Sherlock's, Mercanet, Axepta, Sogenactif, Monetico, Systempay, PayZen, Scellius, Up2pay, Payline, Alma), Switzerland (Datatrans, Saferpay), the Nordics (Nexi Checkout, Paytrail, Svea, Qliro), the rest of the EU (Viva Wallet, Barion, SimplePay, Paysera, Montonio, Autopay, PAYCOMET, Addon Payments, ifthenpay, easypay), the UK (Clearpay, ePDQ, Paysafe, SumUp), the US (Afterpay, Sezzle, Zip, Venmo, NMI, USAePay, Spreedly, VGS), Australia and New Zealand (Eway, SecurePay, PayWay, Pin Payments, Windcave, POLi) and South America (Mercado Pago in more countries, dLocal, EBANX, PayU Latam, Kushki, Culqi, Niubiz, Izipay, Wompi, ePayco, Pagar.me, iugu, Rede, Flow, Khipu, Payway/Decidir).
+
+**Changed: "Block redirects and dialogs from frames" now only at levels 4 and 5** (was level 3 and up)
+- It locked every embedded frame, which could break a bank's 3-D Secure check or a payment provider's frame that has to send you back to the shop. Chrome itself already stops a frame from another site sending the page elsewhere without your click, and unwanted popups from frames are handled by "Block browser-locker scams" on every level. High-risk sites keep it at every level.
+
 ## 5.2.0
 Includes the changes of 5.1.11 and 5.1.12 (5.1.11 was submitted to the Chrome Web Store; 5.1.12 was never released on its own).
 

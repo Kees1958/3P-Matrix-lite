@@ -3,7 +3,8 @@
  *
  * The parts that must message the service worker or read pasted text without the page interfering:
  *   ClickFix bridge (forwards the MAIN part's block) · ConsentFix (pasting a sign-in return address) ·
- *   never-share codes (5.1.3, new: pasting a one-time/2FA/recovery code into a message box).
+ *   never-share codes (5.1.3, new: pasting a one-time/2FA/recovery code into a message box) ·
+ *   dialog notice (5.2.1, new: "popup blocked" in the top page when a dialog was blocked).
  * Each part is in its own closure. The MAIN-world half is security/scam-guard-page.js.
  *
  * Registered by: core/script-builder.js — ISOLATED world, all frames, document_start.
@@ -290,4 +291,110 @@
         chrome.runtime.sendMessage({ type: MSG_PAGE_SCAM_BLOCKED, kind: PAGE_SCAM_SHARED_CODE })
             .catch((err) => console.warn(LOG_PREFIX, 'shared-code warning could not be opened', err));
     }, true);
+})();
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+// ── part: dialog notice (5.2.1, new — blockDialogSpam safety net) ──
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+/*
+ * "Popup blocked" notice. The MAIN-world dialog part (security/scam-guard-page.js) blocks a page's alert, confirm
+ * or prompt that no press of the person's own asked for (or that is beyond the per-press budget) and dispatches
+ * DIALOG_BLOCKED_EVENT. Without a sign the person cannot tell a blocked "Are you sure?" from a site that does
+ * nothing — so a short notice says the extension blocked a popup and that clicking again shows it.
+ *
+ * Where it shows: always in the TOP page (a popup from a small or hidden frame would be invisible in that frame).
+ * The top frame shows it at once; a frame asks the service worker (MSG_DIALOG_BLOCKED, page and tab from the sender,
+ * C28), which sends MSG_SHOW_DIALOG_NOTICE to frame 0 of the same tab (background.js).
+ * Trust: the event and both messages carry no data; the notice text is fixed (the page's dialog text is never
+ * shown, so a scam page cannot put its own words under the extension's name). A page that fires the event itself
+ * can only make this notice appear on its own tab.
+ * Look: a closed shadow root (the page can neither style nor read it); role="status" (announced, never takes focus).
+ * Guards: one notice at a time — a new block restarts its timer instead of adding a second; a frame sends at most
+ * one message per NOTICE_SEND_GAP_MS; timer and node are released on close, on time-out and on pagehide.
+ * World: ISOLATED, all frames, document_start. Classic script (content scripts cannot import).
+ */
+(function(){
+    'use strict';
+    // ── Settings (one place) ── copies (content scripts cannot import), kept equal by tools/check-shipped-terms.mjs:
+    // LOG_PREFIX (data/constants.js), MSG_* (data/message-types.js), DIALOG_BLOCKED_EVENT (security/scam-guard-page.js).
+    const LOG_PREFIX = '[3PMCF]';
+    const MSG_DIALOG_BLOCKED = 'DIALOG_BLOCKED';
+    const MSG_SHOW_DIALOG_NOTICE = 'SHOW_DIALOG_NOTICE';
+    const DIALOG_BLOCKED_EVENT = '3pmcf-dialog-blocked';
+    const NOTICE_SHOW_MS = 8000;              // how long the notice stays (restarted by every new block)
+    const NOTICE_SEND_GAP_MS = 2000;          // a frame asks the service worker at most this often
+    const BRAND_SEPARATOR = ' — ';            // manifest name "Name — tagline" → "Name" (the notice shows the short brand)
+    const BRAND = String(chrome.runtime.getManifest().name || '').split(BRAND_SEPARATOR)[0];
+    const TEXT = Object.freeze({
+        title: 'Popup blocked',
+        body: BRAND + ' blocked a popup from this page. If you expected one, click the button again.',
+        close: 'Close'
+    });
+    // Notice look: one block of CSS inside a closed shadow root. Colours meet WCAG AA on the dark card
+    // (#F9FAFB on #1F2937 ≈ 15:1, #D1D5DB ≈ 10:1); mint accent = the family's "protected" green.
+    const NOTICE_CSS = [
+        ':host{all:initial}',
+        '.box{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147483647;display:flex;gap:12px;',
+        'align-items:flex-start;max-width:min(440px,calc(100vw - 32px));box-sizing:border-box;padding:12px 12px 12px 16px;',
+        'background:#1F2937;color:#F9FAFB;border-left:4px solid #059669;border-radius:8px;',
+        'box-shadow:0 4px 16px rgba(0,0,0,.35);font:14px/1.45 system-ui,sans-serif}',
+        '.title{font-weight:600;margin:0 0 2px}',
+        '.body{margin:0;color:#D1D5DB}',
+        'button{flex:none;width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:#F9FAFB;',
+        'font:18px/1 system-ui,sans-serif;cursor:pointer}',
+        'button:hover{background:#374151}',
+        'button:focus-visible{outline:3px solid #F9FAFB;outline-offset:1px}'
+    ].join('');
+
+    const isTop = window === window.top;
+    let notice = null;                        // { host, timer } — the open notice, or null (guard: one at a time)
+    let lastSentMs = -Infinity;               // frames: time of the last message to the service worker
+
+    function closeNotice() {
+        if (!notice) return;
+        clearTimeout(notice.timer);
+        notice.host.remove();
+        notice = null;                        // released
+    }
+
+    function showNotice() {
+        if (notice) { clearTimeout(notice.timer); notice.timer = setTimeout(closeNotice, NOTICE_SHOW_MS); return; }
+        const parent = document.body || document.documentElement;
+        if (!parent) return;
+        const host = document.createElement('div');
+        const root = host.attachShadow({ mode: 'closed' });
+        const style = document.createElement('style');
+        style.textContent = NOTICE_CSS;
+        const box = document.createElement('div'); box.className = 'box';
+        box.setAttribute('role', 'status');
+        const text = document.createElement('div');
+        const title = document.createElement('p'); title.className = 'title'; title.textContent = TEXT.title;
+        const body = document.createElement('p'); body.className = 'body'; body.textContent = TEXT.body;
+        const close = document.createElement('button'); close.type = 'button'; close.textContent = '×';
+        close.setAttribute('aria-label', TEXT.close);
+        close.addEventListener('click', (e) => { if (e.isTrusted) closeNotice(); });
+        text.append(title, body);
+        box.append(text, close);
+        root.append(style, box);
+        parent.append(host);
+        notice = { host, timer: setTimeout(closeNotice, NOTICE_SHOW_MS) };
+    }
+
+    function onBlocked() {
+        if (isTop) { showNotice(); return; }
+        const now = performance.now();
+        if (now - lastSentMs < NOTICE_SEND_GAP_MS) return;
+        lastSentMs = now;
+        chrome.runtime.sendMessage({ type: MSG_DIALOG_BLOCKED })
+            .catch((err) => console.warn(LOG_PREFIX, 'popup-blocked notice could not be requested', err));
+    }
+
+    // On WINDOW, capture phase, registered at document_start — before any page script (as the ClickFix bridge, C47).
+    window.addEventListener(DIALOG_BLOCKED_EVENT, onBlocked, true);
+    if (isTop) {
+        chrome.runtime.onMessage.addListener((msg, sender) => {
+            if (sender && sender.id === chrome.runtime.id && !sender.tab && msg && msg.type === MSG_SHOW_DIALOG_NOTICE) showNotice();
+        });
+    }
+    window.addEventListener('pagehide', closeNotice, true);
 })();

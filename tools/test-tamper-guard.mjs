@@ -103,6 +103,17 @@ for (const [file, src] of [[PAGE_SCRIPT, page], [BRIDGE_SCRIPT, bridge]]) {
 }
 ok("page script ORIGIN_EXTENSION = TAMPER_ORIGIN_EXTENSION_TOKEN (5.2.0, FP1)",
    new RegExp(`const ORIGIN_EXTENSION = '${C.TAMPER_ORIGIN_EXTENSION_TOKEN}';`).test(page));
+{ // 5.2.1 (design doc "Exfiltration channels") copies in the page script
+  ok("page script PEER_DEST_TOKEN = TAMPER_PEER_DEST_TOKEN (E2)",
+     page.includes(`const PEER_DEST_TOKEN = '${C.TAMPER_PEER_DEST_TOKEN}';`));
+  ok("page script SECRET_TO_WORKER_RULE = TAMPER_RULE.SECRET_TO_WORKER (E4)",
+     page.includes(`const SECRET_TO_WORKER_RULE = '${R.TAMPER_RULE.SECRET_TO_WORKER}';`));
+  ok("page script WORKER_CHANNELS = SECRET_TO_WORKER.sinks (E4)", JSON.stringify(Object.values(constIn(page, "WORKER_CHANNELS"))) ===
+     JSON.stringify(R.TAMPER_RULE_BY_ID[R.TAMPER_RULE.SECRET_TO_WORKER].sinks), constIn(page, "WORKER_CHANNELS"));
+  const P2 = await load("data/protections.js");
+  ok("only the tamper protection reaches blank frames (inheritedFrames, E3)",
+     P2.PROTECTIONS.filter((p) => p.inheritedFrames).map((p) => p.key).join() === P2.PROTECTION_KEY.WATCH_TAMPER_SENSITIVE);
+}
 ok("bridge MAX_FRAME_HOSTS = TAMPER_FRAME_HOSTS_MAX", numIn(bridge, "MAX_FRAME_HOSTS") === C.TAMPER_FRAME_HOSTS_MAX);
 ok("bridge MAX_SCRIPT_HOSTS = TAMPER_SCRIPT_HOSTS_MAX (5.1.2)", numIn(bridge, "MAX_SCRIPT_HOSTS") === C.TAMPER_SCRIPT_HOSTS_MAX);
 for (const [file, src] of [[PAGE_SCRIPT, page], [BRIDGE_SCRIPT, bridge]]) {     // 5.1.2 card number by value
@@ -683,6 +694,31 @@ const ownRule = (k) => R.TAMPER_RULE_OF_OWN_WARNING[k];
        eventsFor(t).length === 0);
     ok("level 1 → no own-warning finding", G.recordOwnWarning(stateAt(C.LEVEL.ALLOW_ALL), K.WARN_PAYMENT_SKIMMER, sender(158, ORDINARY)) === false);
   }
+}
+{ // 5.2.1 (design doc "Exfiltration channels") — E2 WebRTC peer destination, E4 hand-off to background code
+  const s = stateAt(C.LEVEL.MILD);
+  const t = 81;
+  G.onHello(s, sender(t, WATCHED));
+  G.onReport(s, report(T.CARD_SENT, D.DEST, [C.TAMPER_PEER_DEST_TOKEN]), sender(t, WATCHED));
+  const peer = eventsFor(t).find((f) => f.rule === T.CARD_SENT);
+  ok("E2: a card number over a WebRTC channel to an unnamed peer is a finding, naming the peer token",
+     !!peer && peer.items.join() === C.TAMPER_PEER_DEST_TOKEN, eventsFor(t));
+  G.onReport(s, report(T.PASSWORD_SENT, D.DEST, ["203.0.113.7"]), sender(t, WATCHED));
+  ok("E2: …and to a peer known by its IPv4 address (never the own site)",
+     eventsFor(t).some((f) => f.rule === T.PASSWORD_SENT && f.items.includes("203.0.113.7")), eventsFor(t));
+  G.releaseTab(t);
+  const u = 82;
+  G.onHello(s, sender(u, WATCHED));
+  G.onReport(s, report(T.DATA_EDITED, D.DEST, [C.TAMPER_PEER_DEST_TOKEN]), sender(u, WATCHED));
+  G.onReport(s, report(T.FORM_CHANGED, D.DEST, [C.TAMPER_PEER_DEST_TOKEN]), sender(u, WATCHED));
+  ok("E2: the peer token is refused for every other rule", eventsFor(u).length === 0, eventsFor(u));
+  G.onReport(s, report(T.SECRET_TO_WORKER, D.TARGETS, ["Worker", "eval"]), sender(u, WATCHED));
+  const handOff = eventsFor(u).find((f) => f.rule === T.SECRET_TO_WORKER);
+  ok("E4: data handed to a Worker is a finding, only the rule's own channel names kept", !!handOff && handOff.items.join() === "Worker", eventsFor(u));
+  ok(`E4: 40 points — Suspicious alone, × ${C.TAMPER_SENSITIVE_FACTOR} on a payment page is High`,
+     R.TAMPER_RULE_BY_ID[T.SECRET_TO_WORKER].points * C.TAMPER_SENSITIVE_FACTOR >= C.TAMPER_RATING_MIN_POINTS[RT.HIGH] &&
+     G.ratingOf(R.TAMPER_RULE_BY_ID[T.SECRET_TO_WORKER].points) === RT.SUSPICIOUS);
+  G.releaseTab(u);
 }
 { // 5.2.0 — false positives on sign-in pages (design doc "Tamper false positives on sign-in pages"): FP1 origin, FP2 cap, FP4
   const s = stateAt(C.LEVEL.HIGH);

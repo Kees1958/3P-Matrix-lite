@@ -122,7 +122,9 @@ console.log("Script registrations (ISOLATED twin)");
   const p = P.PROTECTION_BY_KEY[K.WARN_PASSWORD_FORMS];
   const iso = regs.filter((r) => r.world === "ISOLATED");
   const main = regs.filter((r) => r.world !== "ISOLATED" && p.scripts.every((f) => r.js.includes(f)));
-  ok("password-form guard registered in the ISOLATED world", iso.length > 0 && iso.every((r) => p.isolatedScripts.every((f) => r.js.includes(f))), JSON.stringify(iso));
+  // 5.2.1 (E3): the tamper bridge has registrations of its own (matchOriginAsFallback is part of the merge key), so
+  // not every ISOLATED registration carries the password-form guard — one must.
+  ok("password-form guard registered in the ISOLATED world", iso.some((r) => p.isolatedScripts.every((f) => r.js.includes(f))), JSON.stringify(iso));
   ok("its MAIN-world hook registered too", main.length > 0);
   ok("ISOLATED and MAIN registrations never merge", regs.every((r) => !(r.world === "ISOLATED" && p.scripts.some((f) => r.js.includes(f)))));
   ok("ISOLATED twin has the MAIN scope (same matches)", iso.some((r) => main.some((m) => JSON.stringify([...m.matches].sort()) === JSON.stringify([...r.matches].sort()))));

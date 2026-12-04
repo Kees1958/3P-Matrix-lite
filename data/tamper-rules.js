@@ -19,7 +19,8 @@
 //
 // Not built (decided 2026-11-23, see CHANGELOG_HISTORY.md 5.1.0): cookie/storage READS and clipboard reads (normal
 // on every site; clipboard reads are already blocked by blockScpPrivacy), fingerprinting (uBD's Fingerprint
-// inspector), eval/Function (blockObfuscatedEval and its siblings), workers, permission prompts (3P Matrix's own
+// inspector), eval/Function (blockObfuscatedEval and its siblings), code INSIDE workers (5.2.1, E4: only what the page
+// hands to a worker is seen — tgSecretToWorker), permission prompts (3P Matrix's own
 // blocks), and "another extension was installed or widened" (needs the `management` permission — C36: an added
 // permission disables the extension for every user until they re-approve it).
 //
@@ -75,7 +76,8 @@ export const TAMPER_RULE = Object.freeze({
   FAKE_SIGN_IN:       "tgFakeSignIn",             // 5.1.3 issue 3 — own warning (blockFakeSignInWindow)
   LATE_SCRIPT:        "tgLateScript",             // 5.2.0 (T2) — a new script host added after a credential form exists
   YOUNG_DOMAIN:       "tgYoungDomain",            // 5.2.0 (T3) — a finding's destination/script host is a very new domain (RDAP)
-  RECENT_DOMAIN:      "tgRecentDomain"            // 5.2.0 (T3) — …a moderately new one
+  RECENT_DOMAIN:      "tgRecentDomain",           // 5.2.0 (T3) — …a moderately new one
+  SECRET_TO_WORKER:   "tgSecretToWorker"          // 5.2.1 (E4) — a typed secret handed to a worker or message channel
 });
 
 // What a report's `detail` carries (validated by core/tamper-guard.js; never a value the user typed).
@@ -102,6 +104,7 @@ export const TAMPER_RULES = Object.freeze([
     description: "The functions a page uses to send and receive data were replaced. Common: frameworks and site-monitoring scripts do this, so it is only noted.",
     targets: ["fetch", "XMLHttpRequest.prototype.open", "XMLHttpRequest.prototype.send", "XMLHttpRequest.prototype.response",
               "XMLHttpRequest.prototype.responseText", "Navigator.prototype.sendBeacon", "WebSocket.prototype.send",
+              "RTCDataChannel.prototype.send",                                  // 5.2.1 (E2)
               "EventTarget.prototype.addEventListener", "EventTarget.prototype.removeEventListener"],
     // 5.1.3: blockWebAssembly no longer wraps fetch or XMLHttpRequest.open (it wraps Response.prototype.arrayBuffer,
     // not a target here, and the XHR `response` getter).
@@ -223,6 +226,15 @@ export const TAMPER_RULES = Object.freeze([
   { id: TAMPER_RULE.RECENT_DOMAIN, layer: TAMPER_LAYER.DYNAMIC, points: 20,
     label: "Recently registered domain", detailHead: "The domain:",
     description: "A host this page sent data to, or loaded an unfamiliar script from, was registered only a few months ago (RDAP) — a weaker version of the same sign." },
+  // 5.2.1 (E4, design doc "Exfiltration channels") — the closer watching saw a typed password, card number, IBAN or
+  // recovery phrase handed to code it cannot watch: a Web Worker, a MessagePort (also a SharedWorker's port) or a
+  // BroadcastChannel (security/tamper-guard-page.js, postMessage wrappers). Nothing has left the browser yet and some
+  // sites move page work into workers honestly, so 40: Suspicious alone, High on a banking/payment page (× factor).
+  // `sinks`: the channel names a page may report (validated like tgAddressScript's).
+  { id: TAMPER_RULE.SECRET_TO_WORKER, layer: TAMPER_LAYER.DYNAMIC, points: 40,
+    label: "Data handed to background code", detailHead: "Handed to:",
+    description: "A password, card number, IBAN or recovery phrase you typed was passed to code running in the background (a worker or message channel), where it can be sent on without being seen — a way skimmers hide what they send.",
+    sinks: ["Worker", "MessagePort", "BroadcastChannel"] },
   // 5.1.3 (issue 3, user decision 2026-11-24) — the protections under the tamper switch with a warning of their OWN.
   // They keep that warning (in-page for the password form, the red warning page for the other two) and are ALSO
   // recorded as a finding of TAMPER_OWN_WARNING_POINTS, so the page's risk rating, the popup's "This page" box and
