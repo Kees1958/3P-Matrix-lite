@@ -304,7 +304,10 @@ function tamperWarningId(sender) {
 
 // ── Message router ───────────────────────────────────────────────────────────
 const HANDLERS = {
-  [M.MSG_GET_POPUP_STATE]: async (msg) => popupModel(await loadState(), msg.tabId, msg.url),
+  // workerVersion: the version THIS service worker started with — ui/stale-worker.js reloads the extension when the
+  // manifest on disk differs (an unpacked folder overwritten without a reload; owner 2026-12-04)
+  [M.MSG_GET_POPUP_STATE]: async (msg) => ({ ...(await popupModel(await loadState(), msg.tabId, msg.url)),
+                                             workerVersion: chrome.runtime.getManifest().version }),
   // 5.1.3 — the popup's firewall count and "Details" (extension pages only: the message gate refuses content scripts)
   [M.MSG_COUNT_FIREWALL_BLOCKS]: async (msg) => firewallBlockCount(msg.ruleIds),
   [M.MSG_SHOW_TAMPER_DETAILS]: async (msg) => Tamper.showDetails(requireTabId(msg)),

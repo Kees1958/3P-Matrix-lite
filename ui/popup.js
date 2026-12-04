@@ -10,6 +10,7 @@ import { LEVEL, LEVEL_MIN, LEVEL_MAX, ICON_DIR, ICON_UI_SIZE, SEVERITY, TAMPER_R
 import { fillDerivedText, levelRange, LIST_SEPARATOR } from "./derived-text.js";
 import { BUILTIN_SUMMARY } from "../data/builtin-domains.js";
 import { showError, releaseStatus } from "./status-line.js";
+import { reloadIfWorkerStale } from "./stale-worker.js";   // owner 2026-12-04: never run with an old service worker
 
 // ── Popup-only presentation constants ───────────────────────────────────────
 // Colours = the shared design tokens in ui/common.css (their single source; finding 14).
@@ -284,6 +285,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
     tab = t ? { id: t.id, url: t.url || "" } : null;
     model = await send(M.MSG_GET_POPUP_STATE);
+    if (await reloadIfWorkerStale(model.workerVersion)) return;   // an old service worker: the extension restarts
     render();
     renderBlockCount();                                         // 5.1.3: after the first render, never in its way
   } catch (e) {
