@@ -3,7 +3,9 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
-## Next version
+## 6.0.0
+
+**Lists release 2026.12.04-4** (owner review for this major release, approved 2026-12-04): abused-TLD scores 27 → 38 (icu, live, sbs raised; xin, win, garden, help, mom, qpon, cyou, bond, vip, pro, mobi added — Interisle / Cybercrime Information Center data May 2025 – April 2026); risky platforms 48 → 50 (workers.dev, pages.dev, vercel.app, netlify.app raised; lovable.app and web.core.windows.net added). These scores only feed the site and download rating; nothing more is blocked.
 
 **New popup: the matrix, taken over from 3D Matrix Evolution** (owner 2026-12-04, design `claude/3pm-ui-from-3dm-design.md`). The popup now shows every site the page connects to, by type (Image/Media, StyleSheet/Font, Script, Frame, XHR/Fetch, WebSocket/Transport, Other), one row per site with its subdomains folded under it. A cell's colour is what Chrome really does: bright = your rule, pale = the level (or a protection), grey = nobody blocks it. Click the top half to allow, the bottom half to block: a temporary rule for this site at this level; Save keeps it, Revert drops it. **My rules** is the new first tab of the Protections panel: every rule as a sheet (sort, filter, import, export), and the place for rules for every site or every level. **CODE | ALL** per level (default CODE, so nothing changes): the level and your rules act on scripts and frames only, or on everything. **1P | 3P**: the other sites (default) or the site's own hosts. Recording starts when you open the popup: on a page that already loaded, the matrix says "Reload to see 3P domains on this page. Careful: anything you typed on the page will be lost."
 - **Your rules now overrule every level, Strict included.** In 5.x, level 5 beat a Show Matrix allow; now your own allow wins there too (as in 3D Matrix).

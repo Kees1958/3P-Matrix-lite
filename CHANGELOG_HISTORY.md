@@ -12,6 +12,35 @@ analysis documents in this folder.
 
 ---
 
+## 6.0.0 (2026-12-04)
+
+**tools 6.0.0:** new `test-matrix-rules.mjs` (matrix rules as Chrome applies them + the popup matrix model),
+`e2e-popup.mjs` (the new popup and My rules in real Chromium, screenshots with `--shot`), `check-contrast.mjs` (every
+colour pair in both themes, from 3D Matrix) and `psl-node.mjs` (Chrome's public suffix API for the Node steps — the
+complete check preloads it with `node --import`); test data `test-data/PublicSuffixList.default.js` (synced, never
+shipped). Updated: tab-band, matrix-migration, compiled-rules, e2e-flows, e2e-embedded-frames (blocked requests
+counted from the page — activeTab is gone), dns-block-styles (pinned to the schema-5 migration), perf-guards.
+Release: ONE zip, `3P-Matrix-6.0.0-extension.zip` (folder `3P-Matrix/`), docs and tools on GitHub only.
+
+- **Interface from 3D Matrix Evolution** (owner 2026-12-04, design: Extensions project doc `claude/3pm-ui-from-3dm-design.md`).
+  Why: Show Matrix (a separate window, global script/frame overrides) could not express per-site or per-level choices,
+  and the popup's "Active policy" list repeated what the protections page says. How: 3D Matrix's rule model
+  `{level, scope, dest, column, action}` and popup were taken over nearly 1-to-1; 3P Matrix keeps its own rule engine,
+  so a cell's colour is a REPLAY of the compiled DNR rules (core/matrix-view.js + rule-matcher.js) rather than 3D
+  Matrix's separate evaluator — the many 3P Matrix protections, tab bands and locks are then always reflected.
+  Priority band MATRIX_BASE 550000 puts your rules above Strict (500000): a deliberate behaviour change.
+  Limitations: temporary rules are applied straight into the dynamic rules (no session band), so for a few seconds
+  after a browser start they still act until the first apply; the recorder runs only after the popup opened, so the
+  first look at a loaded page needs a reload (owner's choice, the popup says so).
+- **Schema 6**: Show Matrix overrides → every-level Everywhere rules (state and 5.x backups). COMPAT-REMOVE ≥ 6.2.
+- **Themes**: ui/theme.css holds every colour with its light and dark value; all pages follow the popup's choice.
+- **Browser-locker race** (found as the flaky C47 test): fullscreenElement is cleared before fullscreenchange fires,
+  so a page re-requesting fullscreen in between was allowed. The guard now reads the real state at request time and
+  marks "entered" when its own request succeeds.
+- **Newest Chrome only** (owner 2026-12-04, C60): chrome.publicSuffix replaces the 192 KB bundled list; minimum
+  Chrome 153; activeTab removed with the blocked count.
+- **Lists 2026.12.04-4**: the major-release owner review (abused-TLD scores, risky platforms).
+
 ## 5.3.0 (2026-12-04)
 
 **tools 5.3.0:** list builders moved to Shared_Extension_Utilities; `sync-shared-lists.mjs` (+ suite step shared-lists); test-every-site-rules, e2e-every-site-exfil, test-vt-key-backup, test-download-gesture added; test-wasm-wrappers removed; test-perf-guards has its own list reader. Release: ONE zip, `3P-Matrix-5.3.0-extension.zip` (folder `3P-Matrix/`), docs and tools on GitHub only (FAMILY_RULES).
