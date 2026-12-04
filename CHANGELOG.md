@@ -3,6 +3,10 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## Next version
+
+**Suspicious-domains list now blocks every listed host** (lists release 2026.12.04-2, Shared_Extension_Utilities 6e9fe4a). The list was made from the rating table, which leaves out hosts that are already rated elsewhere — so 22 hosts were rated but never blocked: the 15 free dynamic-DNS services (duckdns.org, ddns.net, hopto.org, zapto.org, …), file-sharing hosts (transfer.sh, sendspace.com, bayfiles.com, paste.ee, glitch.me) and two test hosts. They are blocked now (3P scripts, frames, WebSocket/WebTransport, data sent). Owner decision: 9 big website hosts that many normal sites use (github.io, raw.githubusercontent.com, pages.dev, vercel.app, netlify.app, web.app, onrender.com, surge.sh, sourceforge.net) stay rated only, never blocked. 3341 → 3363 domains. The site check is unchanged.
+
 ## 5.3.0
 
 **Safer regions line explains its click** (owner 2026-12-04, as in 3D Matrix): right behind "Safer regions — N TLDs" it says "(click to show whitelisted Top Level Domains)" ("… to hide …" when open).

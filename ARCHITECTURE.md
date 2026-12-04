@@ -106,7 +106,7 @@ data/
                          on a first-party visit, at levels 2–3 only (next version; was 3–4); its payment hosts
                          (BUILTIN_PAYMENT) are also exempt from blockPaymentHandlers there
   spam-tlds.js           COPIED — HaGeZi abused TLDs
-  scam-host-list.js      COPIED — the suspicious-domains list: the domains of lib/downloadsentinel/util/HostList.default.js
+  scam-host-list.js      COPIED — the suspicious-domains list: every host of the HostList sources, minus the never-block exceptions
   network-data.js        COPIED — high-risk sites, local-network patterns
   active-threat-hosts.js COPIED — GitHub/GitLab malware-delivery hosts and shapes
   messaging-bot-channels.js  COPIED — Telegram/Discord/Slack endpoints (exfil-channels.js adds the rule ids)
