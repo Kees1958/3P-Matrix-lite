@@ -4,30 +4,34 @@
 // (4.2.3: moved out of background.js — audit finding 6; behaviour unchanged.)
 //
 // Public interface:
-//   popupModel(state, tabId, url)   — Promise (4.5.4: awaits the badge restore) — popup (level, lock, bullets' counts, protections,
-//                                     safer regions; 5.1.3: `page` — the "This page" box: site risk, tamper rating, Continue once)
-//   firewallBlockCount(ruleIds)     — Promise<number> — 5.1.3: of the rules Chrome says matched in the tab (the popup's
-//                                     getMatchedRules), how many are block rules (all of 3P Matrix's block rules are firewall)
-//   matrixModel(state, tabId)       — Promise<Show Matrix panel model> (rows replayed through the
-//                                     rules Chrome has — core/matrix-disposition.js)
+//   popupModel(state, tabId, url, view) — Promise (4.5.4: awaits the badge restore) — popup (level, lock, the level hover's
+//                                     summary counts, protections, safer regions; 5.1.3: `page` — the "This page" line: site
+//                                     risk, tamper rating, Continue once; 6.0.0: `matrix` — core/matrix-view.js, the content
+//                                     mode CODE | ALL per level, the theme). view = MATRIX_VIEW (1P | 3P, default 3P)
+//   rulesModel(state, edits, errors) — 6.0.0: the My rules tab (from 3D Matrix): every rule in force with its status
+//                                     (saved / temporary), the saved rules a temporary change removed, the rules as text
 //   optionsModel(state)             — options page (DNS choice, allow-list text, download protection —
 //                                     4.3.0; the VirusTotal key itself never leaves the service worker)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { LEVEL_INFO, SEVERITY, DNS_PROVIDER, DNS_NONE, TAMPER_RATING, POPUP_RISK_REASONS_MAX, POPUP_MATCHED_RULES_MAX } from "../data/constants.js";
+import { LEVEL_INFO, SEVERITY, DNS_PROVIDER, DNS_NONE, TAMPER_RATING, POPUP_RISK_REASONS_MAX, MATRIX_VIEW, DEFAULT_MATRIX_VIEW,
+         RULE_LEVELS, ANY_LEVEL, RULE_STATUS } from "../data/constants.js";
 import { TAMPER_RATING_LABEL, TAMPER_RULE_BY_ID } from "../data/tamper-rules.js";
 import { scoreLocal } from "./site-scorer.js";
 import { isAllowedOnce } from "./navigation-guard.js";
 import { pageRisk, pageFindings } from "./tamper-guard.js";
 import { PROTECTION_GROUPS, PROTECTION_BY_KEY, protectionsInGroup } from "../data/protections.js";
 import { effectiveLevel, lockedLevelOf, isProtectionTicked, protectionCounts, saferRegionsApply } from "./policy.js";
-import { getCompiledRules, getCompiledModeRules } from "./apply-manager.js";
-import { buildMatrixRows } from "./matrix-disposition.js";
-import { globalMatrixOverrides } from "./matrix-overrides.js";
+import { getCompiledRules, getCompiledLevelRules } from "./apply-manager.js";
+import { buildMatrix } from "./matrix-view.js";
+import { effectiveRules, ruleKey } from "./matrix-model.js";
+import { columnInForce, modeOfLevel } from "./content-mode.js";
+import { formatRules } from "./rule-text.js";
+import { loadEdits } from "./temp-store.js";
 import { allowListText } from "./site-locks.js";
 import { vtKeyIsSet } from "./download-settings.js";
 import * as Badge from "./badge.js";
-import * as Matrix from "./connection-matrix.js";
+import * as Recorder from "./recorder.js";
 import { parseHttpUrl, registeredDomain, tldOf } from "../util/domain.js";
 
 const DNS_NONE_LABEL = "None";
@@ -77,12 +81,17 @@ async function pageBox(tabId, url, p) {
 
 // 4.5.4: async — waits until the badge's per-tab state is restored (core/badge.js ready()), so a popup
 // that wakes the service worker still shows the site's risk.
-export async function popupModel(state, tabId, url) {
+export async function popupModel(state, tabId, url, view = DEFAULT_MATRIX_VIEW) {
   await Badge.ready();
+  if (!Object.values(MATRIX_VIEW).includes(view)) view = DEFAULT_MATRIX_VIEW;          // guard: unknown view value
   const p = parseHttpUrl(url || "");
   const host = p ? p.host : "";
   const level = p ? effectiveLevel(state, host) : state.level;
   return {
+    theme: state.theme,
+    contentMode: modeOfLevel(state, level),               // of the page's level (the popup's CODE | ALL switch)
+    contentModes: Object.fromEntries(LEVEL_INFO.map((i) => [i.level, modeOfLevel(state, i.level)])),   // level hover text
+    matrix: p && Number.isInteger(tabId) ? await matrixOf(state, tabId, host, level, view) : null,
     host,
     site: p ? registeredDomain(host) : "",
     scorable: !!p,
@@ -99,29 +108,28 @@ export async function popupModel(state, tabId, url) {
   };
 }
 
-// 5.1.3 — every block rule of 3P Matrix belongs to the firewall (the level rules and the Firewall protection tab's DNR
-// rules; Scam protection's frame rule is a header rule, Download and Tamper protection have no DNR rules). Header and
-// allow rules are not counted. Ids are those the popup got from chrome.declarativeNetRequest.getMatchedRules.
-export async function firewallBlockCount(ruleIds) {
-  if (!Array.isArray(ruleIds)) return 0;
-  const blocks = new Set((await getCompiledRules()).filter((r) => r.action === "block").map((r) => r.id));
-  return ruleIds.slice(0, POPUP_MATCHED_RULES_MAX).filter((id) => blocks.has(id)).length;
+// 6.0.0 — the matrix part of the popup model: the recorded requests of the tab replayed through the rules Chrome has.
+async function matrixOf(state, tabId, host, level, view) {
+  const [edits, compiled, compiledLevel] = await Promise.all([loadEdits(), getCompiledRules(), getCompiledLevelRules()]);
+  return buildMatrix({ state, edits, level, pageHost: host, tabId, recorded: Recorder.getTab(tabId), view, compiled, compiledLevel });
 }
 
-// Observed rows (core/connection-matrix.js) + the policy's decision per row. Rows with an
-// override but not seen (yet) are listed too, so an override can always be cleared from the panel.
-export async function matrixModel(state, tabId) {
-  const data = Matrix.getMatrixData(tabId);
-  const overrides = globalMatrixOverrides(state);
-  const entries = data.entries.slice();
-  const seen = new Set(entries.map((e) => e.domain));
-  for (const domain of Object.keys(overrides)) {
-    if (!seen.has(domain)) entries.push({ domain, types: [], sampleUrls: {}, count: 0 });
-  }
-  const level = data.host ? effectiveLevel(state, data.host) : state.level;
-  const [compiled, compiledMode] = await Promise.all([getCompiledRules(), getCompiledModeRules()]);
-  const rows = buildMatrixRows({ entries, overrides, level, host: data.host, tabId, compiled, compiledMode });
-  return { ...data, entries: rows, level, levelInfo: LEVEL_INFO };
+function ruleLevels(r) { return r.level === ANY_LEVEL ? RULE_LEVELS : [r.level]; }   // never level 1 (Off)
+
+// 6.0.0 — the My rules tab (from 3D Matrix): every rule in force (editable rows) with its status against the saved
+// rules, plus the saved rules a temporary change removed (shown, not editable, until Save or Revert).
+// inForce = the rule acts at one of its levels at least (a rule on a column CODE leaves out does nothing there).
+export function rulesModel(state, edits, errors = []) {
+  const saved = new Map(state.matrixRules.map((r) => [ruleKey(r), r]));
+  const rows = effectiveRules(state.matrixRules, edits).map((r) => {
+    const s = saved.get(ruleKey(r));
+    return { ...r, status: s && s.action === r.action ? RULE_STATUS.SAVED : RULE_STATUS.TEMP,
+             inForce: ruleLevels(r).some((l) => columnInForce(modeOfLevel(state, l), r.column)) };
+  });
+  const inForce = new Set(rows.map(ruleKey));
+  const removed = state.matrixRules.filter((r) => !inForce.has(ruleKey(r))).map((r) => ({ ...r, status: RULE_STATUS.DELETED }));
+  return { theme: state.theme, level: state.level, contentModes: { ...state.contentModes }, rows, removed, tempCount: edits.length,
+           permanentText: formatRules(state.matrixRules), errors };
 }
 
 // 4.7.0 — the Protections panel (ui/protections.html, a full tab: no "current site" exists there,

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ── tools/test-compiled-rules.mjs ────────────────────────────────────────────────
 // Unit test (5.0.3) for core/apply-manager.js's compiled-rule cache, the ONE copy of "the rules Chrome
-// has" that Show Matrix (Script/Frame/Level mode), the badge counter and the exfiltration warning replay.
+// has" that the popup matrix (6.0.0; Show Matrix before), the badge counter and the exfiltration warning replay.
 // Real report: www.foxnews.com at level 3 — Chrome blocked the .fox scripts, Show Matrix showed them
 // allowed. Cause: after an idle service-worker restart the start-up session apply compiled "session
 // rules + an EMPTY dynamic set" as if complete, so the lazy load from Chrome never ran.
@@ -87,7 +87,7 @@ ok("precondition: the script TLD is not a safer region", !state.safeZone.tlds.in
 ok("precondition: the level rules block the request", truth === BLOCK, `got ${truth}`);
 
 async function replay(AM) {
-  const [all, mode] = await Promise.all([AM.getCompiledRules(), AM.getCompiledModeRules()]);
+  const [all, mode] = await Promise.all([AM.getCompiledRules(), AM.getCompiledLevelRules()]);
   return { all: RM.matchOutcome(all, req).action, mode: RM.matchOutcome(mode, req).action };
 }
 function seedChromeAsBeforeRestart() {
@@ -100,8 +100,8 @@ seedChromeAsBeforeRestart();
 let AM = await freshServiceWorker();
 await AM.applySessionRules(state);
 let r = await replay(AM);
-ok("restart, session apply first: replay blocks (Show Matrix Script, badge, exfil)", r.all === BLOCK, `got ${r.all}`);
-ok("restart, session apply first: Level mode blocks", r.mode === BLOCK, `got ${r.mode}`);
+ok("restart, session apply first: replay blocks (popup matrix, badge, exfil)", r.all === BLOCK, `got ${r.all}`);
+ok("restart, session apply first: the level-only rules block", r.mode === BLOCK, `got ${r.mode}`);
 
 // 2 — the order that always worked: a reader loads from Chrome first.
 seedChromeAsBeforeRestart();

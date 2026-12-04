@@ -125,15 +125,18 @@ try {
     await sleep(PAGE_SETTLE_MS);
     if (process.env.E2E_DEBUG) console.log("tabs:", JSON.stringify(await ui.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url))));
     const tabId = await ui.evaluate(async (u) => (await chrome.tabs.query({ url: u + "*" }))[0].id, url(host, PATH.page));
-    // 5.1.3: the popup's firewall count — the rules Chrome says matched in the tab (getMatchedRules), counted by the
-    // service worker (block rules only). Asked here the way the popup asks it.
+    // How many of our BLOCK rules Chrome says matched in the tab (getMatchedRules). 6.0.0: the popup no longer shows this
+    // count (owner 2026-12-04), so the test counts it itself from the rules Chrome has.
     const matched = await ui.evaluate(async (id) => {
-      try { return { ids: ((await chrome.declarativeNetRequest.getMatchedRules({ tabId: id })).rulesMatchedInfo || []).map((x) => x.rule.ruleId) }; }
-      catch (e) { return { error: String(e && e.message || e) }; }
+      try {
+        const ids = ((await chrome.declarativeNetRequest.getMatchedRules({ tabId: id })).rulesMatchedInfo || []).map((x) => x.rule.ruleId);
+        const rules = (await chrome.declarativeNetRequest.getDynamicRules()).concat(await chrome.declarativeNetRequest.getSessionRules());
+        const blocks = new Set(rules.filter((r) => r.action.type === "block").map((r) => r.id));
+        return { blocked: ids.filter((x) => blocks.has(x)).length };
+      } catch (e) { return { error: String(e && e.message || e) }; }
     }, tabId);
-    if (matched.error) return { frameLoaded: hits.has(PATH.frame), frameScriptLoaded: hits.has(PATH.frameScript), pageScriptLoaded: hits.has(PATH.pageScript), blocked: null, error: matched.error };
-    const count = await send({ type: M.MSG_COUNT_FIREWALL_BLOCKS, ruleIds: matched.ids });
-    return { frameLoaded: hits.has(PATH.frame), frameScriptLoaded: hits.has(PATH.frameScript), pageScriptLoaded: hits.has(PATH.pageScript), blocked: count.data };
+    return { frameLoaded: hits.has(PATH.frame), frameScriptLoaded: hits.has(PATH.frameScript), pageScriptLoaded: hits.has(PATH.pageScript),
+             blocked: matched.error ? null : matched.blocked, ...(matched.error ? { error: matched.error } : {}) };
   }
   const tab = await ctx.newPage();
   const L = C.LEVEL;

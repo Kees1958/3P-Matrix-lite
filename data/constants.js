@@ -59,9 +59,10 @@ export const STORAGE_AREA_LOCAL  = "local";          // chrome.storage.onChanged
 export const SESSION_KEY = Object.freeze({           // chrome.storage.session — per-id state that survives a SW restart (core/session-map.js)
   BADGE:        "tldm_badge",                        // core/badge.js: tabId → { count, site, severity }
   ALLOWED_ONCE: "tldm_allowed_once",                 // core/navigation-guard.js: tabId → sites allowed once
-  BLOCKED_DOWNLOADS: "tldm_blocked_downloads"        // core/download-guard.js (4.5.5): downloadId → blockRiskyDownloads lane entry
+  BLOCKED_DOWNLOADS: "tldm_blocked_downloads",       // core/download-guard.js (4.5.5): downloadId → blockRiskyDownloads lane entry
+  MATRIX_TEMP:  "tldm_matrix_temp"                   // core/temp-store.js (6.0.0): the temporary matrix rule changes
 });
-export const STATE_SCHEMA_VERSION = 5;               // 5 (4.5.8): untouched old DNS default → Control D + DNS4EU; 4 (4.4.5): locks on a shared-hosting suffix dropped; 3 (4.3.2): default-off protections unticked for older states; 2 (4.2.3): matrixRules global-only
+export const STATE_SCHEMA_VERSION = 6;               // 6 (6.0.0): matrixRules a list of rules (old Show Matrix overrides converted); 5 (4.5.8): untouched old DNS default → Control D + DNS4EU; 4 (4.4.5): locks on a shared-hosting suffix dropped; 3 (4.3.2): default-off protections unticked for older states; 2 (4.2.3): matrixRules global-only
 export const SITE_LOCKS_CAP       = 500;             // max locked sites incl. allow list (FIFO eviction of the oldest); 4.2.3: was 400
 export const MANUAL_TLDS_CAP      = 100;             // max hand-added safer-region TLDs
 export const ALLOW_LIST_LINE_MAX  = 253;             // max DNS name length — longer lines are ignored
@@ -158,7 +159,7 @@ export const RULE_LOCAL_ID = Object.freeze({
   // 190–192 were the blockWasmDubious rules (WASM_DUBIOUS_HOST, WASM_DUBIOUS_TLD, WASM_OUTSIDE_SAFER) — retired; ids
   // kept unused (next version, owner 2026-12-04: no WebAssembly blocking).
 });
-export const MATRIX_RULE_ID_BASE = 900000;            // Show Matrix overrides: 900000 … 900000 + MATRIX_RULES_MAX - 1
+export const MATRIX_RULE_ID_BASE = 900000;            // matrix rules: 900000 … 900000 + MATRIX_RULES_MAX - 1 (tab band: + group index × MATRIX_RULES_MAX)
 
 // ── DNR priorities (higher wins) ─────────────────────────────────────────────
 export const PRIORITY = Object.freeze({
@@ -169,11 +170,16 @@ export const PRIORITY = Object.freeze({
   SAFEZONE_ALLOW:    360,    // L3: safer regions override the abused-TLD block (spec)
   SECURITY_BLOCK:    1000,   // blockWebBundles, blockSuspicious3p, block3pHttp — beat every allow above
   LOCALNET_BLOCK:    1002,   // explicit port cannot bypass it
-  // Show Matrix overrides are always global (4.2.3: the legacy per-site tier is gone — old per-site
-  // entries are migrated to global by normalizeState). Script and Frame cover disjoint resource
-  // types, so they never compete and share one priority.
-  MATRIX:             400000, // Show Matrix Script/Frame (beats every level/security rule)
-  STRICT_BLOCK:      500000, // L5 beats everything, matrix allows included
+  STRICT_BLOCK:      500000, // L5 beats every level and security rule (6.0.0: not your matrix rules, MATRIX_BASE above)
+  // Matrix band (6.0.0, from 3D Matrix): above every level and security rule, L5 included — your rules count at every level.
+  // MATRIX_BASE + site scope step + host depth × DEPTH_STEP + column bonus + level bonus: a site rule beats an Everywhere
+  // rule, a subdomain its parent, a cell its row, a one-level rule the same rule for every level. Highest value:
+  // MATRIX_BASE + SITE_SCOPE_STEP + MATRIX_DEPTH_MAX × DEPTH_STEP + COLUMN_BONUS + LEVEL_BONUS < ALLOW_ALL_REQUESTS.
+  MATRIX_BASE:            550000,
+  MATRIX_SITE_SCOPE_STEP: 200,
+  MATRIX_DEPTH_STEP:      4,
+  MATRIX_COLUMN_BONUS:    2,
+  MATRIX_LEVEL_BONUS:     1,
   ALLOW_ALL_REQUESTS: 600000, // 4.4.5: level-1 lock — beats every rule of the global/locked groups (incl. L5)
   HEADERS:           1       // modifyHeaders rules never compete with block/allow
 });
@@ -404,49 +410,106 @@ export const BADGE_TEXT = Object.freeze({
 export const BADGE_SHOWS_BLOCK_COUNT = true;       // owner: Chrome's own block count when there is no symbol
 // The badge severities from least to most serious ("the highest problem wins").
 export const SEVERITY_ORDER = Object.freeze([SEVERITY.NONE, SEVERITY.SUSPECT, SEVERITY.PHISHING]);
-// 5.1.3 — the popup's "This page" box and firewall count (core/view-models.js, ui/popup.js).
+// 5.1.3 — the popup's "This page" line (core/view-models.js, ui/popup.js).
 export const POPUP_RISK_REASONS_MAX = 2;           // site-check reasons shown under "Suspicious site" / "Dangerous site"
-export const POPUP_MATCHED_RULES_MAX = 20000;      // guard: matched-rule ids the popup passes on for the firewall count
 export const BADGE_RENDER_DELAY_MS = 250;          // 4.5.4: badge redraw (and session save) coalesced per tab
 
-// ── Show Matrix (Script / Frame overrides) ────────────────────────────────────────────────────
-// 4.2: the combined 3P-code / 3P-all pair is replaced by two independent columns, Script and
-// Frame, each cycling none → BLOCK → ALLOW on its own. Saved data in the old shape
-// ({ code, all }) is converted once by data/state-storage.js normalizeState(): code (or, if
-// unset, all) → both script and frame. An old 3P-all rule thus keeps its script/frame effect
-// but no longer touches images/video/fonts/CSS — in line with the levels, which never do.
-// Overrides are GLOBAL, as in uMatrix / 3P-Matrix-lite: a blocked/allowed third party stays
-// blocked/allowed on every first-party site. Stored shape: { [MATRIX_SITE_ALL]: { [domain]:
-// { script?, frame? } } } — the "*" key is kept so the storage key and backup files stay
-// compatible. 4.2.3: per-site keys (0.2.x uBD-style data) are no longer supported; normalizeState
-// merges them into "*" once (per scope, the per-site value wins — it used to outrank global).
-export const MATRIX_SITE_ALL = "*";                                       // single declared sentinel
-export const MATRIX_SCOPE = Object.freeze({ SCRIPT: "script", FRAME: "frame" });
-// DNR resource type per scope (one type each — the columns never overlap).
-export const MATRIX_SCOPE_RESOURCE_TYPE = Object.freeze({ [MATRIX_SCOPE.SCRIPT]: "script", [MATRIX_SCOPE.FRAME]: "sub_frame" });
-// Column header / aria label per scope.
-export const MATRIX_SCOPE_LABEL = Object.freeze({ [MATRIX_SCOPE.SCRIPT]: "Script", [MATRIX_SCOPE.FRAME]: "Frame" });
-// Pre-4.2 saved keys, read only by normalizeState() for the one-time conversion. Order = precedence.
-export const MATRIX_ACTION = Object.freeze({ BLOCK: "block", ALLOW: "allow" });
-export const MATRIX_OVERRIDES_CAP   = 1000;          // (site, domain) pairs kept — new pairs refused above this
-export const MATRIX_RULES_MAX       = 2000;          // DNR rules in the matrix band (2 per pair at most: Script + Frame)
-export const MATRIX_DOMAINS_PER_TAB = 150;           // observed third-party rows per tab (oldest dropped first)
-export const TAB_SITES_CAP          = 500;           // core/tab-sites.js: tabs whose top-level host is remembered
-export const MATRIX_DURATION_MS     = 5 * 60 * 1000; // observation stops after 5 minutes
-export const MATRIX_POLL_MS         = 800;           // panel refresh interval
-export const MATRIX_TIMER_WARN_MS   = 60 * 1000;     // panel timer turns yellow in the last minute (3P-Matrix-lite)
-export const MATRIX_CLOSE_GRACE_MS  = 5 * 1000;      // panel's own fallback: close itself this long after
-                                                     // MATRIX_DURATION_MS if the service worker never did
-export const MATRIX_WINDOW = Object.freeze({ width: 980, height: 720 });
-// Observed resource types → fixed panel column (same 7 columns as uBlock Stripped Dynamic's panel).
-export const MATRIX_TYPE_LABEL = Object.freeze({
-  image: "image", media: "media", stylesheet: "css", script: "script", sub_frame: "frame",
-  xmlhttprequest: "xhr",
-  font: "other", websocket: "other", object: "other", ping: "other", csp_report: "other",
-  webbundle: "other", other: "other"            // webtransport: not a webRequest filter type
+// ── Matrix (popup, owner 2026-12-04 — taken over from 3D Matrix Evolution, 6.0.0) ─────────────────────────────
+// Columns: column key → header rows, hover text and the Chrome resource types it covers (DNR and webRequest use the same
+// type names). Every type a sub-resource request can have belongs to exactly ONE column; main_frame is never a column.
+// Web Bundles are counted under Other and always blocked by a protection; a rule for them is refused (RETIRED_RULE_TYPES).
+export const COLUMN = Object.freeze({
+  IMAGE: "image", CSS: "css", SCRIPT: "script", FRAME: "frame",
+  XHR: "xhr", SOCKET: "socket", OTHER: "other"
 });
+export const COLUMNS = Object.freeze([
+  Object.freeze({ key: COLUMN.IMAGE,  label: Object.freeze(["Image", "Media"]),         title: "Images, audio, video and plugin objects", types: Object.freeze(["image", "media", "object"]) }),
+  Object.freeze({ key: COLUMN.CSS,    label: Object.freeze(["StyleSheet", "Font"]),     title: "Stylesheets and web fonts",               types: Object.freeze(["stylesheet", "font"]) }),
+  Object.freeze({ key: COLUMN.SCRIPT, label: Object.freeze(["Script"]),                 title: "Scripts",                                 types: Object.freeze(["script"]) }),
+  Object.freeze({ key: COLUMN.FRAME,  label: Object.freeze(["Frame"]),                  title: "Frames (embedded pages)",                 types: Object.freeze(["sub_frame"]) }),
+  Object.freeze({ key: COLUMN.XHR,    label: Object.freeze(["XHR", "Fetch"]),           title: "XMLHttpRequest and fetch()",              types: Object.freeze(["xmlhttprequest"]) }),
+  Object.freeze({ key: COLUMN.SOCKET, label: Object.freeze(["WebSocket", "Transport"]), title: "WebSocket and WebTransport connections",  types: Object.freeze(["websocket", "webtransport"]) }),
+  Object.freeze({ key: COLUMN.OTHER,  label: Object.freeze(["Other"]),                  title: "Pings, CSP reports, Web Bundles and other requests", types: Object.freeze(["ping", "csp_report", "webbundle", "other"]) })
+]);
+export const RETIRED_RULE_TYPES = Object.freeze(["bundle", "webbundle"]);
+export const COLUMN_KEYS = Object.freeze(COLUMNS.map((c) => c.key));
+export const COLUMN_BY_KEY = Object.freeze(Object.fromEntries(COLUMNS.map((c) => [c.key, c])));
+export const COLUMN_OF_TYPE = Object.freeze(Object.fromEntries(COLUMNS.flatMap((c) => c.types.map((t) => [t, c.key]))));
+export const CODE_COLUMNS = Object.freeze([COLUMN.SCRIPT, COLUMN.FRAME]);      // third-party CODE (content mode CODE)
+
+// Matrix view — the popup's 1P | 3P switch: the page's third parties (default; every popup opens on it, never
+// remembered) or its own site's hosts. A first-party rule counts for this site only, one host and one level.
+export const MATRIX_VIEW = Object.freeze({ FIRST: "1p", THIRD: "3p" });
+export const MATRIX_VIEW_LABEL = Object.freeze({ [MATRIX_VIEW.FIRST]: "1P", [MATRIX_VIEW.THIRD]: "3P" });
+export const DEFAULT_MATRIX_VIEW = MATRIX_VIEW.THIRD;
+
+// Content mode — the popup's CODE | ALL switch, set PER LEVEL: what that level and your matrix rules act on.
+//   code: Script and Frame only (the 3P Matrix way: the levels block 3P scripts and frames; your rules on other columns
+//         are kept but have no effect). all: every column — the level blocks every 3P request type (same exemptions).
+// Owner 2026-12-04: CODE at every level by default (nothing changes for existing users); ALL is the user's choice.
+// The protections do not follow the content mode: they always act on the request types they name.
+export const CONTENT_MODE = Object.freeze({ CODE: "code", ALL: "all" });
+export const CONTENT_MODE_COLUMNS = Object.freeze({ [CONTENT_MODE.CODE]: CODE_COLUMNS, [CONTENT_MODE.ALL]: COLUMN_KEYS });
+export const CONTENT_MODE_LABEL = Object.freeze({ [CONTENT_MODE.CODE]: "CODE", [CONTENT_MODE.ALL]: "ALL" });
+export const DEFAULT_CONTENT_MODES = Object.freeze({
+  [LEVEL.ALLOW_ALL]: CONTENT_MODE.CODE, [LEVEL.MILD]: CONTENT_MODE.CODE, [LEVEL.SMART]: CONTENT_MODE.CODE,
+  [LEVEL.HIGH]: CONTENT_MODE.CODE, [LEVEL.STRICT]: CONTENT_MODE.CODE
+});
+export const CONTENT_MODE_FALLBACK = CONTENT_MODE.CODE;  // guard: an unknown mode value acts as this
+
+// Matrix rules: rule = { level, scope, dest, column, action }
+//   level  a level 2–5 (RULE_LEVELS — the rule counts only while that level applies to the page) or ANY_LEVEL
+//   scope  SCOPE_GLOBAL ("Everywhere") or a registered domain (the site the rule counts on)
+//   dest   a host (registered domain or subdomain) or ANY_DEST (column header: every third party)
+//   column a COLUMN key, or ANY_COLUMN (domain-name click: the whole row). dest ANY_DEST + column ANY_COLUMN does not exist.
+// A popup click writes a rule for the page's site at the page's level (owner 2026-12-04, 1a); Everywhere and
+// every-level rules are made on the My rules tab. Your rules count at every level 2–5 and beat the level, the
+// built-in whitelist and the protections (as in 3D Matrix: Strict no longer overrides your allow).
+export const RULE_LEVELS  = Object.freeze([LEVEL.MILD, LEVEL.SMART, LEVEL.HIGH, LEVEL.STRICT]);   // level 1 (Off): no rules
+export const LEVEL_BLOCK_LEVELS = Object.freeze([LEVEL.SMART, LEVEL.HIGH, LEVEL.STRICT]);         // the level blocks 3P
+export const ANY_LEVEL    = "*";
+export const SCOPE_GLOBAL = "*";
+export const ANY_DEST     = "*";
+export const ANY_COLUMN   = "*";
+export const MATRIX_ACTION = Object.freeze({ ALLOW: "allow", BLOCK: "block" });
+export const MATRIX_RULES_MAX = 2000;                // guard: rules kept, and DNR rules in the matrix band
+export const MATRIX_DEPTH_MAX = 40;                  // guard: host depth counted for the priority (see PRIORITY)
+// Where a cell's colour comes from (popup hover text and styling).
+export const CELL_SOURCE = Object.freeze({ RULE: "rule", LEVEL: "level", NONE: "none" });
+
+// Rule text (My rules tab: import / export file), one rule per line:  <level> <site> <destination> <type> <action>
+export const RULE_COMMENT = "#";
+export const RULE_FIELDS = 5;
+export const RULE_TYPE_ALIASES = Object.freeze({
+  media: COLUMN.IMAGE, object: COLUMN.IMAGE,
+  stylesheet: COLUMN.CSS, font: COLUMN.CSS,
+  sub_frame: COLUMN.FRAME,
+  xmlhttprequest: COLUMN.XHR, fetch: COLUMN.XHR,
+  websocket: COLUMN.SOCKET, webtransport: COLUMN.SOCKET,
+  ping: COLUMN.OTHER, csp_report: COLUMN.OTHER
+});
+export const RULE_STATUS = Object.freeze({ SAVED: "saved", TEMP: "temp", DELETED: "deleted" });
+export const RULES_EXPORT_FILE = "3p-matrix-rules.txt";
+export const RULES_IMPORT_MAX_BYTES = 1024 * 1024;   // guard: a rules file larger than this is refused
+
+// Recorder — only after the popup opens for a tab (owner 2026-12-04: no always-on recorder; reload to fill the grid).
+export const RECORDER_TABS_MAX = 20;                 // tabs recorded at once (oldest dropped)
+export const RECORDER_HOSTS_PER_TAB = 400;           // hosts recorded per tab (oldest dropped)
+export const RECORDER_DURATION_MS = 10 * 60 * 1000;  // a tab is recorded this long after the popup last opened for it
+export const POPUP_REFRESH_MS = 1000;                // the open popup re-reads the matrix (live counts while a page loads)
+export const TAB_SITES_CAP          = 500;           // core/tab-sites.js: tabs whose top-level host is remembered
 
 // ── UI ───────────────────────────────────────────────────────────────────────
+// Theme (6.0.0, owner 2026-12-04: light and dark in every extension; from 3D Matrix): the sun · moon switch in the popup
+// header. Auto = follow the system (a new install); clicking an icon keeps that theme; clicking the selected one again
+// follows the system again. ui/theme.js puts the class on <html>; ui/theme.css holds every colour token of both themes.
+export const THEME = Object.freeze({ AUTO: "auto", LIGHT: "light", DARK: "dark" });
+export const DEFAULT_THEME = THEME.AUTO;
+export const THEME_CLASS = Object.freeze({ [THEME.LIGHT]: "light", [THEME.DARK]: "dark" });
+export const THEME_LABEL = Object.freeze({ [THEME.AUTO]: "Auto", [THEME.LIGHT]: "Light", [THEME.DARK]: "Dark" });
+export const THEME_SWITCH = Object.freeze([THEME.LIGHT, THEME.DARK]);
+export const PREFERS_DARK_QUERY = "(prefers-color-scheme: dark)";
+export const THEME_CACHE_KEY = "3pm-theme";           // localStorage mirror: first paint in the right theme
 export const STATUS_CLEAR_MS = 8000;                 // ui/status-line.js: a status line clears itself after this (summaries are long)
 // Chrome-defined values (not ours to choose — named so no module types them).
 export const CHROME_BLOCKED_BY_CLIENT_ERROR = "net::ERR_BLOCKED_BY_CLIENT"; // webRequest error for any extension's block
@@ -493,8 +556,6 @@ export const BROWSER_UPDATE_PLATFORM = Object.freeze({
 // time until the tab shows another website; nothing is recorded (no history kept). Guards for a stuck or endless loop:
 export const GO_BACK_MAX_STEPS       = 25;           // history entries tried before falling back to a new-tab page
 export const GO_BACK_STEP_TIMEOUT_MS = 3000;         // one step that does not commit within this time ends the walk
-export const MATRIX_PAGE  = "ui/matrix.html";
-export const MATRIX_TAB_PARAM = "tabId";             // Show Matrix panel query parameter: the observed tab
 // 5.0.7 (C50) — size limit for files the user imports (settings backup, allow list). A file is read only after
 // its size is checked, so a wrong or hostile file cannot stall the options page or the service worker. Generous on
 // purpose: a real backup is a few KB, a large allow list a few hundred KB; the limit must never refuse a real one

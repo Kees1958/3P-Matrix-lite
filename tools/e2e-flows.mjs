@@ -2,8 +2,8 @@
 // ── tools/e2e-flows.mjs ──────────────────────────────────────────────────────────
 // End-to-end test in a real Chromium with the unpacked extension loaded: every user flow that goes
 // through the service-worker router — level, lock/unlock, safer-regions edit, allow list (parse,
-// replace, other locks untouched), "Trust this site", Show Matrix panel (open, override set/undo
-// with the DNR rule checked, panel closed with its tab), settings export — and warnRiskyDownloads (4.3.0):
+// replace, other locks untouched), "Trust this site", the popup matrix (6.0.0: recording starts with the popup, a click
+// makes a temporary rule, Save / Revert / clear, My rules table — each with the DNR rule checked), settings export — and warnRiskyDownloads (4.3.0):
 // VirusTotal key and download settings (validation, the key never leaves the service worker, in
 // a backup, kept on restore), a real executable download opening the warning window with its record,
 // "Proceed anyway" releasing it, and no window for an allow-list site or with warnRiskyDownloads unticked.
@@ -212,19 +212,28 @@ try {
   // 5.1.3: the ordinary site warning's "Always ignore" adds a Scam line (no longer "All").
   ok("Always ignore adds the site to the allow list under Scam", r.data.allowList.split("\n").includes(`Scam: ${TRUST_SITE}`), r.data.allowList);
 
-  // Show Matrix
-  const windows = () => page.evaluate(async () => (await chrome.windows.getAll()).length);
-  const before = await windows();
-  r = await popup(M.MSG_OPEN_MATRIX); await sleep(UI_SETTLE_MS);
-  ok("Show Matrix: panel window opened", r.ok && (await windows()) === before + 1, r);
-  r = await send({ type: M.MSG_SET_MATRIX_RULE, tabId, domain: MATRIX_TEST_DOMAIN, scope: C.MATRIX_SCOPE.SCRIPT, action: C.MATRIX_ACTION.BLOCK });
-  ok("Show Matrix: override set", r.ok && r.data.entries.some((e) => e.domain === MATRIX_TEST_DOMAIN && e.script && e.script.overridden), r);
-  const rulesSet = await matrixRuleCount();
-  await send({ type: M.MSG_SET_MATRIX_RULE, tabId, domain: MATRIX_TEST_DOMAIN, scope: C.MATRIX_SCOPE.SCRIPT, action: null });
-  const rulesUndone = await matrixRuleCount();
-  ok("Show Matrix: undo removes the DNR rule", rulesSet === 1 && rulesUndone === 0, { rulesSet, rulesUndone });
+  // The popup matrix (6.0.0) — a click counts for this site at the page's level (owner 1a).
+  const cellRule = { dest: MATRIX_TEST_DOMAIN, column: C.COLUMN.SCRIPT };
+  r = await popup(M.MSG_GET_POPUP_STATE);
+  ok("matrix: opening the popup starts recording the tab", r.ok && r.data.matrix && r.data.matrix.recording === true, r.data && r.data.matrix);
+  const pageSite = r.data.site, pageLevel = r.data.level;
+  r = await popup(M.MSG_MATRIX_CLICK, { ...cellRule, action: C.MATRIX_ACTION.BLOCK });
+  ok("matrix: a click makes one temporary rule", r.ok && r.data.matrix.tempCount.site === 1, r);
+  ok("matrix: Chrome has its DNR rule", (await matrixRuleCount()) === 1, await matrixRuleCount());
+  r = await popup(M.MSG_MATRIX_SAVE);
+  const stored = await sw.evaluate(async (key) => (await chrome.storage.local.get(key))[key], C.STORAGE_KEY_STATE);
+  ok("matrix: Save makes it permanent", r.ok && r.data.matrix.tempCount.site === 0 && stored.matrixRules.length === 1
+     && stored.matrixRules[0].level === pageLevel && stored.matrixRules[0].scope === pageSite, stored.matrixRules);
+  r = await popup(M.MSG_MATRIX_CLICK, { ...cellRule, action: C.MATRIX_ACTION.BLOCK });
+  ok("matrix: the same half again clears it (temporarily)", r.ok && r.data.matrix.tempCount.site === 1 && (await matrixRuleCount()) === 0, await matrixRuleCount());
+  r = await popup(M.MSG_MATRIX_REVERT);
+  ok("matrix: Revert brings the saved rule back", r.ok && r.data.matrix.tempCount.site === 0 && (await matrixRuleCount()) === 1, await matrixRuleCount());
+  r = await send({ type: M.MSG_RULES_GET });
+  ok("My rules: lists the rule as saved", r.ok && r.data.rows.length === 1 && r.data.rows[0].status === C.RULE_STATUS.SAVED, r.data);
+  r = await send({ type: M.MSG_RULES_SET_TEMP, rows: [] });
+  await send({ type: M.MSG_RULES_COMMIT });
+  ok("My rules: an emptied table, saved, removes the DNR rule", r.ok && (await matrixRuleCount()) === 0, await matrixRuleCount());
   await site.close(); await sleep(UI_SETTLE_MS);
-  ok("Show Matrix: panel closes with its tab", (await windows()) === before, { before });
 
   // Export
   r = await send({ type: M.MSG_EXPORT_SETTINGS });

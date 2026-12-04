@@ -1,8 +1,8 @@
 // ── background.js — 3P Matrix service worker (lifecycle + thin router) ───────
 // No business logic here: every branch validates its input and delegates to a core/ or data/
 // module (4.2.3, audit finding 6: lock/allow-list → core/site-locks.js, safer-regions edit →
-// core/safer-regions.js, Show Matrix overrides → core/matrix-overrides.js, panel windows →
-// core/matrix-windows.js, page models → core/view-models.js).
+// core/safer-regions.js, page models → core/view-models.js; 6.0.0: the popup matrix — clicks → core/matrix-model.js,
+// temporary changes → core/temp-store.js, recording → core/recorder.js, My rules text → core/rule-text.js).
 //
 // Lifecycle
 //   install          → default state, compute safer regions, apply
@@ -20,7 +20,7 @@
 //                                                5.1.3: no blocked-request counting — the popup asks Chrome
 //                                                (getMatchedRules, activeTab) when it opens
 //   webRequest.onBeforeRequest (device sign-in pages only) → device-code warning (4.7.0)
-//   tabs.onRemoved / windows.onRemoved         → release per-tab state, matrix panels and download
+//   tabs.onRemoved / windows.onRemoved         → release per-tab state (recorder, 6.0.0) and download
 //                                                warning windows (guards)
 //   downloads.onCreated / onChanged / onErased → warnRiskyDownloads + blockRiskyDownloads (core/download-guard.js);
 //                                                5.1.3: the page's click flag asked at every download start
@@ -34,11 +34,12 @@
 // under withStateLock() so two messages can never interleave.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { LEVEL_INFO, LOG_PREFIX, SEVERITY, MATRIX_SCOPE, MATRIX_ACTION, WARNING_PAGE, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM,
+import { LEVEL_INFO, LOG_PREFIX, SEVERITY, MATRIX_ACTION, MATRIX_VIEW, COLUMN_KEYS, ANY_DEST, ANY_COLUMN, RULE_LEVELS,
+         RULES_IMPORT_MAX_BYTES, WARNING_PAGE, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM,
          CHROME_BLOCKED_BY_CLIENT_ERROR, CHROME_NEW_TAB_URL, DOWNLOAD_WARNING_PAGE, DOWNLOAD_BLOCKED_PAGE, DOWNLOAD_ID_PARAM,
          DECIMAL_RADIX, RT, TAMPER_WARNING_PAGE, TAMPER_WARNING_ID_PARAM } from "./data/constants.js";
 import * as M from "./data/message-types.js";
-import { defaultState, loadState, saveState, normalizeState, withStateLock, isValidHost, parseLevel } from "./data/state-storage.js";
+import { defaultState, loadState, saveState, normalizeState, withStateLock, isValidHost, parseLevel, parseTheme, parseContentMode } from "./data/state-storage.js";
 import { PROTECTION_BY_KEY, PROTECTION_KEY } from "./data/protections.js";
 import { PAGE_SCAM_REASON_BY_ID, PAGE_SCAM_KIND, LEAVE, ALLOW_FROM } from "./data/page-scam-reasons.js";
 import { DEVICE_CODE_URL_PATTERNS } from "./data/device-code-pages.js";
@@ -48,10 +49,11 @@ import { matchOutcome } from "./core/rule-matcher.js";
 import { computeSaferRegions, editSaferRegions } from "./core/safer-regions.js";
 import { scoreLocal } from "./core/site-scorer.js";
 import { evaluateSite, clearScoreCache } from "./core/online-checks.js";
-import { popupModel, matrixModel, optionsModel, firewallBlockCount } from "./core/view-models.js";
+import { popupModel, rulesModel, optionsModel } from "./core/view-models.js";
 import { toggleLock, parseAllowListText, replaceAllowList, addToAllowList } from "./core/site-locks.js";
-import { setMatrixOverride } from "./core/matrix-overrides.js";
-import { openMatrixPanel, closeMatrixPanel, onWindowRemoved } from "./core/matrix-windows.js";
+import { clickEdit, saveScope, revertScope, editsToReach, saveAll } from "./core/matrix-model.js";   // 6.0.0 — the popup matrix
+import { loadEdits, saveEdits } from "./core/temp-store.js";
+import { parseRules, cleanRules } from "./core/rule-text.js";
 import * as Badge from "./core/badge.js";
 import * as Guard from "./core/navigation-guard.js";
 import * as DeviceCode from "./core/device-code-guard.js";          // 4.7.0 — warnDeviceCodePages
@@ -60,7 +62,7 @@ import * as XssLink from "./core/xss-link-guard.js";                // 5.1.2 —
 import { senderKind, isMessageAllowed, senderLabel } from "./core/message-gate.js";   // 5.0.6 — C46 sender kinds
 import * as PageScam from "./core/page-scam-guard.js";               // 4.7.0 — ClickFix / ConsentFix → warning
 import * as BrowserUpdate from "./core/browser-update.js";           // 4.7.0 — Chrome out-of-date band
-import * as Matrix from "./core/connection-matrix.js";
+import * as Recorder from "./core/recorder.js";                  // 6.0.0 — records a tab once its popup opened
 import * as TabSites from "./core/tab-sites.js";
 import * as TabLocks from "./core/tab-locks.js";
 import * as Downloads from "./core/download-guard.js";
@@ -92,6 +94,19 @@ function mutate(change) {
     const result = await change(state);
     const saved = await commit(state);
     return { state: saved, result };
+  });
+}
+
+// 6.0.0 — a change to the matrix rules: like mutate(), and the temporary changes (core/temp-store.js) are saved BEFORE
+// the apply, which builds the DNR rules from the saved rules overlaid with them. change(state, edits) may change
+// state.matrixRules and returns the new temporary changes (or nothing: unchanged).
+function mutateRules(change) {
+  return withStateLock(async () => {
+    const state = await loadState();
+    const edits = await loadEdits();
+    const next = await change(state, edits);
+    const saved = Array.isArray(next) ? await saveEdits(next) : edits;
+    return { state: await commit(state), edits: saved };
   });
 }
 
@@ -160,7 +175,6 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   Badge.resetPage(details.tabId);                       // 5.1.3: the tamper mark belongs to the page
   const p = parseHttpUrl(details.url);
   TabSites.setTopHost(details.tabId, p ? p.host : "");
-  Matrix.clearOnNavigation(details.tabId, p ? p.host : "");
   Tamper.onCommitted(details.tabId, details.url);       // 5.1.0 — a tracked tab's new page (cooldown or standby)
   if (!p) return;
   Badge.clearRiskIfOtherSite(details.tabId, registeredDomain(p.host));
@@ -231,12 +245,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   Badge.releaseTab(tabId);
   Guard.releaseTab(tabId);
   TabSites.releaseTab(tabId);
-  closeMatrixPanel(tabId);
+  Recorder.release(tabId);                              // 6.0.0
   Tamper.releaseTab(tabId);                             // 5.1.0 — its watch record and warning window
 });
 
 chrome.windows.onRemoved.addListener((windowId) => {
-  onWindowRemoved(windowId);                            // Show Matrix panels
   TamperWarnings.onWindowRemoved(windowId);             // 5.1.0 — a Tamper Guard warning window closed
   Downloads.onWindowRemoved(windowId)                   // download warning windows + blocked-download notices
     .catch((e) => console.error(LOG_PREFIX, "download window closed:", e));
@@ -302,28 +315,43 @@ function tamperWarningId(sender) {
   return id;
 }
 
+// ── Popup helpers (6.0.0) ────────────────────────────────────────────────────
+// The popup model for a popup message ({ tabId, url, view }). workerVersion: the version THIS service worker started
+// with — ui/stale-worker.js reloads the extension when the manifest on disk differs (owner 2026-12-04).
+async function popup(msg, state) {
+  return { ...(await popupModel(state, msg.tabId, msg.url, msg.view)), workerVersion: chrome.runtime.getManifest().version };
+}
+
+// The site of the popup's own tab — the only scope a popup matrix message may change (guard).
+function siteOfMessage(msg) {
+  const p = parseHttpUrl(msg.url || "");
+  if (!p || !Number.isInteger(msg.tabId)) throw new Error("not a web page");
+  return registeredDomain(p.host);
+}
+
 // ── Message router ───────────────────────────────────────────────────────────
 const HANDLERS = {
-  // workerVersion: the version THIS service worker started with — ui/stale-worker.js reloads the extension when the
-  // manifest on disk differs (an unpacked folder overwritten without a reload; owner 2026-12-04)
-  [M.MSG_GET_POPUP_STATE]: async (msg) => ({ ...(await popupModel(await loadState(), msg.tabId, msg.url)),
-                                             workerVersion: chrome.runtime.getManifest().version }),
-  // 5.1.3 — the popup's firewall count and "Details" (extension pages only: the message gate refuses content scripts)
-  [M.MSG_COUNT_FIREWALL_BLOCKS]: async (msg) => firewallBlockCount(msg.ruleIds),
+  // 6.0.0: opening the popup starts recording its tab (core/recorder.js — owner: no always-on recorder).
+  [M.MSG_GET_POPUP_STATE]: async (msg) => {
+    const p = parseHttpUrl(msg.url || "");
+    if (p && Number.isInteger(msg.tabId)) Recorder.watch(msg.tabId, p.host);
+    return popup(msg, await loadState());
+  },
+  // 5.1.3 — the popup's "Details" (extension pages only: the message gate refuses content scripts)
   [M.MSG_SHOW_TAMPER_DETAILS]: async (msg) => Tamper.showDetails(requireTabId(msg)),
 
   [M.MSG_SET_LEVEL]: async (msg) => {
     const level = parseLevel(msg.level);
     if (level === null) throw new Error("bad level");
     const { state } = await mutate((s) => { if (s.level !== level) { s.prevLevel = s.level; s.level = level; } });
-    return popupModel(state, msg.tabId, msg.url);
+    return popup(msg, state);
   },
 
   [M.MSG_SET_STARTUP_LEVEL]: async (msg) => {
     const level = parseLevel(msg.level);
     if (level === null) throw new Error("bad level");
     const { state } = await mutate((s) => { s.startupLevel = level; });
-    return popupModel(state, msg.tabId, msg.url);
+    return popup(msg, state);
   },
 
   // Lock: pin the CURRENT session level to the site, then restore the session
@@ -333,7 +361,7 @@ const HANDLERS = {
     if (!p) throw new Error("not a lockable page");
     const site = registeredDomain(p.host);
     const { state } = await mutate((s) => toggleLock(s, site));
-    return popupModel(state, msg.tabId, msg.url);
+    return popup(msg, state);
   },
 
   [M.MSG_SET_PROTECTION]: async (msg) => {
@@ -341,33 +369,90 @@ const HANDLERS = {
     const { state } = await mutate((s) => {
       if (msg.enabled) delete s.disabledProtections[msg.key]; else s.disabledProtections[msg.key] = true;
     });
-    return popupModel(state, msg.tabId, msg.url);
+    return popup(msg, state);
   },
 
   [M.MSG_SET_SAFE_ZONE]: async (msg) => {
     const { state } = await mutate((s) => editSaferRegions(s.safeZone, msg));
-    return popupModel(state, msg.tabId, msg.url);
+    return popup(msg, state);
   },
 
-  // ── Show Matrix ──
-  [M.MSG_OPEN_MATRIX]: async (msg) => {
+  // ── 6.0.0: the popup matrix (from 3D Matrix). A click makes a TEMPORARY rule for this site at the page's level
+  //    (owner 1a); Save makes this site's temporary rules permanent, Revert drops them. ──
+  [M.MSG_SET_THEME]: async (msg) => {
+    const theme = parseTheme(msg.theme);
+    if (theme === null) throw new Error("bad theme");
+    const { state } = await mutate((s) => { s.theme = theme; });
+    return { theme: state.theme };
+  },
+
+  [M.MSG_SET_CONTENT_MODE]: async (msg) => {
+    const mode = parseContentMode(msg.mode);
+    if (mode === null) throw new Error("bad content mode");
     const p = parseHttpUrl(msg.url || "");
-    if (!p || !Number.isInteger(msg.tabId)) throw new Error("Show Matrix works on web pages only");
-    await openMatrixPanel(msg.tabId, p.host);
-    return true;
+    const { state } = await mutate((s) => { s.contentModes[p ? effectiveLevel(s, p.host) : s.level] = mode; });
+    return popup(msg, state);
   },
 
-  [M.MSG_STOP_MATRIX]: async (msg) => { Matrix.stopMatrix(requireTabId(msg)); return true; },
+  [M.MSG_MATRIX_CLICK]: async (msg) => {
+    const site = siteOfMessage(msg);
+    if (!Object.values(MATRIX_ACTION).includes(msg.action)) throw new Error("bad action");
+    const first = msg.view === MATRIX_VIEW.FIRST;
+    const dest = String(msg.dest || "").toLowerCase();
+    if (dest === ANY_DEST ? first : !isValidHost(dest) || (registeredDomain(dest) === site) !== first) throw new Error("bad destination");
+    if (msg.column !== ANY_COLUMN && !COLUMN_KEYS.includes(msg.column)) throw new Error("bad column");
+    const { state } = await mutateRules((s, edits) => {
+      const level = effectiveLevel(s, parseHttpUrl(msg.url).host);
+      if (!RULE_LEVELS.includes(level)) throw new Error("no rules at level 1");
+      return clickEdit(s.matrixRules, edits, { level, scope: site, dest, column: msg.column }, msg.action);
+    });
+    return popup(msg, state);
+  },
 
-  [M.MSG_GET_MATRIX_DATA]: async (msg) => matrixModel(await loadState(), msg.tabId),
+  [M.MSG_MATRIX_SAVE]: async (msg) => {
+    const site = siteOfMessage(msg);
+    const { state } = await mutateRules((s, edits) => {
+      const out = saveScope(s.matrixRules, edits, site);
+      s.matrixRules = out.permanent;
+      return out.edits;
+    });
+    return popup(msg, state);
+  },
 
-  [M.MSG_SET_MATRIX_RULE]: async (msg) => {
-    const activeSite = Matrix.getMatrixData(msg.tabId).site;    // guard: Show Matrix must be tracking this tab
-    const domain = String(msg.domain || "").toLowerCase();
-    if (!activeSite || !isValidHost(domain) || !Object.values(MATRIX_SCOPE).includes(msg.scope)) throw new Error("bad matrix rule");
-    const action = Object.values(MATRIX_ACTION).includes(msg.action) ? msg.action : null;
-    const { state } = await mutate((s) => setMatrixOverride(s, domain, msg.scope, action));
-    return matrixModel(state, msg.tabId);
+  [M.MSG_MATRIX_REVERT]: async (msg) => {
+    const site = siteOfMessage(msg);
+    const { state } = await mutateRules((_s, edits) => revertScope(edits, site));
+    return popup(msg, state);
+  },
+
+  // ── 6.0.0: My rules (first tab of the Protections panel) ──
+  [M.MSG_RULES_GET]: async () => rulesModel(await loadState(), await loadEdits()),
+
+  [M.MSG_RULES_SET_TEMP]: async (msg) => {
+    const { rules, errors } = cleanRules(msg.rows);
+    if (errors.length) return rulesModel(await loadState(), await loadEdits(), errors);   // refused whole: nothing half-applied
+    const { state, edits } = await mutateRules((s) => editsToReach(s.matrixRules, rules));
+    return rulesModel(state, edits);
+  },
+
+  [M.MSG_RULES_PARSE]: async (msg) => {
+    const text = typeof msg.text === "string" ? msg.text : "";
+    if (text.length > RULES_IMPORT_MAX_BYTES) throw new Error("rules file too large");      // guard
+    return parseRules(text);                                                                 // pure: nothing applied
+  },
+
+  [M.MSG_RULES_COMMIT]: async () => {
+    const { state, edits } = await mutateRules((s, e) => {
+      const out = saveAll(s.matrixRules, e);
+      s.matrixRules = out.permanent;
+      return out.edits;
+    });
+    return rulesModel(state, edits);
+  },
+
+  [M.MSG_RULES_REVERT]: async () => {
+    const { state, edits } = await mutateRules(() => []);
+    return rulesModel(state, edits);
   },
 
   [M.MSG_RELOAD_TAB]: async (msg) => { await chrome.tabs.reload(requireTabId(msg)); return true; },

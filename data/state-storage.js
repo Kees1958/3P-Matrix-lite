@@ -10,6 +10,7 @@
 //   isValidHost(h)           — lower-case DNS host name check
 //   isValidTld(t)            — lower-case TLD (or xn-- punycode) check
 //   parseLevel(v)            — level 1..5 from any input, or null
+//   parseTheme(v) / parseContentMode(v) — 6.0.0: a known THEME / CONTENT_MODE value, or null
 //   STATE_MIGRATIONS         — the ordered schema migration list (read-only; for tests)
 //   withStateLock(fn)        — serializes read-modify-write cycles (guard against
 //                              two messages interleaving and losing an update)
@@ -26,9 +27,11 @@
 //                        (the country rules are fixed, core/tld-engine.js)
 //                        (key name kept: storage keys are contracts)
 //   dns                  { first, second }                — provider ids or DNS_NONE
-//   matrixRules          { [MATRIX_SITE_ALL]: { [domain]: { script, frame } } } — Show Matrix
-//                        overrides, always global (each scope "block" | "allow" | absent);
-//                        capped at MATRIX_OVERRIDES_CAP domains.
+//   matrixRules          [{ level, scope, dest, column, action }] — your matrix rules (6.0.0, from 3D Matrix;
+//                        data/constants.js "Matrix rules"), validated by core/matrix-model.js normalizeRules, capped
+//                        at MATRIX_RULES_MAX. The temporary changes live in chrome.storage.session (core/temp-store.js).
+//   contentModes         { [level]: CONTENT_MODE } — the popup's CODE | ALL per level (6.0.0); absent = DEFAULT_CONTENT_MODES
+//   theme                THEME value (6.0.0): Auto follows the system, Light / Dark keep that theme
 //   downloads            warnRiskyDownloads (4.3.0, DownloadSentinel settings) — defaults DOWNLOAD_DEFAULTS:
 //                        { vtApiKey, vtEnabled, silentWhenInconclusive, autoAllow, autoAllowThreshold, fpReductionLevel,
 //                          trustedDomains[], warningColor{r,g,b}, warningTitle, vtKeyPromptDismissed,
@@ -57,6 +60,9 @@
 //                       again — and, kept, it would only have been a dead entry in the allow list. (4.4.5–4.5.x
 //                       first carried such a lock over to the tenant hosts open in tabs on update — removed in
 //                       4.6.0 as scheduled); this step drops it.
+//   schema 6  6.0.0   — matrixRules becomes a list of rules (owner 2026-12-04, from 3D Matrix): every old global
+//                       Show Matrix override { "*": { domain: { script, frame } } } becomes the rule
+//                       { level "*", scope "*", dest domain, column script|frame, action } — it keeps working as before.
 //   schema 5  4.5.8   — the DNS default became Control D + DNS4EU. A stored pair still EQUAL to the old default
 //                       for the user's region (legacyDefaultDns(): Quad9 + Cloudflare, France Control D +
 //                       Cloudflare) counts as never changed and moves to the new pair; any other pair is kept.
@@ -76,19 +82,19 @@ import {
   DOWNLOAD_DEFAULTS, FP_LEVEL, VT_API_KEY_RE, AUTO_ALLOW_THRESHOLD_MIN, AUTO_ALLOW_THRESHOLD_MAX,
   TRUSTED_DOWNLOAD_DOMAINS_MAX, DOWNLOAD_WARNING_TITLE_MAX, RGB_CHANNEL_MAX,
   DNS_PROVIDER, DNS_NONE, DEFAULT_DNS_FIRST, DEFAULT_DNS_SECOND, LEGACY_DNS_DEFAULT, LOG_PREFIX, DECIMAL_RADIX,
-  MATRIX_SCOPE, MATRIX_ACTION, MATRIX_OVERRIDES_CAP, MATRIX_SITE_ALL, ALLOW_CATEGORY_CAP
+  MATRIX_ACTION, ANY_LEVEL, SCOPE_GLOBAL, COLUMN, CONTENT_MODE, LEVEL, THEME, DEFAULT_THEME, ALLOW_CATEGORY_CAP
 } from "./constants.js";
 import { ALLOW_CATEGORIES_STORED } from "./allow-categories.js";
 import { PROTECTION_KEY, PROTECTION_KEYS, PROTECTION_BY_KEY, DEFAULT_OFF_KEYS } from "./protections.js";
 import { BASE_TLDS } from "./tld-constants.js";
-import { registeredDomain } from "../util/domain.js";
+import { registeredDomain, isValidHost } from "../util/domain.js";
+import { normalizeRules } from "./matrix-rules.js";
 // DownloadSentinel's region-aware DNS defaults. 4.5.8: read only by the schema-5 migration (legacyDefaultDns) —
 // a first install no longer uses a region rule.
 import { DnsDefaults } from "../lib/downloadsentinel/util/DnsDefaults.js";
 
 const DNS_IDS = new Set([...Object.values(DNS_PROVIDER).map((p) => p.id), DNS_NONE]);
 const TLD_RE  = /^[a-z0-9-]{2,63}$|^xn--[a-z0-9-]{1,59}$/;
-const HOST_RE = /^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 export function defaultState() {
   return {
@@ -105,7 +111,9 @@ export function defaultState() {
       tlds:         BASE_TLDS.slice()       // replaced by the computed list on first boot
     },
     dns: defaultDns(),
-    matrixRules: {},
+    matrixRules: [],
+    contentModes: {},
+    theme: DEFAULT_THEME,
     downloads: defaultDownloads(),
     allowCategories: defaultAllowCategories()      // 5.1.3: the allow list's Firewall / Scam / Tamper lines
   };
@@ -170,10 +178,13 @@ function cleanTldList(list, cap) {
   }
   return out;
 }
-export function isValidHost(h) { return typeof h === "string" && HOST_RE.test(h); }
+export { isValidHost };                     // 6.0.0: lives in util/domain.js (core/matrix-model.js needs it too)
 export function isValidTld(t) { return typeof t === "string" && TLD_RE.test(t); }
 // A level from any input (message field, select value) → LEVEL_MIN … LEVEL_MAX, or null when invalid.
 export function parseLevel(v) { return clampLevel(v, null); }
+// 6.0.0 — message input: a known value, or null (refused).
+export function parseTheme(v) { return THEMES.has(v) ? v : null; }
+export function parseContentMode(v) { return CONTENT_MODES.has(v) ? v : null; }
 
 // Returns a NEW, fully validated state object built from `raw` (any shape).
 export function normalizeState(raw) {
@@ -217,7 +228,9 @@ export function normalizeState(raw) {
   s.dns.second = DNS_IDS.has(dns.second) ? dns.second : d.dns.second;
   if (s.dns.second !== DNS_NONE && s.dns.second === s.dns.first) s.dns.second = DNS_NONE; // never ask the same resolver twice
 
-  s.matrixRules = normalizeMatrixRules(r.matrixRules);
+  s.matrixRules = normalizeRules(r.matrixRules);                   // 6.0.0: a list (old shape converted by schema 6)
+  s.contentModes = normalizeContentModes(r.contentModes);
+  s.theme = THEMES.has(r.theme) ? r.theme : d.theme;
   s.downloads = normalizeDownloads(r.downloads);
   s.allowCategories = normalizeAllowCategories(r.allowCategories);   // 5.1.3 (the 5.1.0–5.1.2 never-warn list was never released: dropped)
 
@@ -264,34 +277,16 @@ function normalizeDownloads(raw) {
   return out;
 }
 
-// ── Show Matrix overrides (pure) ─────────────────────────────────────────────
-const MATRIX_SCOPES  = Object.freeze(Object.values(MATRIX_SCOPE));
-const MATRIX_ACTIONS = new Set(Object.values(MATRIX_ACTION));
-
-// One stored entry → { script?, frame? } with known actions only ({} when nothing valid).
-function normalizeMatrixEntry(src) {
-  const entry = {};
-  if (!src || typeof src !== "object") return entry;
-  for (const sc of MATRIX_SCOPES) if (MATRIX_ACTIONS.has(src[sc])) entry[sc] = src[sc];
-  return entry;
-}
-
-// Returns { [MATRIX_SITE_ALL]: { [domain]: entry } } (or {} when empty). Overrides are global only:
-// any other key is dropped (older shapes were converted by the schema-2 migration).
-// Valid hosts, known scopes/actions only, empty entries dropped, capped at MATRIX_OVERRIDES_CAP.
-function normalizeMatrixRules(raw) {
-  const domains = (raw && typeof raw === "object" && raw[MATRIX_SITE_ALL] && typeof raw[MATRIX_SITE_ALL] === "object") ? raw[MATRIX_SITE_ALL] : {};
+// ── Content modes and theme (pure, 6.0.0) ───────────────────────────────────
+const CONTENT_MODES = new Set(Object.values(CONTENT_MODE));
+const LEVELS = new Set(Object.values(LEVEL).map(String));
+const THEMES = new Set(Object.values(THEME));
+// { [level]: mode } with known levels and modes only; a level without an entry follows DEFAULT_CONTENT_MODES.
+function normalizeContentModes(raw) {
   const out = {};
-  let count = 0;
-  for (const domain of Object.keys(domains)) {
-    if (count >= MATRIX_OVERRIDES_CAP) break;
-    if (!isValidHost(domain)) continue;
-    const entry = normalizeMatrixEntry(domains[domain]);
-    if (!Object.keys(entry).length) continue;
-    out[domain] = entry;
-    count++;
-  }
-  return count ? { [MATRIX_SITE_ALL]: out } : {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [level, mode] of Object.entries(raw)) if (LEVELS.has(level) && CONTENT_MODES.has(mode)) out[level] = mode;
+  return out;
 }
 
 // ── Schema migrations (C32) ──────────────────────────────────────────────────
@@ -332,12 +327,33 @@ function moveUntouchedDnsDefaultV5(r) {
   if (dns.first === old.first && dns.second === old.second) r.dns = { ...dns, ...defaultDns() };
 }
 
+// schema 5 → 6 (6.0.0): the old Show Matrix overrides — { "*": { [domain]: { script?, frame? } } }, always global and
+// for every level — become matrix rules with the same effect (owner 2026-12-04: converted, not dropped). Data already
+// in the list shape is left as it is (idempotent). COMPAT-REMOVE ≥6.2
+const V6_OLD_GLOBAL_KEY = "*";
+const V6_OLD_COLUMNS = Object.freeze({ script: COLUMN.SCRIPT, frame: COLUMN.FRAME });
+function matrixOverridesToRulesV6(r) {
+  const old = r.matrixRules;
+  if (Array.isArray(old) || !old || typeof old !== "object") return;
+  const byDomain = (old[V6_OLD_GLOBAL_KEY] && typeof old[V6_OLD_GLOBAL_KEY] === "object") ? old[V6_OLD_GLOBAL_KEY] : {};
+  const rules = [];
+  for (const [domain, entry] of Object.entries(byDomain)) {
+    if (!entry || typeof entry !== "object") continue;
+    for (const [oldKey, column] of Object.entries(V6_OLD_COLUMNS)) {
+      if (MATRIX_ACTIONS.has(entry[oldKey])) rules.push({ level: ANY_LEVEL, scope: SCOPE_GLOBAL, dest: domain, column, action: entry[oldKey] });
+    }
+  }
+  r.matrixRules = rules;
+}
+const MATRIX_ACTIONS = new Set(Object.values(MATRIX_ACTION));
+
 // THE ordered migration list: { to: schema reached, since: extension version, run(rawCopy) }.
 export const STATE_MIGRATIONS = Object.freeze([
   Object.freeze({ to: 2, since: "4.2.3", run: schema2NoLongerConverted }),
   Object.freeze({ to: 3, since: "4.3.2", run: untickNewDefaultOffV3 }),
   Object.freeze({ to: 4, since: "4.4.5", run: dropSharedSuffixLocksV4 }),
-  Object.freeze({ to: 5, since: "4.5.8", run: moveUntouchedDnsDefaultV5 })
+  Object.freeze({ to: 5, since: "4.5.8", run: moveUntouchedDnsDefaultV5 }),
+  Object.freeze({ to: 6, since: "6.0.0", run: matrixOverridesToRulesV6 })
 ]);
 
 // Returns a converted shallow copy of `raw` (never mutates the caller's object).

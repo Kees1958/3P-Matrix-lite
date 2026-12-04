@@ -11,7 +11,8 @@
 //
 // Format v2 sections (plain names, so a person can read and check the file):
 //   startupLevel · protections.disabled · saferRegions{addedTlds, removedTlds, activeTlds} ·
-//   allowList · lockedSites · showMatrixRules · onlineChecks · downloads (4.3.0) · allowCategories (5.1.3; tamperGuard 5.1.0–5.1.2 gone)
+//   allowList · lockedSites · myRules (6.0.0) · contentModes (6.0.0) · theme (6.0.0) · onlineChecks · downloads (4.3.0) ·
+//   allowCategories (5.1.3; tamperGuard 5.1.0–5.1.2 gone)
 // stateSchema (4.3.2) = the state schema the file was written with (see fromSettingsFile).
 // downloads = warnRiskyDownloads's settings INCLUDING the VirusTotal API key (4.4.1, owner's decision: a backup
 // must restore a working setup on another machine). THE BACKUP FILE IS PLAIN TEXT AND NOW CONTAINS A SECRET —
@@ -21,9 +22,9 @@
 // no downloads section at all: defaults apply.
 // 0.2.4: saferRegions.autoAddCountryCodes is no longer written (the auto-add scope is fixed);
 // it is ignored when an older file is restored.
-// showMatrixRules shape: { "*": { [domain]: { script?, frame? } } } — "*" (MATRIX_SITE_ALL) means
-// "every site"; overrides are always global (uMatrix / 3P-Matrix-lite model). 4.2.3: a file with
-// per-site keys (0.2.x) still restores — normalizeState() merges those rules into "*".
+// myRules (6.0.0): [{ level, scope, dest, column, action }] — the matrix rules (data/matrix-rules.js), "*" = every level /
+// everywhere / every third party / every type. Files of 5.x have showMatrixRules ({ "*": { domain: { script?, frame? } } })
+// instead: restored through the schema-6 migration of data/state-storage.js (they become every-level Everywhere rules).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { LEVEL, STATE_SCHEMA_VERSION } from "./constants.js";
@@ -60,7 +61,9 @@ export function toSettingsFile(state, extVersion) {
       },
       allowList,                                          // sites locked at level 1
       lockedSites,                                        // sites locked at levels 2–5
-      showMatrixRules: JSON.parse(JSON.stringify(state.matrixRules)),
+      myRules: JSON.parse(JSON.stringify(state.matrixRules)),
+      contentModes: { ...state.contentModes },            // 6.0.0: CODE | ALL per level (only the levels the user changed)
+      theme: state.theme,                                 // 6.0.0
       onlineChecks: { firstDns: state.dns.first, secondDns: state.dns.second },
       downloads: backupDownloads(state.downloads),               // 4.4.1: the VirusTotal key is included (unless unticked)
       allowCategories: JSON.parse(JSON.stringify(state.allowCategories))   // 5.1.3: the allow list's Firewall/Scam/Tamper lines
@@ -85,7 +88,9 @@ export function fromSettingsFile(obj) {
     disabledProtections: disabled,
     safeZone: { manualTlds: z.addedTlds, excludedTlds: z.removedTlds, tlds: z.activeTlds },
     dns: { first: s.onlineChecks && s.onlineChecks.firstDns, second: s.onlineChecks && s.onlineChecks.secondDns },
-    matrixRules: s.showMatrixRules,
+    matrixRules: Array.isArray(s.myRules) ? s.myRules : s.showMatrixRules,   // 5.x file: converted by the schema-6 migration
+    contentModes: s.contentModes,
+    theme: s.theme,
     downloads: s.downloads,
     allowCategories: s.allowCategories,                   // 5.1.3 — a file without it restores none (Download lines: downloads)
     // A file without stateSchema (≤ 4.3.1) counts as schema 1, so every migration runs on it — e.g. it
@@ -97,14 +102,14 @@ export function fromSettingsFile(obj) {
 export function summarize(state) {
   const allow = state.siteLocksOrder.filter((s) => state.siteLocks[s] === LEVEL.ALLOW_ALL).length;
   const locked = state.siteLocksOrder.length - allow;
-  const matrix = Object.values(state.matrixRules).reduce((n, m) => n + Object.keys(m).length, 0);
+  const matrix = state.matrixRules.length;
   // 5.1.0: switches only — protections without a checkbox of their own (switchable: false) follow tamper protection.
   const switches = PROTECTIONS.filter((p) => p.switchable !== false);
   const off = switches.filter((p) => state.disabledProtections[p.key] === true).length;
   const z = state.safeZone;
   return `startup level ${state.startupLevel} · ${switches.length - off} of ${switches.length} protections on · ` +
     `${z.tlds.length} safer-region TLDs (${z.manualTlds.length} added, ${z.excludedTlds.length} removed) · ` +
-    `${allow} allow-list sites · ${locked} locked sites · ${matrix} Show Matrix rules · ` +
+    `${allow} allow-list sites · ${locked} locked sites · ${matrix} of your matrix rules · ` +
     `${state.downloads.trustedDomains.length} allow-list download domains · ` +
     `${ALLOW_CATEGORIES_STORED.reduce((n, c) => n + state.allowCategories[c].length, 0)} other allow-list category entries`;
 }
