@@ -12,7 +12,9 @@ analysis documents in this folder.
 
 ---
 
-## Next version (not released yet — the version number is set when the zip is made)
+## 5.3.0 (2026-12-04)
+
+**tools 5.3.0:** list builders moved to Shared_Extension_Utilities; `sync-shared-lists.mjs` (+ suite step shared-lists); test-every-site-rules, e2e-every-site-exfil, test-vt-key-backup, test-download-gesture added; test-wasm-wrappers removed; test-perf-guards has its own list reader. Release: ONE zip, `3P-Matrix-5.3.0-extension.zip` (folder `3P-Matrix/`), docs and tools on GitHub only (FAMILY_RULES).
 
 - **Data lists from Shared_Extension_Utilities (owner 2026-12-04):** removed from tools/: build-curated-lists, build-spam-tlds,
   build-scam-host-list, rebuild-host-list, update-psl, update-domain-age-lists, update-top-sites, gen-brands-data, list-modules,
