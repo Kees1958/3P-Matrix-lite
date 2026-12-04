@@ -14,6 +14,16 @@ analysis documents in this folder.
 
 ## Next version (not released yet — the version number is set when the zip is made)
 
+- **Data lists from Shared_Extension_Utilities (owner 2026-12-04):** removed from tools/: build-curated-lists, build-spam-tlds,
+  build-scam-host-list, rebuild-host-list, update-psl, update-domain-age-lists, update-top-sites, gen-brands-data, list-modules,
+  check-list-freshness, dnr-filter + test-dnr-filter, check-whitelist, export-whitelist, data-sources.json, lists-src/, lists-raw/,
+  spam-tlds-ublock.txt; from the root: builtin-whitelist.json (now exports/ in the shared repo), the principles manual + PDF
+  (now principles/ there; PRINCIPLES.md points to it). New: tools/sync-shared-lists.mjs (the shared master copy) + shared-lists.json
+  (19 files, lists 2026.12.04, commit 442f879); suite steps list-freshness, whitelist, dnr-filter, scam-host-list-source,
+  spam-tlds-source replaced by ONE step shared-lists (hash per file, every copy used, owner review per major). data/exfil-channels.js
+  takes the three messaging-bot channels from the shared data/messaging-bot-channels.js and adds its rule ids (BOT_RULE_LOCAL_ID;
+  a shared channel without one throws at load). test-perf-guards.mjs has its own 6-line list reader. Only scam-host-list.js
+  changed on copy (its header names util/HostList.default.js); every other list is byte-identical. Suite: 35 steps pass + 7 e2e.
 - **Every-site rows aligned with Safe Surfing Sentinel and 3D Matrix (owner 2026-12-04):** one shared text table (labels,
   descriptions, order: local network · Web Bundles · plain HTTP · raw IPs/odd ports · abused TLDs code · live · suspicious
   domains code · live · exfiltration to abused TLDs · to suspicious domains · to messaging bots). data/protections.js:

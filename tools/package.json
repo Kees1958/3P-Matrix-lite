@@ -3,11 +3,10 @@
   "version": "5.2.1",
   "private": true,
   "type": "module",
-  "description": "Build, verification and release tools for 3P Matrix — content firewall (never shipped).",
+  "description": "Build, verification and release tools for 3P Matrix \u2014 content firewall (never shipped).",
   "scripts": {
     "check": "node complete-check.mjs",
-    "build:spam-tlds": "node build-spam-tlds.mjs",
-    "update:top-sites": "node update-top-sites.mjs"
+    "sync:lists": "node sync-shared-lists.mjs --github"
   },
   "devDependencies": {
     "acorn": "^8.12.1",

@@ -42,12 +42,9 @@ const SYNTAX_ERROR_LINES = 3;                                       // lines of 
 const STEPS = Object.freeze([
   { id: "syntax",                what: "node --check on every first-party .js",           run: runSyntax },
   { id: "eslint",                what: "ESLint: no-undef, no-unused-vars, func-style (C9a)", run: runEslint },
-  { id: "list-freshness",        what: "shipped data lists rebuilt for this minor version (data-sources.json)", script: "check-list-freshness.mjs" },
-  { id: "whitelist",             what: "built-in whitelist: one category + reason per entry, never a download-risk host, removals stay out (4.5.6)", script: "check-whitelist.mjs" },
+  { id: "shared-lists",          what: "data lists copied unchanged from Shared_Extension_Utilities, all used, owner review not due (owner 2026-12-04)", script: "sync-shared-lists.mjs",
+    args: (ext) => ["--extension", ext, "--check"] },
   { id: "compat-remove",         what: "no backward-compatibility block outlives its COMPAT-REMOVE ≥x.y version (4.5.4)", script: "check-compat-remove.mjs" },
-  { id: "dnr-filter",            what: "list rules DNR cannot express are dropped on purpose, unknown shapes fail (4.4.0)", script: "test-dnr-filter.mjs" },
-  { id: "scam-host-list-source", what: "data/scam-host-list.js matches lib/downloadsentinel/util/HostList.default.js (C13a, next version)", script: "build-scam-host-list.mjs", args: (ext) => ["--extension", ext, "--check"] },
-  { id: "spam-tlds-source",      what: "data/spam-tlds.js matches its recorded source (C13a)", script: "build-spam-tlds.mjs", args: (ext) => ["--extension", ext, "--check"] },
   { id: "protection-keys",       what: "registry ↔ PROTECTION_KEY, numbering in display order, no quoted keys (finding 8, 5.0.7)", script: "check-protection-keys.mjs" },
   { id: "protection-refs",       what: "code, tests and README name protections by key, never by display number (C25, 5.0.7)", script: "check-protection-refs.mjs",
     args: (ext, opts) => ["--extension", ext, ...(opts.docs ? ["--docs", resolve(opts.docs)] : [])] },
@@ -96,8 +93,6 @@ const STEPS = Object.freeze([
 // Scripts in this folder that are deliberately NOT suite steps, with the reason.
 const STANDALONE = Object.freeze({
   "package-release-state.mjs": "release step: run when packaging, writes package-release-state.json",
-  "build-spam-tlds.mjs":       "generator; the suite runs it only in --check mode (step spam-tlds-source)",
-  "update-top-sites.mjs":      "list rebuild (network — CrUX fetched on demand); once per minor release — the suite enforces it via list-freshness"
 });
 
 function parseArgs(argv) {

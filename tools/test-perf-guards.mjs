@@ -16,7 +16,14 @@
 import { existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readListData, LIB_UTIL } from "./list-modules.mjs";
+// The list-module reader (was tools/list-modules.mjs, which moved to Shared_Extension_Utilities on 2026-12-04):
+// each lib list module exports ONE JSON string named <Name>DefaultJson.
+const LIB_UTIL = join("lib", "downloadsentinel", "util");
+const LIST_EXPORT_SUFFIX = "DefaultJson";
+async function readListData(extRoot, name) {
+  const mod = await import(pathToFileURL(resolve(extRoot, LIB_UTIL, `${name}.default.js`)).href);
+  return JSON.parse(mod[name + LIST_EXPORT_SUFFIX]);
+}
 
 const EXIT = Object.freeze({ OK: 0, FAILED: 1, DID_NOT_RUN: 2 });
 function arg(name) { const i = process.argv.indexOf(`--${name}`); return i === -1 ? null : process.argv[i + 1]; }

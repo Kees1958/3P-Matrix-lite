@@ -25,6 +25,7 @@
 import { RULE_LOCAL_ID as ID } from "./constants.js";
 import { SPAM_TLDS } from "./spam-tlds.js";
 import { SCAM_HOST_DOMAINS } from "./scam-host-list.js";
+import { MESSAGING_BOT_CHANNELS } from "./messaging-bot-channels.js";   // shared table (Shared_Extension_Utilities, 2026-12-04)
 
 // next version (owner 2026-12-04): ABUSED_TLDS / SUSPICIOUS_DOMAINS — data SENT (POST/PUT/PATCH) to a third party on an
 // abused TLD or on the suspicious-domains list. Their rules are built by core/rule-builder.js itself (the abused-TLD
@@ -33,13 +34,22 @@ import { SCAM_HOST_DOMAINS } from "./scam-host-list.js";
 export const EXFIL_GROUP = Object.freeze({ MESSAGING_BOTS: "messagingBots", WEB_SERVICES: "webServices",
                                            ABUSED_TLDS: "abusedTlds", SUSPICIOUS_DOMAINS: "suspiciousDomains" });
 
+// The rule id of each shared messaging-bot channel (keyed by the shared channel id).
+const BOT_RULE_LOCAL_ID = Object.freeze({ telegramBot: ID.EXFIL_TELEGRAM_BOT, discordWebhook: ID.EXFIL_DISCORD_HOOK,
+                                          slackWebhook: ID.EXFIL_SLACK_HOOK });
+function botChannels() {
+  return MESSAGING_BOT_CHANNELS.map((c) => {
+    const ruleLocalId = BOT_RULE_LOCAL_ID[c.id];
+    if (!Number.isInteger(ruleLocalId)) throw new Error(`exfil-channels: shared messaging-bot channel "${c.id}" has no rule id here`);
+    return { ...c, group: EXFIL_GROUP.MESSAGING_BOTS, ruleLocalId,
+             requestDomains: [...c.requestDomains], ownDomains: [...c.ownDomains] };
+  });
+}
+
 export const EXFIL_CHANNELS = Object.freeze([
-  { id: "telegramBot",   group: EXFIL_GROUP.MESSAGING_BOTS, ruleLocalId: ID.EXFIL_TELEGRAM_BOT, label: "a Telegram bot",
-    requestDomains: ["api.telegram.org"], urlFilter: "api.telegram.org/bot", ownDomains: ["telegram.org", "t.me"] },
-  { id: "discordWebhook", group: EXFIL_GROUP.MESSAGING_BOTS, ruleLocalId: ID.EXFIL_DISCORD_HOOK, label: "a Discord webhook",
-    requestDomains: ["discord.com", "discordapp.com"], urlFilter: "/api/*webhooks/", ownDomains: ["discord.com", "discordapp.com"] },
-  { id: "slackWebhook",  group: EXFIL_GROUP.MESSAGING_BOTS, ruleLocalId: ID.EXFIL_SLACK_HOOK, label: "a Slack webhook",
-    requestDomains: ["hooks.slack.com"], urlFilter: "hooks.slack.com/services/", ownDomains: ["slack.com"] },
+  // Messaging bots: the shared table (data/messaging-bot-channels.js — copied, never edited here) + this extension's
+  // rule id per channel. botChannels() refuses a shared channel without a rule id here (fail at load, never a silent gap).
+  ...botChannels(),
   { id: "formMail",      group: EXFIL_GROUP.WEB_SERVICES, ruleLocalId: ID.EXFIL_FORM_MAIL, label: "a form-to-email service",
     requestDomains: ["formsubmit.co", "formspree.io", "getform.io", "api.emailjs.com", "api.web3forms.com"],
     ownDomains: ["formsubmit.co", "formspree.io", "getform.io", "emailjs.com", "web3forms.com"] },

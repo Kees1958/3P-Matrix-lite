@@ -26,6 +26,8 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 **High-risk (adult) site list updated:** the live-cam sites stripchat.com and chaturbate.com were added and xgroovy.tv (a second domain of xgroovy.com, which stays) was removed — 25 sites now, the same as Safe Surfing Sentinel.
 
+**Data lists now come from Shared_Extension_Utilities** (owner 2026-12-04). The lists, their sources and the tools that build them moved to that repository, shared by 3P Matrix, Safe Surfing Sentinel, DownloadSentinel and 3D Matrix. 3P Matrix copies the finished lists (`tools/sync-shared-lists.mjs`) and builds none itself. The list contents are unchanged (lists version 2026.12.04). The messaging-bot channels (Telegram, Discord, Slack) are now one shared table. The programming principles moved there too (`PRINCIPLES.md` points to them).
+
 **New: "Include the API key when saving settings"** — a tickbox right under the VirusTotal key (Download settings), on by default and saved at once. When it is off, the saved settings file has no key in it; restoring that file keeps the key you already have.
 
 **Fixed: online checks could wait too long.** The domain-age check and the DNS checks stopped their time limit as soon as a server started answering; a server that then stalled kept the check waiting. The time limit now runs until the whole answer has arrived (same scoring as before).

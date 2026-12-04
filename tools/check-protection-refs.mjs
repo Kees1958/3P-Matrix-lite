@@ -25,7 +25,7 @@ const EXIT = Object.freeze({ OK: 0, FOUND: 1, DID_NOT_RUN: 2 });
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NUMBER_REF_RE = /\bprotections?\s+#?\d+/gi;
 const FILE_EXTENSIONS = Object.freeze([".js", ".mjs", ".html", ".css", ".md"]);
-const SKIP_DIRS = Object.freeze(["lib", "node_modules", "lists-raw", "lists-src"]);   // vendored / generated data
+const SKIP_DIRS = Object.freeze(["lib", "node_modules"]);   // vendored / generated data
 const DOCS_FILES = Object.freeze(["README.md"]);   // the docs that describe CURRENT behaviour; history docs keep their numbers
 const MAX_HITS_SHOWN = 40;
 // Files allowed to hold display numbers, each with its reason (C25: a new hit fails by default).

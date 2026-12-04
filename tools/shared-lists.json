@@ -1,0 +1,74 @@
+{
+  "_about": "What this extension copies from Shared_Extension_Utilities (tools/sync-shared-lists.mjs): path here → path in its lists/. Never edit a copied file; record is written by the sync.",
+  "extensionName": "3P Matrix",
+  "files": {
+    "data/spam-tlds.js": "data/spam-tlds.js",
+    "data/scam-host-list.js": "data/scam-host-list.js",
+    "data/network-data.js": "data/network-data.js",
+    "data/builtin-domains.js": "data/builtin-domains.js",
+    "data/active-threat-hosts.js": "data/active-threat-hosts.js",
+    "data/country-data.js": "data/country-data.js",
+    "data/tld-constants.js": "data/tld-constants.js",
+    "data/messaging-bot-channels.js": "data/messaging-bot-channels.js",
+    "lib/downloadsentinel/util/Brands.default.js": "util/Brands.default.js",
+    "lib/downloadsentinel/util/GovSuffixes.default.js": "util/GovSuffixes.default.js",
+    "lib/downloadsentinel/util/HostList.default.js": "util/HostList.default.js",
+    "lib/downloadsentinel/util/PlatformSuffixes.default.js": "util/PlatformSuffixes.default.js",
+    "lib/downloadsentinel/util/PublicSuffixList.default.js": "util/PublicSuffixList.default.js",
+    "lib/downloadsentinel/util/RdapCctlds.default.js": "util/RdapCctlds.default.js",
+    "lib/downloadsentinel/util/RiskyHostingSites.default.js": "util/RiskyHostingSites.default.js",
+    "lib/downloadsentinel/util/SuspiciousDomains.default.js": "util/SuspiciousDomains.default.js",
+    "lib/downloadsentinel/util/SuspiciousTlds.default.js": "util/SuspiciousTlds.default.js",
+    "lib/downloadsentinel/util/TopSitesFilter.default.js": "util/TopSitesFilter.default.js",
+    "lib/downloadsentinel/util/UrlShorteners.default.js": "util/UrlShorteners.default.js"
+  },
+  "record": {
+    "source": "Shared_Extension_Utilities",
+    "version": "2026.12.04",
+    "ref": "442f87907bf9db351097c72f89328c83180fbb0a",
+    "commit": "442f87907bf9db351097c72f89328c83180fbb0a",
+    "from": "https://raw.githubusercontent.com/Kees1958/Shared_Extension_Utilities/442f87907bf9db351097c72f89328c83180fbb0a",
+    "date": "2026-12-04T10:45:54.573Z",
+    "files": {
+      "data/spam-tlds.js": "be721e2fd8de1dcf8aeae2c5ccbdb3b727e648469b731987f9ad2525e32af8e2",
+      "data/scam-host-list.js": "aef89fd3391d466c2d4120cdf2d5ca0117b57e0cec8c3d35bc358be29b0a3978",
+      "data/network-data.js": "bf499afde9dcfc706d331fe73672af6b64725f05cf02c0e956e801f1384e29e0",
+      "data/builtin-domains.js": "11f8b29312a6c6652f063e93061c64102952acecc687e8ffe22b385c4bac4fe6",
+      "data/active-threat-hosts.js": "eba8ea6cbbf4b9bdcd78c51838872bd1de52562fab42c748d49bf3ac2d87f857",
+      "data/country-data.js": "7aa955f2bdf7f8fbfaf2ae51ac6fe0f634992ca980be6f6a309ccd9075be4af4",
+      "data/tld-constants.js": "48a89a52efb19f6bab2fc4b3064e2751dab60c16fe9ddab7c5b761bf5d297bf0",
+      "data/messaging-bot-channels.js": "cc3693db026023414e4fc176951440c39f9ba1f55daaf3cb813bab1fbba9ffb8",
+      "lib/downloadsentinel/util/Brands.default.js": "b1cb80e90d044df50a586e6d110665bae6432e8369254cdfab11b5c8d823f7be",
+      "lib/downloadsentinel/util/GovSuffixes.default.js": "911c0c0c6c3b3905fc9b45c035dadf211f18343340c797a77b6366dfe8ec9003",
+      "lib/downloadsentinel/util/HostList.default.js": "5c14bd68b967520dfd4567a17a133602610c06514d78902210c64f5763d5f7f7",
+      "lib/downloadsentinel/util/PlatformSuffixes.default.js": "fc9829fd52bbd514580bddd2ba3fb7dbd599a86c6e75edc6b2b3230fa7d71b9f",
+      "lib/downloadsentinel/util/PublicSuffixList.default.js": "11176cae2520c2771da0d14029e57c17421612dbc71148741a6892b090976d7e",
+      "lib/downloadsentinel/util/RdapCctlds.default.js": "c3d42d4dc2d2fb27379c5b11b1bd9493d5b7e8f0a25d3c63913cd921baf5fda2",
+      "lib/downloadsentinel/util/RiskyHostingSites.default.js": "aca0791dc3fba75a6661fd356bafda12deac6f6e4ee9677f60a53bce57a6b4de",
+      "lib/downloadsentinel/util/SuspiciousDomains.default.js": "83087e9f5f85fcc22adfafacea09ac1fe0fca35d39724102021f1aa885730f57",
+      "lib/downloadsentinel/util/SuspiciousTlds.default.js": "787532f1bc53cae9fa73387ca1437c1c4edcd3381b9a451533710290bf20af99",
+      "lib/downloadsentinel/util/TopSitesFilter.default.js": "52695367050329a7ca155f165e8b94ef661352d37d8f2b2a42e594b9c113d423",
+      "lib/downloadsentinel/util/UrlShorteners.default.js": "c54b3487223d961b3aa281f0eb53b17e22f5a7ef8424d73453e629be6b3291a6"
+    },
+    "review": {
+      "util/SuspiciousDomains.default.js": {
+        "reviewOn": "major",
+        "reviewedForMajor": {
+          "3P Matrix": 5,
+          "Safe Surfing Sentinel": 2,
+          "DownloadSentinel": 3,
+          "3D Matrix Evolution": 1
+        }
+      },
+      "util/SuspiciousTlds.default.js": {
+        "reviewOn": "major",
+        "reviewedForMajor": {
+          "3P Matrix": 5,
+          "Safe Surfing Sentinel": 2,
+          "DownloadSentinel": 3,
+          "3D Matrix Evolution": 1
+        }
+      }
+    }
+  }
+}

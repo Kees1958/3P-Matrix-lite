@@ -1,6 +1,6 @@
 // ── data/scam-host-list.js — the suspicious-domains list ─────────────────────
 // GENERATED FILE — do not edit. Rebuild: node tools/build-scam-host-list.mjs (after tools/rebuild-host-list.mjs).
-// The domains of lib/downloadsentinel/util/HostList.default.js (HaGeZi DynDNS + HaGeZi Badware Hoster + Kees1958 "Suspicious
+// The domains of util/HostList.default.js (HaGeZi DynDNS + HaGeZi Badware Hoster + Kees1958 "Suspicious
 // websites"), sorted. Consumers: core/rule-builder.js (blockSuspiciousDomains, blockSuspiciousDomainsLive,
 // blockExfilSuspiciousDomains) and data/exfil-channels.js (the site warning's channel and URL filter).
 // Content: 3341 domains.

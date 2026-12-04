@@ -71,7 +71,7 @@ VirusTotal and DNS lookups the user turned on.
 | A card skimmer on a checkout (5.1.2 additions) | the shop's page | card number sent in an image/script/frame/link address, a fake card form beside the provider's frame, a script from a look-alike host | address setters + setAttribute checked like requests; card numbers also by value (Luhn); tgSecondCardForm and tgSuspiciousScript derived/scored in the service worker (local site check + provider imitation, no network). Gaps: elements inserted as HTML text, CSS url(), encrypted sends |
 | A page faking Tamper Guard reports (5.1.0) | its own report events | a warning about itself, or flooding | reports validated against data/tamper-rules.js; at most 40 per page; dynamic reports only on armed pages; 5.1.3: one window per page (findings only raise its rating — a page faking them only rates itself higher) |
 | A settings or allow-list file the user imports | the options page and service worker | stall the extension; prototype or type confusion | size checked before reading (C50); `fromSettingsFile` + `normalizeState` (fuzzed, C51) |
-| A tampered list source at build time | shipped data | wrong blocks or trusts | `data-sources.json` provenance, list-freshness and whitelist checks; list rules that DNR cannot express fail the build |
+| A tampered list source at build time | shipped data | wrong blocks or trusts | built and checked in Shared_Extension_Utilities (provenance register, freshness and whitelist checks, DNR-expressibility); copied here with sha256 per file, verified by `sync-shared-lists.mjs --check` |
 | Another extension | nothing: no `externally_connectable`, no web-accessible resources | — | manifest (C19) |
 | The release pipeline | the store package | a malicious or broken release | release declaration and guard (`tools/package-release.mjs`), recorded hashes, permission comparison with the last release (C36) |
 
@@ -102,14 +102,17 @@ data/
   message-types.js       runtime message names
   builtin-domains.js     built-in whitelist: 12 categories, one [host, type, reason] row per entry (4.5.6 review;
                          removed hosts kept in BUILTIN_REMOVED); also exempts the outside-safer-regions group (blockRiskyDownloads: the page, at level 3).
-                         Checked by tools/check-whitelist.mjs, exported as JSON by tools/export-whitelist.mjs
+                         COPIED from Shared_Extension_Utilities (checked and exported as JSON there)
                          on a first-party visit, at levels 2–3 only (next version; was 3–4); its payment hosts
                          (BUILTIN_PAYMENT) are also exempt from blockPaymentHandlers there
-  spam-tlds.js           GENERATED — HaGeZi abused TLDs (tools/build-spam-tlds.mjs)
-  scam-host-list.js      GENERATED — the suspicious-domains list: the domains of lib/downloadsentinel/util/
-                         HostList.default.js (tools/build-scam-host-list.mjs; next version)
-  network-data.js        high-risk sites, local-network patterns
-  tld-constants.js, country-data.js   safer-regions (TLD whitelist) tables from 3P-Matrix-lite
+  spam-tlds.js           COPIED — HaGeZi abused TLDs
+  scam-host-list.js      COPIED — the suspicious-domains list: the domains of lib/downloadsentinel/util/HostList.default.js
+  network-data.js        COPIED — high-risk sites, local-network patterns
+  active-threat-hosts.js COPIED — GitHub/GitLab malware-delivery hosts and shapes
+  messaging-bot-channels.js  COPIED — Telegram/Discord/Slack endpoints (exfil-channels.js adds the rule ids)
+  tld-constants.js, country-data.js   COPIED — safer-regions (TLD whitelist) tables
+  (COPIED = from Shared_Extension_Utilities by tools/sync-shared-lists.mjs, never edited here — next version.
+   The same holds for every lib/downloadsentinel/util/*.default.js list.)
 core/
   policy.js              pure: effective level, active protections, rule groups
   rule-builder.js        pure: state → dynamic DNR rules
@@ -168,16 +171,10 @@ LICENSE.txt, THIRD_PARTY_LICENSES.md   GPLv3 + third-party notices (4.3.0)
 
 Tools (separate 3P-Matrix-tools folder, next to this one; npm install there first):
   npm run check            the full check suite (complete-check.mjs) — run before every release
-  build-spam-tlds.mjs      regenerates data/spam-tlds.js from spam-tlds-ublock.txt (--check: verify only)
-  Every shipped data list has its rebuild tool HERE and a data-sources.json entry (4.5.4 — npm run check
-  fails on an unregistered list, a stale minor-release list, or a list whose count drifted). Shared format
-  and raw-file cache: list-modules.mjs, lists-raw/ (--fetch re-downloads).
-  update-top-sites.mjs     top-sites filter (CrUX top 100,000 + brand websites + GovSuffixes) — per minor release
-  update-psl.mjs           Public Suffix List — per minor release; then update-domain-age-lists.mjs (same snapshot)
-  update-domain-age-lists.mjs  PlatformSuffixes (PSL private section) + RdapCctlds (IANA) — per minor release
-  rebuild-host-list.mjs    HostList (HaGeZi DynDNS + Badware Hoster + Kees1958) — per minor release
-  gen-brands-data.mjs      Brands + GovSuffixes (curated tables in the script)
-  build-curated-lists.mjs  SuspiciousDomains, SuspiciousTlds, RiskyHostingSites, UrlShorteners (lists-src/*.json)
+  sync-shared-lists.mjs    copies the data lists from Shared_Extension_Utilities (owner 2026-12-04; map and record:
+                           shared-lists.json). The lists, their sources and the tools that build them live in that
+                           repository; this extension builds no list. --check (suite step shared-lists): copied files
+                           unchanged, all used, owner review not due.
   package-release-state.mjs  writes package-release-state.json when packaging
 ```
 
