@@ -71,9 +71,9 @@ function countText(active, total) {
 // 5.1.5 (owner): one line per Protections-page tab, a number after each (core/policy.js protectionCounts); a switched-
 // off tab says "off". Switches and trigger ticks are not protections and are not counted.
 const OFF_TEXT = "off";
-// Owner 2026-12-04 (as in 3D Matrix Evolution): hover text of the whole safer-regions line — what a click does
-const SAFER_HOVER = Object.freeze({ CLOSED: "Click to show the whitelisted Top Level Domains",
-                                    OPEN: "Click to hide the whitelisted Top Level Domains" });
+// Owner 2026-12-04 (as in 3D Matrix Evolution): right behind "Safer regions — N TLDs", what a click on the line does
+const SAFER_HINT = Object.freeze({ CLOSED: "(click to show whitelisted Top Level Domains)",
+                                   OPEN: "(click to hide whitelisted Top Level Domains)" });
 function tabLines(m, c, withOutside) {
   const t = m.counts;
   const fw = withOutside ? ` (${countText(t.firewall.outside.active, t.firewall.outside.total)} outside safer regions)` : "";
@@ -192,7 +192,7 @@ function render() {
   $("safeTitle").textContent = `Safer regions — ${m.safeZone.tlds.length} TLDs`;
   $("safeArrow").textContent = safeOpen ? "▲" : "▼";
   $("safeToggle").setAttribute("aria-expanded", String(safeOpen));
-  $("safeToggle").title = safeOpen ? SAFER_HOVER.OPEN : SAFER_HOVER.CLOSED;
+  $("safeHint").textContent = safeOpen ? SAFER_HINT.OPEN : SAFER_HINT.CLOSED;
   $("safeBody").hidden = !safeOpen;
   $("tldTags").replaceChildren(...m.safeZone.tlds.map((t) => {
     const tag = el("span", "tag", t);

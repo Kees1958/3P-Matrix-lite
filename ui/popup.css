@@ -59,6 +59,9 @@ body { width: var(--popup-w); min-height: var(--popup-min-h); }
 .bullet .b-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 .safer-regions { padding: 4px var(--pad) 12px; border-bottom: 1px solid var(--border); }
+/* owner 2026-12-04: the click hint behind the title — normal letters, lighter; cut with … if the popup is too narrow */
+.safe-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.safe-hint { margin-left: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 10px; color: var(--muted); }
 .safe-toggle { width: 100%; background: none; border: none; border-bottom: 1px solid var(--border); color: var(--yellow); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; height: 40px; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
 .safe-body { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
 .safe-intro { margin: 0; font-size: 11px; line-height: 1.5; color: var(--bright); }
