@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>3P Matrix — Protections</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="protections.css">
 </head>
@@ -11,7 +12,7 @@
 <div class="page">
   <header class="opt-hdr">
     <h1 class="mono"><img src="../icons/icon_2_32.png" alt="" width="28" height="28"><span>3P<span class="yellow"> Matrix</span> — Protections</span></h1>
-    <span class="hint">Firewall, download, tamper and scam protection and your allow list, in one place.</span>
+    <span class="hint">Your matrix rules, firewall, download, tamper and scam protection and your allow list, in one place.</span>
   </header>
 
   <p id="vtLine" class="vt-line" role="status">
@@ -20,7 +21,8 @@
   </p>
 
   <div class="tab-bar" role="tablist" aria-label="Protections">
-    <button id="tabBrowsing" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panelBrowsing">Firewall protection</button>
+    <button id="tabRules" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panelRules">My rules</button>
+    <button id="tabBrowsing" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelBrowsing">Firewall protection</button>
     <button id="tabDownload" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelDownload">Download protection</button>
     <button id="tabScam" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelScam">Scam protection</button>
     <button id="tabTamper" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panelTamper">Tamper Protection</button>
@@ -28,7 +30,60 @@
   </div>
 
   <!-- ── Browsing Protection ─────────────────────────────────────────────── -->
-  <section id="panelBrowsing" class="tab-panel" role="tabpanel" aria-labelledby="tabBrowsing">
+  <!-- 6.0.0 (owner 2026-12-04): My rules — the first tab; 3D Matrix Evolution's rules sheet (ui/my-rules.js). -->
+  <section id="panelRules" class="tab-panel my-rules" role="tabpanel" aria-labelledby="tabRules">
+    <div class="mr-toolbar">
+      <div class="mr-group">
+        <button id="mrAdd" class="mr-plain" type="button">+ Add rule</button>
+      </div>
+      <div class="mr-group">
+        <button id="mrApply" class="mr-action" type="button" disabled>Apply</button>
+        <button id="mrDiscard" class="mr-plain" type="button" disabled>Discard edits</button>
+      </div>
+      <div class="mr-group">
+        <button id="mrCommit" class="mr-action" type="button"></button>
+        <button id="mrRevert" class="mr-plain" type="button">↺ Revert</button>
+        <span id="mrTempCount" class="mr-chip" hidden></span>
+      </div>
+      <div class="mr-group">
+        <button id="mrImport" class="mr-plain" type="button">Import…</button>
+        <button id="mrExport" class="mr-plain" type="button">Export</button>
+        <input id="mrImportFile" type="file" accept=".txt,text/plain" hidden>
+      </div>
+    </div>
+    <p id="mrStatus" class="status-line mr-status" role="status" hidden></p>
+    <section id="mrErrors" class="mr-errors" hidden aria-live="polite">
+      <h2 class="section-title">Not applied — fix these</h2>
+      <ul id="mrErrorList" class="mr-error-list"></ul>
+    </section>
+    <div class="mr-sheet-wrap">
+      <table class="mr-sheet" aria-label="My rules">
+        <thead>
+          <tr id="mrHeadRow"></tr>
+          <tr id="mrFilterRow" class="mr-filter-row"></tr>
+        </thead>
+        <tbody id="mrBody"></tbody>
+        <tbody id="mrRemovedBody" class="mr-removed"></tbody>
+      </table>
+      <p id="mrEmpty" class="mr-empty" hidden>No rules yet. Click cells in the popup's matrix, or + Add rule.</p>
+    </div>
+    <section class="mr-help">
+      <h2 class="section-title">How rules work</h2>
+      <ul>
+        <li><b>Level</b> — the level the rule counts at; <code class="mono">*</code> = every level (<span data-derived="rule-levels"></span>; level <span data-derived="level-allow-all"></span> is off). A rule for one level wins over the same rule for <code class="mono">*</code>.</li>
+        <li><b>Site</b> — the site it counts on; <code class="mono">*</code> = Everywhere. A site rule wins over an Everywhere rule.</li>
+        <li><b>Third party</b> — the host (its subdomains follow); <code class="mono">*</code> = every third party.</li>
+        <li><b>Type</b> — the matrix column; <code class="mono">*</code> = every type.</li>
+        <li>A popup click writes a rule for the page's site at the current level. Rules for every site (<code class="mono">*</code>) or every level are made here.</li>
+        <li>Your rules overrule the level and the protections — at level <span data-derived="level-strict"></span> (Strict) too.</li>
+        <li><b>CODE | ALL</b> (popup, set per level): CODE = the level and your rules act on Script and Frame only; ALL = on every type. A rule with no effect in its level's mode is shown in grey.</li>
+        <li><b>Status</b>: <b>saved</b> · <b>temp</b> (in force until Commit; Revert or a browser restart drops it) · <b>deleted</b> (a saved rule, gone after Commit; Revert brings it back).</li>
+        <li>A row you changed but did not apply yet has a coloured bar on the left — press <b>Apply</b>. <b>×</b> deletes the rule (then Apply).</li>
+      </ul>
+    </section>
+  </section>
+
+  <section id="panelBrowsing" class="tab-panel" role="tabpanel" aria-labelledby="tabBrowsing" hidden>
     <div id="browsingList" class="prot-list"></div>
   </section>
 

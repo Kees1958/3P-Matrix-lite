@@ -191,6 +191,7 @@
     const logInfo = console.info.bind(console);
     const { apply, getOwnPropertyDescriptor, defineProperty, getPrototypeOf } = Reflect;
     const PromiseReject = Promise.reject.bind(Promise);
+    const promiseThen = Promise.prototype.then;
     const DOMExceptionCtor = DOMException;
     const addListener = EventTarget.prototype.addEventListener;
     const stopImmediate = Event.prototype.stopImmediatePropagation;
@@ -242,11 +243,18 @@
     // 5.0.8 (C47): on WINDOW, capture, registered at document_start — before any page script. On `document` (until
     // 5.0.7) a page's own window-capture listener could stop fullscreenchange first: "the user left fullscreen" was
     // never seen and the page could force fullscreen again (proven in tools/e2e-page-protections.mjs).
-    apply(addListener, window, ['fullscreenchange', function() {
+    // 6.0.0 (the flaky C47 test was a real race): Chrome clears document.fullscreenElement first and fires
+    // fullscreenchange a moment later — a page that asks again in between was not refused. The state is now also read
+    // at the moment of every request, and "was in fullscreen" is also set when our own request succeeds, so the
+    // decision never depends on the event having arrived.
+    function syncFullscreen() {
         const nowFs = !!apply(fsElementGet, doc, []);
         if (wasFullscreen && !nowFs) leftFullscreen = true;
         wasFullscreen = nowFs;
-    }, true]);
+    }
+    function markEntered() { wasFullscreen = true; }
+    function ignoreFailure() { /* the page gets the same rejection */ }
+    apply(addListener, window, ['fullscreenchange', syncFullscreen, true]);
     // A video player: the <video> itself, or a player element (never the whole page) holding a video with a
     // source. A scam page cannot pass by wrapping the page in fullscreen: html/body never count.
     function isVideoPlayer(el) {
@@ -262,12 +270,15 @@
         if (typeof orig !== 'function') continue;
         const promiseApi = name === 'requestFullscreen';             // the webkit variants return nothing
         Element.prototype[name] = new Proxy(orig, { __proto__: null, apply: function(target, self, args) {
+            syncFullscreen();                                               // 6.0.0: never wait for the event
             if (leftFullscreen && !isVideoPlayer(self)) {
                 scamSign();                                                 // 5.1.5
                 const err = refused('fullscreen re-entry');
                 return promiseApi ? PromiseReject(err) : undefined;
             }
-            return apply(target, self, args);
+            const result = apply(target, self, args);
+            if (promiseApi && result) { try { apply(promiseThen, result, [markEntered, ignoreFailure]); } catch { /* not a promise */ } }
+            return result;
         } });
     }
 
@@ -729,6 +740,7 @@
     const { apply, getOwnPropertyDescriptor, getPrototypeOf } = Reflect;
     const PromiseResolve = Promise.resolve.bind(Promise);
     const PromiseReject = Promise.reject.bind(Promise);
+    const promiseThen = Promise.prototype.then;
     const DOMExceptionCtor = DOMException;
     const userActivation = navigator.userActivation || null;
     const activationGet = userActivation ? getOwnPropertyDescriptor(getPrototypeOf(userActivation), 'isActive').get : null;

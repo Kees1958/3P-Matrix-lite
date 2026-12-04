@@ -11,6 +11,8 @@
 //                             the popup model tells 3P Matrix's blocks from another extension's by replaying the rules);
 //                             samples = { column: first URL seen } (replayed through the rules: path rules count)
 //   release(tabId)          — stop recording a tab, free its memory (tab closed)
+//   forgetBlocked()         — the rules changed: drop every "blocked" count (a request blocked under the OLD rules is
+//                             no sign that ANOTHER extension blocks it — the yellow mark would be wrong)
 //
 // Lifecycle per tab:  watch → recording · main_frame request → fresh table for the new page (recording goes on) ·
 //                     sub-resource → host/column count · failed blocked-by-client → host/column blocked count ·
@@ -93,6 +95,10 @@ export function watch(tabId, pageHost) {
   if (pageHost && b.pageHost !== pageHost) { b.pageHost = pageHost; b.hosts.clear(); }   // another page than recorded
   b.timer = setTimeout(() => release(tabId), RECORDER_DURATION_MS);
   ensureListeners();
+}
+
+export function forgetBlocked() {
+  for (const b of _tabs.values()) for (const h of b.hosts.values()) h.blocked = {};
 }
 
 export function getTab(tabId) {

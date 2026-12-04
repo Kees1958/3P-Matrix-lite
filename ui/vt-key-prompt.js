@@ -10,6 +10,9 @@
 import * as M from "../data/message-types.js";
 import { VT_JOIN_URL, LOG_PREFIX } from "../data/constants.js";
 import { showError, releaseStatus } from "./status-line.js";
+import { applyCachedTheme } from "./theme.js";
+
+applyCachedTheme();                       // 6.0.0: light / dark as chosen in the popup (first paint)
 
 const BUTTON_IDS = Object.freeze(["ignoreBtn", "requestBtn"]);
 

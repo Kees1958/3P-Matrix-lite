@@ -83,6 +83,7 @@ async function commit(state) {
   const saved = await saveState(state);
   await TabLocks.rebuild(saved);                        // locks/level may have changed: re-assign every open tab first
   await applyState(saved);
+  Recorder.forgetBlocked();                             // 6.0.0: the rules may have changed — old blocks are no sign of another extension
   Badge.setLevelIcon(saved.level);
   await refreshActiveTabIcon(saved);
   return saved;

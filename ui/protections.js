@@ -16,18 +16,23 @@ import * as M from "../data/message-types.js";
 import { DNS_NONE, VT_JOIN_URL, VT_API_KEY_RE, FP_LEVEL_ORDER, AUTO_ALLOW_THRESHOLD_MIN,
          AUTO_ALLOW_THRESHOLD_MAX, DOWNLOAD_DEFAULTS, DOWNLOAD_WARNING_TITLE_DEFAULT,
          DOWNLOAD_WARNING_TITLE_MAX, RGB_CHANNEL_MAX, DECIMAL_RADIX,
-         IMPORT_FILE_MAX_BYTES, BYTES_PER_MEBIBYTE, LEVEL } from "../data/constants.js";
+         IMPORT_FILE_MAX_BYTES, BYTES_PER_MEBIBYTE, LEVEL, MY_RULES_HASH } from "../data/constants.js";
 import { PROTECTION_TAB, PROTECTION_GROUPS, SCAM_LIST_ORDER, protectionsInGroup } from "../data/protections.js";
 import { fillDerivedText } from "./derived-text.js";
 import { showStatus, showError, releaseStatus } from "./status-line.js";
+import { applyCachedTheme } from "./theme.js";
+import { initMyRules, releaseMyRules } from "./my-rules.js";   // 6.0.0: the My rules tab
+
+applyCachedTheme();                       // 6.0.0: light / dark as chosen in the popup (first paint)
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
-const TAB = Object.freeze({ BROWSING: "browsing", DOWNLOAD: "download", SCAM: "scam", TAMPER: "tamper", ALLOW: "allow" });   // 5.1.3: + SCAM
-const TAB_BTN_ID   = Object.freeze({ [TAB.BROWSING]: "tabBrowsing",   [TAB.DOWNLOAD]: "tabDownload",   [TAB.SCAM]: "tabScam",   [TAB.TAMPER]: "tabTamper",   [TAB.ALLOW]: "tabAllow" });
-const TAB_PANEL_ID = Object.freeze({ [TAB.BROWSING]: "panelBrowsing", [TAB.DOWNLOAD]: "panelDownload", [TAB.SCAM]: "panelScam", [TAB.TAMPER]: "panelTamper", [TAB.ALLOW]: "panelAllow" });
+// 6.0.0: + RULES (My rules, first tab and the default — owner 2026-12-04; the popup's My rules button opens #my-rules)
+const TAB = Object.freeze({ RULES: "rules", BROWSING: "browsing", DOWNLOAD: "download", SCAM: "scam", TAMPER: "tamper", ALLOW: "allow" });   // 5.1.3: + SCAM
+const TAB_BTN_ID   = Object.freeze({ [TAB.RULES]: "tabRules",   [TAB.BROWSING]: "tabBrowsing",   [TAB.DOWNLOAD]: "tabDownload",   [TAB.SCAM]: "tabScam",   [TAB.TAMPER]: "tabTamper",   [TAB.ALLOW]: "tabAllow" });
+const TAB_PANEL_ID = Object.freeze({ [TAB.RULES]: "panelRules", [TAB.BROWSING]: "panelBrowsing", [TAB.DOWNLOAD]: "panelDownload", [TAB.SCAM]: "panelScam", [TAB.TAMPER]: "panelTamper", [TAB.ALLOW]: "panelAllow" });
 // 5.1.0: the list container of each registry tab (data/protections.js PROTECTION_TAB).
 const LIST_ID = Object.freeze({ [PROTECTION_TAB.BROWSING]: "browsingList", [PROTECTION_TAB.DOWNLOAD]: "downloadList", [PROTECTION_TAB.SCAM]: "scamList", [PROTECTION_TAB.TAMPER]: "tamperList" });
-const DEFAULT_TAB = TAB.BROWSING;
+const DEFAULT_TAB = TAB.RULES;
 const EXPORT_FILE_NAME = "3p-matrix-settings.json";
 const EXPORT_MIME = "application/json";
 const ALLOW_EXPORT_FILE_NAME = "3p-matrix-allow-list.txt";
@@ -554,7 +559,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("importAll").addEventListener("click", () => $("importFile").click());
   $("importFile").addEventListener("change", importSettings);
   $("resetAll").addEventListener("click", resetSettings);
-  showTab(DEFAULT_TAB);
+  showTab(DEFAULT_TAB);                                             // My rules (also what #my-rules asks for)
+  window.addEventListener("hashchange", onHashChange);              // the popup's My rules button on an open panel
+  initMyRules();
   try {
     model = await send(M.MSG_GET_OPTIONS);
     render();
@@ -562,7 +569,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   loadTamper();
 });
 
+// 6.0.0: the popup's My rules button switches an open panel to the first tab (ui/popup.js openMyRules).
+function onHashChange() { if (location.hash === MY_RULES_HASH) showTab(TAB.RULES); }
+
 window.addEventListener("pagehide", releaseStatus);          // release status timers with the page
+window.addEventListener("pagehide", () => {                   // 6.0.0: release the My rules and hash listeners
+  releaseMyRules();
+  window.removeEventListener("hashchange", onHashChange);
+});
 window.addEventListener("pagehide", () => {                   // 5.1.11: release the placement listeners with the page
   document.removeEventListener("mouseover", placeTip);
   document.removeEventListener("focusin", placeTip);

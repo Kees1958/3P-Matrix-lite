@@ -101,6 +101,7 @@ export async function popupModel(state, tabId, url, view = DEFAULT_MATRIX_VIEW) 
     levelInfo: LEVEL_INFO,
     saferRegionsRelevant: saferRegionsApply(level),   // safer-regions panel + IN/OUTSIDE label shown
     counts: protectionCounts(state, level),
+    countsByLevel: Object.fromEntries(LEVEL_INFO.map((i) => [i.level, protectionCounts(state, i.level)])),   // 6.0.0: slider hover
     groups: protectionGroups(state, level),
     safeZone: { tlds: state.safeZone.tlds },
     risk: (Badge.getRisk(tabId) || {}).severity || SEVERITY.NONE,

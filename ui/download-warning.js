@@ -22,6 +22,9 @@ import { LOG_PREFIX, VT_JOIN_URL, DOWNLOAD_ID_PARAM, DECIMAL_RADIX, VT_GUI_URL_P
 import { SCORING_CONFIG } from "../lib/downloadsentinel/protection/ScoringEngineV2.js";
 import { UrlUtils } from "../lib/downloadsentinel/util/UrlUtils.js";
 import { showError, releaseStatus } from "./status-line.js";
+import { applyCachedTheme } from "./theme.js";
+
+applyCachedTheme();                       // 6.0.0: light / dark as chosen in the popup (first paint)
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
 const SCORE_MIN = -100, SCORE_MAX = 100;           // DownloadSentinel's combined score range (−100 … +100)

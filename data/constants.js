@@ -490,6 +490,7 @@ export const RULE_TYPE_ALIASES = Object.freeze({
 });
 export const RULE_STATUS = Object.freeze({ SAVED: "saved", TEMP: "temp", DELETED: "deleted" });
 export const RULES_EXPORT_FILE = "3p-matrix-rules.txt";
+export const EXT_NAME = "3P Matrix";                  // product name in exported files (My rules)
 export const RULES_IMPORT_MAX_BYTES = 1024 * 1024;   // guard: a rules file larger than this is refused
 
 // Recorder — only after the popup opens for a tab (owner 2026-12-04: no always-on recorder; reload to fill the grid).
@@ -497,6 +498,10 @@ export const RECORDER_TABS_MAX = 20;                 // tabs recorded at once (o
 export const RECORDER_HOSTS_PER_TAB = 400;           // hosts recorded per tab (oldest dropped)
 export const RECORDER_DURATION_MS = 10 * 60 * 1000;  // a tab is recorded this long after the popup last opened for it
 export const POPUP_REFRESH_MS = 1000;                // the open popup re-reads the matrix (live counts while a page loads)
+// The Protections panel (options_ui page) and its My rules tab (6.0.0: first tab; the popup's My rules button opens it).
+export const PROTECTIONS_PAGE = "ui/protections.html";
+export const MY_RULES_HASH = "#my-rules";
+export const SAFER_OPEN_DEFAULT = true;              // the popup's safer-regions bar starts open (TLD list visible at once)
 export const TAB_SITES_CAP          = 500;           // core/tab-sites.js: tabs whose top-level host is remembered
 
 // ── UI ───────────────────────────────────────────────────────────────────────
