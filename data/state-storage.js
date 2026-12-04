@@ -23,8 +23,7 @@
 //   siteLocksOrder       string[] insertion order for FIFO eviction (in sync with siteLocks)
 //   disabledProtections  { [protectionKey]: true }       — unticked protections
 //   safeZone             { manualTlds[], excludedTlds[], tlds[] } — the "safer regions"
-//                        (auto-add scope is fixed, constants SAFER_REGIONS_AUTO_MODE; a stored
-//                        autoTldMode from ≤ 0.2.3 is dropped here)
+//                        (the country rules are fixed, core/tld-engine.js)
 //                        (key name kept: storage keys are contracts)
 //   dns                  { first, second }                — provider ids or DNS_NONE
 //   matrixRules          { [MATRIX_SITE_ALL]: { [domain]: { script, frame } } } — Show Matrix

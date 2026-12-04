@@ -17,6 +17,8 @@ requirements.
 | **Public Suffix List** (Mozilla Foundation and contributors) | `lib/downloadsentinel/util/PublicSuffixList.default.js` + `PlatformSuffixes.default.js` (built in Shared_Extension_Utilities from one PSL snapshot, copied here) | MPL 2.0 — https://publicsuffix.org/ — full text: https://mozilla.org/MPL/2.0/ |
 | **Chrome UX Report (CrUX)** top origins by Google — used for the lookalike check, compiled into a Bloom filter (built in Shared_Extension_Utilities, copied here) | `lib/downloadsentinel/util/TopSitesFilter.default.js` (generated) | CC BY 4.0 — "CrUX datasets by Google are licensed under a Creative Commons Attribution 4.0 International License" — https://developer.chrome.com/docs/crux/methodology |
 | **AdGuard corelibs** `prevent-eval-if` (converted to a self-contained script) | `security/sec-noeval.js`; its siblings `security/sec-nofunction.js`, `sec-nosettimeout.js`, `sec-nosetinterval.js` (4.4.3) reuse that script's structure and its obfuscation-shape test | GPLv3 — https://github.com/AdguardTeam/Scriptlets |
+| **GeoNames** country information (land neighbours) | `data/country-geo.js` (built in Shared_Extension_Utilities) — the safer regions' neighbouring countries | CC BY 4.0 — data by GeoNames, https://www.geonames.org (https://creativecommons.org/licenses/by/4.0/) |
+| **IANA tz database** (time-zone names → country) | `data/country-geo.js` — the safer regions' country for a language without one | Public domain — https://www.iana.org/time-zones |
 
 Generated data files name their source in their own header. When a list is regenerated, its source and
 licence stay as listed here; a new source gets a new row in the same release (C39a — every consumer).

@@ -8,7 +8,6 @@
 // here; import it instead.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { AUTO_TLD_MODE } from "./tld-constants.js";
 // DownloadSentinel's own constants (vendored, lib/downloadsentinel — 3.5.2 since 3P Matrix 4.4.0; 3.3.1 in 4.3.7–4.3.x). Where 3P Matrix and DS share a
 // value (DNS providers, download defaults) it is taken FROM there, never re-typed (4.3.0, B2).
 import { APP as DS_APP } from "../lib/downloadsentinel/util/AppConstants.js";
@@ -76,12 +75,7 @@ export const ALLOW_LIST_LINE_MAX  = 253;             // max DNS name length — 
 export const SHARED_HOSTING_SUFFIXES = Object.freeze(["sharepoint.com"]);
 
 // ── Safer regions (TLD whitelist) ────────────────────────────────────────────────
-// Which country codes are added automatically — FIXED, no user control (0.2.4: the popup's
-// 4-position "Auto-add country codes" slider is removed). Same default as uBlock Stripped Dynamic
-// (since its 0.0.3): CONTINENT = the countries named by the browser's languages + every country on
-// the user's continent that speaks one of them (or a readable relative). (4.2.3: the enum lives in
-// data/tld-constants.js, so this is the enum value itself — no duplicated number, no runtime check.)
-export const SAFER_REGIONS_AUTO_MODE = AUTO_TLD_MODE.CONTINENT;
+// Which country codes are added automatically is fixed — the rules live in core/tld-engine.js (no user control).
 // Never ADD a TLD from the HaGeZi abused-TLD list (data/spam-tlds.js) automatically — the base set
 // already leaves biz/shop/store/site/online out; this extends the same rule to auto-added country
 // codes (e.g. cf, cm, ga, gq, ml, ng, pw). A TLD the user adds by hand is always kept (their choice).

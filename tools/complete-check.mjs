@@ -44,6 +44,7 @@ const STEPS = Object.freeze([
   { id: "eslint",                what: "ESLint: no-undef, no-unused-vars, func-style (C9a)", run: runEslint },
   { id: "shared-lists",          what: "data lists copied unchanged from Shared_Extension_Utilities, all used, owner review not due (owner 2026-12-04)", script: "sync-shared-lists.mjs",
     args: (ext) => ["--extension", ext, "--check"] },
+  { id: "safer-region-rules",    what: "safer-region country rules 1–6 against the owner's examples; every time-zone name maps to a country (owner 2026-12-04)", script: "test-safer-region-rules.mjs" },
   { id: "compat-remove",         what: "no backward-compatibility block outlives its COMPAT-REMOVE ≥x.y version (4.5.4)", script: "check-compat-remove.mjs" },
   { id: "protection-keys",       what: "registry ↔ PROTECTION_KEY, numbering in display order, no quoted keys (finding 8, 5.0.7)", script: "check-protection-keys.mjs" },
   { id: "protection-refs",       what: "code, tests and README name protections by key, never by display number (C25, 5.0.7)", script: "check-protection-refs.mjs",

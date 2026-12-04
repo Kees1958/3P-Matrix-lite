@@ -1,243 +1,153 @@
 // ── core/tld-engine.js ────────────────────────────────────────────────────────
-// Pure TLD computation: derives the safer-regions TLD list from browser
-// language settings, user preferences and the auto-add mode. (The level 2 TLD
-// blocklist is the generated HaGeZi list in data/spam-tlds.js — not built here.)
-// No Chrome API calls, no DOM access, no side effects. (The browser's time zone,
-// the one environmental input, is passed IN by the caller — never read here —
-// so every function below stays a deterministic input → output mapping.)
+// Pure TLD computation: the safer-regions TLD list from the browser's languages, the computer's time zone and the
+// user's own additions/removals. The same file in 3P Matrix, 3D Matrix Evolution and Safe Surfing Sentinel.
+// No Chrome API calls, no DOM access, no side effects: the time zone, the one environmental input, is passed IN by the
+// caller — so every function below is a deterministic input → output mapping.
 //
 // Public interface:
-//   rebuildTldList(mode, browserLangs, manualTlds, excludedTlds, cb, timeZone) — builds full merged TLD whitelist
-//   AUTO_TLD_MODE — the four auto-add scopes (NONE/BROWSER/CONTINENT/WORLDWIDE); 3P Matrix uses
-//                   CONTINENT only (data/constants.js SAFER_REGIONS_AUTO_MODE) — no slider since 0.2.4
-//   BASE_TLDS — the whitelist's default starting set, included like any other entry (NOT
-//               protected from excludedTlds — "default" means something that can be
-//               restored to, not enforced). Single source of truth — data/state-storage.js's
-//               DEFAULT_STATE.tlds imports this directly rather than duplicating it.
+//   rebuildTldList(browserLangs, manualTlds, excludedTlds, timeZone) → string[]  the merged safer-regions list
+//   countriesForLanguages(browserLangs, timeZone) → string[]                    the auto-added country codes only
+//   BASE_TLDS — the default starting set (data/tld-constants.js), excludable like any other entry
 //
-// How the four auto-add scopes work (see computeAutoTlds):
-//   NONE       nothing added automatically.
-//   BROWSER    the countries named by the browser's language tags (nl-BE → .be, plus the
-//              small hand-picked helpers below: region pairings, bare-language defaults, .eu).
-//   CONTINENT  BROWSER, plus every country ON THE USER'S CONTINENT that speaks any of the
-//              browser's languages — or a language readable by its speakers (Danish →
-//              Norwegian/Swedish, Czech ↔ Slovak, …; Portuguese → Spanish, one way only;
-//              see MUTUALLY_INTELLIGIBLE_LANGS and ONE_WAY_INTELLIGIBLE_LANGS). The continent comes from the first language tag that
-//              names a usable region; if none does, from the browser time zone; if that
-//              fails too, nothing is added beyond BROWSER.
-//   WORLDWIDE  BROWSER, plus every country in the world that speaks any of the browser's
-//              languages or a readable relative of one.
-// "Speaks" comes from data/country-data.js — one source of truth, no per-language tables here.
-//
-// computeAutoTlds() is internal-only — called by rebuildTldList(), not used elsewhere.
+// The country rules (owner 2026-12-04, claude/3pm-ui-from-3dm-design.md), per browser language tag:
+//   Country  the country in brackets ("en-IE" → ie). A tag without a usable country ("pt", "es-419") takes the
+//            country of the computer's time-zone NAME (Europe/Lisbon → pt) when that country speaks the language
+//            (rule 6); otherwise the fixed defaults below (LANG_WORLD_DEFAULTS / LANG_DEFAULT_COUNTRY).
+//   Rule 1   the country itself.
+//   Rule 2   its land neighbours (data/country-geo.js) that speak the same language …
+//   Rule 4   … or a language its speakers read (data/country-data.js MUTUALLY_/ONE_WAY_INTELLIGIBLE_LANGS).
+//   Rule 3   the hand-picked mother-country pairing (REGION_PAIRINGS: en-IE → uk, pt-BR → pt, …).
+//   Rule 5   .eu when the country is an EU member (data/country-geo.js EU_MEMBER_TLDS).
+// Islands have no land neighbours: they rely on rule 3 (owner: no sea-neighbour list). "Speaks" comes from
+// data/country-data.js — one source of truth.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { EU_LANGS, AUTO_TLD_MODE, BASE_TLDS } from "../data/tld-constants.js";
+import { BASE_TLDS } from "../data/tld-constants.js";
 import {
   COUNTRY_DATA, TERRITORY_DATA, REGION_TLD_EXCEPTIONS, LANG_ALIASES, EXPANSION_EXCLUDED_TLDS,
-  MUTUALLY_INTELLIGIBLE_LANGS, ONE_WAY_INTELLIGIBLE_LANGS,
-  TIMEZONE_AREA_DEFAULT, TIMEZONE_PREFIX_EXCEPTIONS, TIMEZONE_EXCEPTIONS
+  MUTUALLY_INTELLIGIBLE_LANGS, ONE_WAY_INTELLIGIBLE_LANGS
 } from "../data/country-data.js";
+import { COUNTRY_NEIGHBOURS, TIMEZONE_COUNTRY, EU_MEMBER_TLDS } from "../data/country-geo.js";
 
-// AUTO_TLD_MODE and BASE_TLDS live in data/tld-constants.js (4.2.3) and are re-exported here.
-export { AUTO_TLD_MODE, BASE_TLDS };
+export { BASE_TLDS };
 
-// Explicit mapping from a bare 2-letter language code to its most likely default country.
-// Used ONLY when the browser reports a language with no region subtag (e.g. "nl" not "nl-NL").
-// Languages are omitted here when the language code does not reliably imply one specific country.
-//
-// Why this matters: language code != country code in many cases. For example "sv" is the
-// ISO code for Swedish, but "sv" is also the ccTLD for El Salvador — without this map, a
-// bare "sv" browser language would silently add El Salvador's TLD.
-const LANG_DEFAULT_COUNTRY = {
-  "nl": "nl", "de": "de", "it": "it", "pl": "pl",
-  "da": "dk", "fi": "fi", "el": "gr", "hu": "hu", "cs": "cz",
-  "sk": "sk", "hr": "hr", "bg": "bg", "tr": "tr",
-  "th": "th", "vi": "vn", "id": "id", "ja": "jp", "ko": "kr",
-  "he": "il", "hi": "in"
-  // Omitted (ambiguous without a region subtag):
-  //   sv — Swedish ≠ El Salvador's "sv" ccTLD; needs "sv-SE"
-  //   no — kept out for consistency
-  //   zh — could be CN, TW, HK, SG
-  //   uk — Ukrainian language, "uk" ccTLD is United Kingdom — never auto-guess
-  //   ar — could be any of 20+ Arabic-speaking countries
-};
+// ── Settings (one place) ─────────────────────────────────────────────────────
+const EU_TLD = "eu";
+const TAG_SEPARATOR = "-";
+const REGION_SUBTAG_RE = /^[a-z]{2}$/;       // a country subtag ("ie"); "419" (Latin America) is not a country
 
-// World languages spoken across many countries where readers commonly consume sources
-// from several countries interchangeably. Bare language tags (no region subtag, e.g. "en"
-// instead of "en-US") add this small cluster of most-read source countries.
-const LANG_WORLD_DEFAULTS = {
-  "en": ["uk", "us", "ie", "au", "ca", "nz"],   // BBC/UK, CNN/NYT/US, Ireland, Australia, Canada, New Zealand
-                                               // (3P Matrix 0.2.4: nz added — completes the Five Eyes; not in
-                                               // 3P-Matrix-lite / uBlock Stripped Dynamic)
-  "fr": ["fr", "be", "ca"],               // France, Belgium, Canada (Quebec)
-  "es": ["es", "mx", "ar"]                // Spain, Mexico, Argentina — three largest sources
-};
+// A bare language with one unambiguous default country — used only when neither the tag nor the time zone names a
+// country that speaks it. Omitted on purpose: sv (El Salvador's ccTLD), no, zh (CN/TW/HK/SG), uk (Ukrainian ≠ .uk),
+// ar (20+ countries), pt (see LANG_WORLD_DEFAULTS).
+const LANG_DEFAULT_COUNTRY = Object.freeze({
+  nl: "nl", de: "de", it: "it", pl: "pl",
+  da: "dk", fi: "fi", el: "gr", hu: "hu", cs: "cz",
+  sk: "sk", hr: "hr", bg: "bg", tr: "tr",
+  th: "th", vi: "vn", id: "id", ja: "jp", ko: "kr",
+  he: "il", hi: "in"
+});
 
-// Hand-picked region-pairing table. Used only when the browser supplies a language WITH
-// a region subtag (e.g. "en-IE", "en-US", "da-FO"). A pairing is added only when the
-// region has its own distinct national identity and users there commonly read both their
-// own region's sources and the larger parent country's sources.
-// Format: "lang-REGION" -> [extra country code to add alongside the region itself]
-const REGION_PAIRINGS = {
-  "en-ie": ["uk"],   // Ireland <-> UK
-  "en-uk": ["us"],   // UK <-> US
-  "en-gb": ["us"],
+// A bare world language: its most-read source countries, as a fixed list (rule 6's fallback — no neighbours added).
+// The first country decides .eu (rule 5). Portuguese → Portugal, Brazil (owner 2026-12-04 19:31).
+const LANG_WORLD_DEFAULTS = Object.freeze({
+  en: Object.freeze(["uk", "us", "ie", "au", "ca", "nz"]),
+  fr: Object.freeze(["fr", "be", "ca"]),
+  es: Object.freeze(["es", "mx", "ar"]),
+  pt: Object.freeze(["pt", "br"])
+});
+
+// Rule 3 — mother-country pairings: "language-country" → extra countries.
+const REGION_PAIRINGS = Object.freeze({
+  "en-ie": ["uk"],   // Ireland → UK
+  "en-uk": ["us"],   // UK ↔ US
   "en-us": ["uk"],
-  "da-fo": ["dk"],   // Faroe Islands <-> Denmark
-  "en-im": ["uk"],   // Isle of Man <-> UK
-  "fr-ca": ["fr"],   // Canadian French <-> France
-  "es-mx": ["es"],   // Mexican Spanish <-> Spain
-  "pt-br": ["pt"]    // Brazilian Portuguese <-> Portugal
-};
+  "en-im": ["uk"],   // Isle of Man → UK
+  "da-fo": ["dk"],   // Faroe Islands → Denmark
+  "fr-ca": ["fr"],   // Canadian French → France
+  "es-mx": ["es"],   // Mexican Spanish → Spain
+  "pt-br": ["pt"]    // Brazilian Portuguese → Portugal
+});
 
-// EU_LANGS is loaded from data/tld-constants.js (single source of truth).
-
-// ── Lookups derived once, at load, from data/country-data.js ────────────────
-// COUNTRY_INDEX: ccTLD → { continent, langs:Set of canonical language codes }.
-// REGION_TO_TLD: region subtag ("be", "gb") → ccTLD ("be", "uk").
+// ── Lookups derived once, at load ────────────────────────────────────────────
 function normLang(tag) {
-  const base = String(tag || "").toLowerCase().split("-")[0];
+  const base = String(tag || "").toLowerCase().split(TAG_SEPARATOR)[0];
   return LANG_ALIASES[base] || base;
 }
-const COUNTRY_INDEX = new Map();
-const REGION_TO_TLD = Object.assign({}, REGION_TLD_EXCEPTIONS);
-[COUNTRY_DATA, TERRITORY_DATA].forEach(function(byContinent) {
-  Object.keys(byContinent).forEach(function(continent) {
-    Object.keys(byContinent[continent]).forEach(function(tld) {
-      COUNTRY_INDEX.set(tld, { continent: continent, langs: new Set(byContinent[continent][tld].map(normLang)) });
-      if (!(tld in REGION_TO_TLD)) REGION_TO_TLD[tld] = tld;
-    });
-  });
-});
+const COUNTRY_LANGS = new Map();                 // ccTLD → Set of canonical language codes
+for (const byContinent of [COUNTRY_DATA, TERRITORY_DATA]) {
+  for (const countries of Object.values(byContinent)) {
+    for (const [tld, langs] of Object.entries(countries)) COUNTRY_LANGS.set(tld, new Set(langs.map(normLang)));
+  }
+}
+const EU_MEMBERS = new Set(EU_MEMBER_TLDS);
 const EXPANSION_EXCLUDED = new Set(EXPANSION_EXCLUDED_TLDS);
-
-// RELATED_LANGS: canonical language → the other languages its speakers can also read.
-// Built from the symmetric groups (every member → every other member) and the
-// one-way pairs (reader → readable language only).
-const RELATED_LANGS = new Map();
-function addRelation(from, to) {
+const READABLE = new Map();                      // language → languages its speakers also read (rule 4)
+function addReadable(from, to) {
   if (from === to) return;
-  if (!RELATED_LANGS.has(from)) RELATED_LANGS.set(from, new Set());
-  RELATED_LANGS.get(from).add(to);
+  if (!READABLE.has(from)) READABLE.set(from, new Set());
+  READABLE.get(from).add(to);
 }
-MUTUALLY_INTELLIGIBLE_LANGS.forEach(function(group) {
+for (const group of MUTUALLY_INTELLIGIBLE_LANGS) {
   const members = group.map(normLang);
-  members.forEach(function(lang) { members.forEach(function(other) { addRelation(lang, other); }); });
-});
-ONE_WAY_INTELLIGIBLE_LANGS.forEach(function(pair) { addRelation(normLang(pair[0]), normLang(pair[1])); });
+  for (const a of members) for (const b of members) addReadable(a, b);
+}
+for (const [reader, readable] of ONE_WAY_INTELLIGIBLE_LANGS) addReadable(normLang(reader), normLang(readable));
 
-// Browser time zone ("Europe/Amsterdam") → continent, or null when it can't tell
-// (missing/odd zone, "UTC", Antarctica). Exact name first, then prefix, then area.
-function continentFromTimeZone(timeZone) {
-  if (!timeZone || typeof timeZone !== "string") return null;
-  if (TIMEZONE_EXCEPTIONS[timeZone]) return TIMEZONE_EXCEPTIONS[timeZone];
-  const prefixes = Object.keys(TIMEZONE_PREFIX_EXCEPTIONS);
-  for (let i = 0; i < prefixes.length; i++) {
-    if (timeZone.indexOf(prefixes[i]) === 0) return TIMEZONE_PREFIX_EXCEPTIONS[prefixes[i]];
-  }
-  return TIMEZONE_AREA_DEFAULT[timeZone.split("/")[0]] || null;
+function speaks(tld, lang) {
+  const langs = COUNTRY_LANGS.get(tld);
+  return !!langs && langs.has(lang);
+}
+function speaksOrReads(tld, lang) {
+  const langs = COUNTRY_LANGS.get(tld);
+  if (!langs) return false;
+  if (langs.has(lang)) return true;
+  for (const other of READABLE.get(lang) || []) if (langs.has(other)) return true;
+  return false;
+}
+function regionTld(tag) {
+  const parts = String(tag || "").toLowerCase().split(TAG_SEPARATOR);
+  const region = parts.length > 1 ? parts[parts.length - 1] : "";
+  if (!REGION_SUBTAG_RE.test(region)) return null;
+  const tld = REGION_TLD_EXCEPTIONS[region] || region;
+  return COUNTRY_LANGS.has(tld) ? tld : null;
 }
 
-// Which continent does this browser live on? The first language tag whose region
-// subtag maps to a known country decides (browsers list languages in preference
-// order, so that is the user's own locale); tags with an unusable region (es-419)
-// are skipped. Only if no tag helps does the time zone get a say.
-const LANG_TAG_MIN_PARTS = 2;            // "nl-NL": language + region
-function resolveHomeContinent(browserLangs, timeZone) {
-  for (let i = 0; i < browserLangs.length; i++) {
-    const parts = String(browserLangs[i]).toLowerCase().split("-");
-    if (parts.length < LANG_TAG_MIN_PARTS) continue;              // no region subtag
-    const info = COUNTRY_INDEX.get(REGION_TO_TLD[parts[parts.length - 1]]);
-    if (info) return info.continent;
+// Rules 1–5 for one language and its country.
+function addCountryRules(out, lang, country) {
+  out.add(country);                                                               // rule 1
+  for (const n of COUNTRY_NEIGHBOURS[country] || []) {                            // rules 2 + 4
+    if (!EXPANSION_EXCLUDED.has(n) && speaksOrReads(n, lang)) out.add(n);
   }
-  return continentFromTimeZone(timeZone);
+  for (const c of REGION_PAIRINGS[`${lang}${TAG_SEPARATOR}${country}`] || []) out.add(c);   // rule 3
+  if (EU_MEMBERS.has(country)) out.add(EU_TLD);                                    // rule 5
 }
 
-// CONTINENT / WORLDWIDE: starts from the BROWSER-level countries, then adds every
-// country (in the user's continent, or anywhere) that speaks any browser language.
-function expandByLanguage(mode, browserLangs, seedCountries, timeZone) {
-  const result = seedCountries.slice();
-  let continent = null;
-  if (mode === AUTO_TLD_MODE.CONTINENT) {
-    continent = resolveHomeContinent(browserLangs, timeZone);
-    if (!continent) return result; // guard: home continent unknown — add nothing beyond BROWSER
-  }
-  // Every browser language, plus the languages readable by its speakers.
-  const spoken = new Set();
-  browserLangs.forEach(function(tag) {
+// The auto-added country codes for the browser's languages, in a stable order.
+export function countriesForLanguages(browserLangs, timeZone) {
+  const out = new Set();
+  const tzCountry = (typeof timeZone === "string" && TIMEZONE_COUNTRY[timeZone]) || null;
+  for (const tag of browserLangs || []) {
     const lang = normLang(tag);
-    spoken.add(lang);
-    (RELATED_LANGS.get(lang) || []).forEach(function(related) { spoken.add(related); });
-  });
-  COUNTRY_INDEX.forEach(function(info, tld) {
-    if (continent && info.continent !== continent) return;
-    if (EXPANSION_EXCLUDED.has(tld) || result.indexOf(tld) !== -1) return;
-    for (const lang of info.langs) {
-      if (spoken.has(lang)) { result.push(tld); return; }
+    if (!lang) continue;
+    const fromTag = regionTld(tag);
+    const country = fromTag || (tzCountry && speaks(tzCountry, lang) ? tzCountry : null) || LANG_DEFAULT_COUNTRY[lang] || null;
+    if (country) { addCountryRules(out, lang, country); continue; }
+    const fixed = LANG_WORLD_DEFAULTS[lang];                                     // rule 6 fallback: a fixed list
+    if (fixed) {
+      for (const c of fixed) out.add(c);
+      if (EU_MEMBERS.has(fixed[0])) out.add(EU_TLD);
     }
-  });
-  return result;
+  }
+  return [...out];
 }
 
-// Computes auto-detected TLDs from browser language settings and the chosen scope mode.
-// mode: an AUTO_TLD_MODE value. timeZone: the browser's IANA zone name, used only by
-// CONTINENT mode as a fallback (optional — "" or undefined simply means "no guess").
-// Calls cb(tlds) with an array of TLD strings.
-function computeAutoTlds(mode, browserLangs, cb, timeZone) {
-  if (mode === AUTO_TLD_MODE.NONE) { cb([]); return; }
-  const browserCountries = [];
-  let hasEuLang = false;
-  browserLangs.forEach(function(lang) {
-    const parts = lang.toLowerCase().split('-');
-    const lc = parts[0];
-    if (EU_LANGS[lc]) hasEuLang = true;
-
-    if (parts.length > 1) {
-      // Explicit region subtag present (e.g. "nl-BE" -> "be") — use it directly.
-      const region = parts[parts.length - 1];
-      const regionTld = REGION_TO_TLD[region] || region; // en-GB → "uk", not "gb"
-      if (/^[a-z]{2,3}$/.test(region) && browserCountries.indexOf(regionTld) === -1)
-        browserCountries.push(regionTld);
-      // Check the hand-picked region-pairing table for a companion country.
-      const pairKey = lc + '-' + region;
-      if (REGION_PAIRINGS[pairKey]) {
-        REGION_PAIRINGS[pairKey].forEach(function(c) {
-          if (browserCountries.indexOf(c) === -1) browserCountries.push(c);
-        });
-      }
-    } else if (LANG_WORLD_DEFAULTS[lc]) {
-      // Bare world-language tag — add the cluster of most-read source countries.
-      LANG_WORLD_DEFAULTS[lc].forEach(function(c) {
-        if (browserCountries.indexOf(c) === -1) browserCountries.push(c);
-      });
-    } else if (LANG_DEFAULT_COUNTRY[lc]) {
-      // Bare tag for a language with one unambiguous default country.
-      const dflt = LANG_DEFAULT_COUNTRY[lc];
-      if (browserCountries.indexOf(dflt) === -1) browserCountries.push(dflt);
-    }
-  });
-  if (hasEuLang && browserCountries.indexOf('eu') === -1) browserCountries.push('eu');
-  if (mode === AUTO_TLD_MODE.BROWSER) { cb(browserCountries); return; }
-  cb(expandByLanguage(mode, browserLangs, browserCountries, timeZone));
-}
-
-// Builds the full merged TLD whitelist from auto-detected, manual, and excluded TLDs.
-// BASE_TLDS is the default starting set, not a protected floor — see the
-// excludedTlds filter below, which applies to it like any other entry.
-// Calls cb(tlds) with the final array.
-export function rebuildTldList(mode, browserLangs, manualTlds, excludedTlds, cb, timeZone) {
-  computeAutoTlds(mode, browserLangs, function(autoTlds) {
-    let merged = BASE_TLDS.slice();
-    autoTlds.forEach(function(t) { if (merged.indexOf(t) === -1) merged.push(t); });
-    (manualTlds || []).forEach(function(t) { if (merged.indexOf(t) === -1) merged.push(t); });
-    // Drop anything the user explicitly removed — nothing, including BASE_TLDS,
-    // is protected from exclusion. A user who clears everything out can always
-    // get back to the default list (BASE_TLDS + Continent country codes) via
-    // ui/popup.js's "Default" button.
-    if (excludedTlds && excludedTlds.length) {
-      merged = merged.filter(function(t) { return excludedTlds.indexOf(t) === -1; });
-    }
-    cb(merged);
-  }, timeZone);
+// The merged safer-regions list: BASE_TLDS + the auto-added countries + the user's additions − the user's removals.
+// BASE_TLDS is a starting set, not a protected floor: a removal applies to it like any other entry; the popup's
+// "Default" button restores it.
+export function rebuildTldList(browserLangs, manualTlds, excludedTlds, timeZone) {
+  const merged = new Set(BASE_TLDS);
+  for (const t of countriesForLanguages(browserLangs, timeZone)) merged.add(t);
+  for (const t of manualTlds || []) merged.add(t);
+  const excluded = new Set(excludedTlds || []);
+  return [...merged].filter((t) => !excluded.has(t));
 }

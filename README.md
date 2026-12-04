@@ -40,7 +40,7 @@ Adds the security protections. Payment services, video embeds and CAPTCHAs stay 
 
 LEVEL 3 — MEDIUM
 
-Adds extra protections and blocks third-party scripts and frames from outside the safer regions. The safer regions are chosen from your browser's language settings.
+Adds extra protections and blocks third-party scripts and frames from outside the safer regions. The safer regions are chosen from your browser's languages: your country, neighbouring countries that speak your language, and .eu in EU countries. A language without a country uses your computer's time zone.
 
 
 LEVEL 4 — HIGH
