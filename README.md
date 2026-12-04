@@ -50,10 +50,17 @@ Blocks all third-party scripts and frames, except content delivery networks (CDN
 
 LEVEL 5 — STRICT
 
-Blocks all third-party scripts and frames. Only domains on your allow list get through. For hardcore uMatrix users.
+Blocks all third-party scripts and frames. Only domains on your allow list, and your own matrix rules, get through. For hardcore uMatrix users.
 
 
 You can change the startup level by clicking the number in the green square in the upper right corner.
+
+YOUR OWN RULES — THE MATRIX
+
+The popup shows every site the page connects to, by type (images, scripts, frames, …). Green is allowed, red is blocked; a pale colour means the level decided, a bright colour means your own rule. Click the top half of a cell to allow, the bottom half to block — for this site, at this level. Save keeps it, Revert drops it. My rules (first tab of Protections) lists all your rules, and is where you make rules for every site or every level. CODE | ALL: the level and your rules act on scripts and frames only (CODE, the default) or on everything (ALL). 1P | 3P: show the other sites (default) or the site's own hosts.
+
+Light or dark: the sun and moon in the popup. Your choice applies to every page of the extension.
+
 
 SUGGESTED USE
 Start at level 2. For everyday surfing, choose level 3. Lock dodgy websites to level 4, and lock important websites to level 1 if they break. After a few weeks, raise the startup level to 3.
