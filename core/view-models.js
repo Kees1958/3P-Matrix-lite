@@ -155,6 +155,7 @@ function downloadsModel(state) {
     fpReductionLevel:   d.fpReductionLevel,
     trustedDomains:     d.trustedDomains.slice(),
     trustAppStores:     d.trustAppStores,          // 5.1.3: the "Trust app stores" tickbox
+    vtKeyInBackup:      d.vtKeyInBackup,           // next version: "Include the API key when saving settings"
     warningColor:       { ...d.warningColor },
     warningTitle:       d.warningTitle
   };

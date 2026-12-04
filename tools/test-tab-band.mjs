@@ -107,7 +107,9 @@ for (const session of [C.LEVEL.MILD, C.LEVEL.SMART, C.LEVEL.HIGH, C.LEVEL.STRICT
 // ── tab band: lock at 2–5, session level anything ─────────────────────────────
 function expectedBlocks(lockLevel) {   // what a PAGE at that level blocks among REQS (3P scripts/frames; L2 only the security rules)
   if (lockLevel === C.LEVEL.STRICT) return ["cdnScript", "telemetry", "backToSite", "loginFrame"];
-  if (lockLevel === C.LEVEL.HIGH)   return ["telemetry", "backToSite"];                  // cdn host + built-in login frame allowed
+  // Next version (owner 2026-12-04): the built-in whitelist is applied at levels 2–3 only — at level 4 the built-in
+  // login frame is blocked like any third party; the "cdn" host stays allowed.
+  if (lockLevel === C.LEVEL.HIGH)   return ["telemetry", "backToSite", "loginFrame"];    // cdn host allowed
   return [];
 }
 for (const lock of C.TAB_BAND_LEVELS) {

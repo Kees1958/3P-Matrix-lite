@@ -4,13 +4,11 @@
 // inject scripts into pages but not into workers, so a page-level mechanism (a page script, or the page's CSP header)
 // does not reach a worker loaded from its own URL or a shared worker — tested in 5.0.4: third-party WebSocket and
 // WebAssembly got through from both. Covered (each probed from the page, a dedicated worker and a shared worker):
-//   blockWebAssembly (levels 4–5) and blockWebsockets — their network half (and blockWebsockets' CSP on the
-//     worker's own script, which is what reaches a shared worker);
-//   blockWasmDubious (level 3) — 3P .wasm from outside the safer regions, not from an ordinary
-//     safer-region host. (Owner decision 2026-11-26: the host-reputation-list half of this protection
-//     — "dubious host" — was removed; a domain-list hit is a risk-score signal only now, never a
-//     block. This test used to also cover that case with HOST.DUBIOUS; that case is gone with it.)
-//   blockAbusedTlds (level 2) — WebSocket to an abused TLD, not to an ordinary host.
+//   blockWebsockets (levels 4–5) — its network half (and its CSP on the worker's own script, which is what reaches
+//     a shared worker);
+//   blockAbusedTldsLive / blockSuspiciousDomainsLive (level 2, next version) — WebSocket to an abused TLD / a
+//     suspicious domain, not to an ordinary host.
+// Next version (owner 2026-12-04): the WebAssembly cases are gone with blockWebAssembly and blockWasmDubious.
 // KNOWN CHROME LIMITATION (reported as INFO, not pass/fail): Chrome does not show a shared worker's WebSocket to
 // extensions at all (not even webRequest), and CSP cannot say "no WebSocket to *.top" — so blockAbusedTlds's
 // WebSocket part cannot reach a shared worker. Probe outcome = did the request reach the local server.
@@ -49,25 +47,25 @@ function didNotRun(msg) { console.error(`e2e-worker-blocks: DID NOT RUN — ${ms
 const ext = arg("extension");
 if (!ext || !existsSync(join(ext, "manifest.json"))) didNotRun("missing or invalid --extension <folder>");
 const EXT = resolve(ext);
-let chromium, C, M, P;
+let chromium, C, M, P, S;
 try { ({ chromium } = await import("playwright")); } catch { didNotRun("the playwright package is not installed"); }
 try {
   C = await import(pathToFileURL(join(EXT, "data/constants.js")).href);
   M = await import(pathToFileURL(join(EXT, "data/message-types.js")).href);
   P = await import(pathToFileURL(join(EXT, "data/protections.js")).href);
+  S = await import(pathToFileURL(join(EXT, "data/scam-host-list.js")).href);
 } catch (e) { didNotRun(`cannot import extension modules: ${e.message}`); }
-if (!P.PROTECTION_KEY.BLOCK_WASM_DUBIOUS) didNotRun("this build has no blockWasmDubious — 3P Matrix < 5.0.5");
+if (!P.PROTECTION_KEY.BLOCK_ABUSED_TLDS_LIVE) didNotRun("this build has no blockAbusedTldsLive — 3P Matrix before the every-site rows");
+const SUSPICIOUS_HOST = `live.${S.SCAM_HOST_DOMAINS[0]}`;   // a host on the suspicious-domains list
 
 const ALL = Object.values(WHERE);
 const EXPECT_ALL = (o) => Object.fromEntries(ALL.map((w) => [w, o]));
 // [what, level, kind, third-party host, expected per place, places that are a known Chrome limitation]
 const CASES = [
-  ["blockWebAssembly network half: 3P WebAssembly",            C.LEVEL.HIGH,  KIND.WASM, HOST.SAFER,      EXPECT_ALL(OUTCOME.BLOCKED), []],
   ["blockWebsockets network half + worker CSP: 3P WebSocket", C.LEVEL.HIGH,  KIND.WS,   HOST.SAFER,      EXPECT_ALL(OUTCOME.BLOCKED), []],
-  ["blockWasmDubious: 3P WebAssembly from outside safer",      C.LEVEL.SMART, KIND.WASM, HOST.NOT_SAFER,  EXPECT_ALL(OUTCOME.BLOCKED), []],
-  ["blockWasmDubious: 3P WebAssembly from a safer host",       C.LEVEL.SMART, KIND.WASM, HOST.SAFER,      EXPECT_ALL(OUTCOME.ALLOWED), []],
-  ["blockAbusedTlds: WebSocket to an abused TLD",             C.LEVEL.MILD,  KIND.WS,   HOST.ABUSED_TLD, EXPECT_ALL(OUTCOME.BLOCKED), [WHERE.SHARED]],
-  ["blockAbusedTlds: WebSocket to an ordinary host",          C.LEVEL.MILD,  KIND.WS,   HOST.SAFER,      EXPECT_ALL(OUTCOME.ALLOWED), []],
+  ["blockAbusedTldsLive: WebSocket to an abused TLD",         C.LEVEL.MILD,  KIND.WS,   HOST.ABUSED_TLD, EXPECT_ALL(OUTCOME.BLOCKED), [WHERE.SHARED]],
+  ["blockSuspiciousDomainsLive: WebSocket to a suspicious domain", C.LEVEL.MILD, KIND.WS, SUSPICIOUS_HOST, EXPECT_ALL(OUTCOME.BLOCKED), [WHERE.SHARED]],
+  ["every-site live blocks: WebSocket to an ordinary host",   C.LEVEL.MILD,  KIND.WS,   HOST.SAFER,      EXPECT_ALL(OUTCOME.ALLOWED), []],
 ];
 
 // ── Local server: the page, its two workers, the .wasm file and the WebSocket endpoint ──

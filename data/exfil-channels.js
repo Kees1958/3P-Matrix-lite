@@ -23,8 +23,15 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { RULE_LOCAL_ID as ID } from "./constants.js";
+import { SPAM_TLDS } from "./spam-tlds.js";
+import { SCAM_HOST_DOMAINS } from "./scam-host-list.js";
 
-export const EXFIL_GROUP = Object.freeze({ MESSAGING_BOTS: "messagingBots", WEB_SERVICES: "webServices" });
+// next version (owner 2026-12-04): ABUSED_TLDS / SUSPICIOUS_DOMAINS — data SENT (POST/PUT/PATCH) to a third party on an
+// abused TLD or on the suspicious-domains list. Their rules are built by core/rule-builder.js itself (the abused-TLD
+// list minus the user's safer-region TLDs, request methods), never by exfilRules(); they are listed here for the site
+// warning (label, rule id) and the listener's URL filter (requestDomains = the full lists).
+export const EXFIL_GROUP = Object.freeze({ MESSAGING_BOTS: "messagingBots", WEB_SERVICES: "webServices",
+                                           ABUSED_TLDS: "abusedTlds", SUSPICIOUS_DOMAINS: "suspiciousDomains" });
 
 export const EXFIL_CHANNELS = Object.freeze([
   { id: "telegramBot",   group: EXFIL_GROUP.MESSAGING_BOTS, ruleLocalId: ID.EXFIL_TELEGRAM_BOT, label: "a Telegram bot",
@@ -38,7 +45,11 @@ export const EXFIL_CHANNELS = Object.freeze([
     ownDomains: ["formsubmit.co", "formspree.io", "getform.io", "emailjs.com", "web3forms.com"] },
   { id: "powerAutomate", group: EXFIL_GROUP.WEB_SERVICES, ruleLocalId: ID.EXFIL_AUTOMATION, label: "a Power Automate workflow",
     requestDomains: ["logic.azure.com", "powerplatform.com"], urlFilter: "/workflows/",
-    ownDomains: ["microsoft.com", "office.com", "powerautomate.com", "powerplatform.com", "azure.com", "sharepoint.com", "live.com"] }
+    ownDomains: ["microsoft.com", "office.com", "powerautomate.com", "powerplatform.com", "azure.com", "sharepoint.com", "live.com"] },
+  { id: "abusedTld",     group: EXFIL_GROUP.ABUSED_TLDS, ruleLocalId: ID.EXFIL_ABUSED_TLD,
+    label: "a site on a top-level domain that is often used for abuse", requestDomains: [...SPAM_TLDS], ownDomains: [] },
+  { id: "suspiciousDomain", group: EXFIL_GROUP.SUSPICIOUS_DOMAINS, ruleLocalId: ID.EXFIL_SUSP_DOMAIN,
+    label: "a suspicious domain (free hosting or dynamic DNS)", requestDomains: [...SCAM_HOST_DOMAINS], ownDomains: [] }
 ].map((c) => Object.freeze({ ...c, requestDomains: Object.freeze(c.requestDomains), ownDomains: Object.freeze(c.ownDomains) })));
 
 // 5.1.3 — the URL filter of background.js's exfiltration listener (webRequest.onErrorOccurred): every channel host and

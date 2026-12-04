@@ -39,7 +39,7 @@ const LEVEL_NOTE = Object.freeze({
   [LEVEL.ALLOW_ALL]: "all third-party traffic is allowed. Script/frame overrides you set still apply.",
   [LEVEL.MILD]:      `only third-party scripts and frames from abused TLDs are blocked (protection ${protectionNum(PROTECTION_KEY.BLOCK_ABUSED_TLDS)}).`,
   [LEVEL.SMART]:    "third-party scripts and frames are blocked, except safer-region TLDs and the internal whitelist.",
-  [LEVEL.HIGH]:      "third-party scripts and frames are blocked, except hosts with “cdn” in the name and the internal whitelist.",
+  [LEVEL.HIGH]:      "third-party scripts and frames are blocked, except hosts with “cdn” in the name.",   // next version: no whitelist at 4
   [LEVEL.STRICT]:    "all third-party scripts and frames are blocked, no exceptions. ALLOW overrides have no effect here."
 });
 const WHITELIST_TITLE = Object.freeze({

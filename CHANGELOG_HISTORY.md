@@ -12,6 +12,52 @@ analysis documents in this folder.
 
 ---
 
+## Next version (not released yet — the version number is set when the zip is made)
+
+- **Every-site rows aligned with Safe Surfing Sentinel and 3D Matrix (owner 2026-12-04):** one shared text table (labels,
+  descriptions, order: local network · Web Bundles · plain HTTP · raw IPs/odd ports · abused TLDs code · live · suspicious
+  domains code · live · exfiltration to abused TLDs · to suspicious domains · to messaging bots). data/protections.js:
+  new keys blockAbusedTldsLive, blockSuspiciousDomains, blockSuspiciousDomainsLive, blockExfilAbusedTlds,
+  blockExfilSuspiciousDomains (each its own Firewall switch); `whitelist` per row (WHITELIST_EXEMPT REQUEST / PAGE /
+  NONE); rows numbered 1–11, the rest 12–17 (check-protection-keys passes).
+- **Built-in whitelist at levels 2 and 3 (owner 2026-12-04: "otherwise it would not be called a whitelist"):**
+  BUILTIN_EXEMPT_LEVELS [3, 4] → [2, 3]. core/rule-builder.js whitelistPart() (ported from SSS, C21) applies it to every
+  every-site row. FOUND while checking consumers: levelRules() added builtinAllowRules() at levels 3 AND 4 without
+  reading BUILTIN_EXEMPT_LEVELS — changing the constant alone would have left the whitelist on at level 4. Both calls are
+  gated now (also in SSS). ui/matrix.js level-4 text no longer says "and the internal whitelist"; Show Matrix's Internal
+  whitelist column reads the constant (grey "not applied at this level" at 4–5).
+- **Abused TLDs / suspicious domains:** scripts and frames (SPAM_TLD_BLOCK 40, SUSP_DOMAIN_CODE 42) · WebSocket and
+  WebTransport (SPAM_TLD_LIVE 41, SUSP_DOMAIN_LIVE 43) at every level from 2 (the old split — live connections at 2–3
+  only — and the "not at level 5" exception are gone). Data sent (EXFIL_METHODS post/put/patch, every sub-resource type):
+  EXFIL_ABUSED_TLD 143, EXFIL_SUSP_DOMAIN 144. data/scam-host-list.js is GENERATED from this extension's own
+  HostList.default.js by tools/build-scam-host-list.mjs (suite step scam-host-list-source, --check): 3341 domains. (SSS
+  ships its own older snapshot of the same sources, 2775 domains.)
+- **Site warning for the new exfiltration blocks:** data/exfil-channels.js channels abusedTld and suspiciousDomain; their
+  full lists feed EXFIL_URL_PATTERNS (3792 patterns, whole-TLD patterns included — accepted by Chrome, e2e).
+  core/rule-matcher.js replays requestMethods (a request without a method never matches them). Both files identical to SSS.
+- **WebAssembly removed (owner 2026-12-04):** blockWebAssembly (14) and blockWasmDubious (7), security/sec-no-wasm.js,
+  NET_WASM / NET_HIGH_RISK_WASM / WASM_DUBIOUS_TLD / WASM_OUTSIDE_SAFER (ids kept unused), WASM_URL_REGEX, RT.WASM_FETCH;
+  tamper rule wrappedBy for the XHR `response` getter (nothing wraps it any more — test-tamper-guard updated);
+  tools/test-wasm-wrappers.mjs removed; e2e-worker-blocks keeps the WebSocket cases and adds the suspicious-domain one.
+- **High-risk list (owner 2026-12-03, same as Safe Surfing Sentinel 2.0.0):** data/network-data.js
+  HIGH_RISK_HOSTNAMES_ADDED + stripchat.com, chaturbate.com; HIGH_RISK_HOSTNAMES_DROPPED + xgroovy.tv — 24 → 25; file
+  identical to SSS's.
+- **VT key in backup (owner 2026-12-03):** DOWNLOAD_DEFAULTS.vtKeyInBackup (true); normalizeDownloads, EDITABLE + boolean
+  check, view model; data/settings-io.js backupDownloads() writes vtApiKey "" when off (restore keeps the existing key,
+  background.js); ui/protections.html tickbox under the key, saved on change. Test: tools/test-vt-key-backup.mjs.
+- **Review fixes (owner review 2026-12-03, ported from SSS 2.0.0 where shared):** core/online-checks.js — the timeout
+  covers reading the body (BODY_READER.JSON / .BINARY); core/session-map.js parseSessionId() (SESSION_ID_PATTERN — no
+  parseInt prefixes); core/download-gesture.js tabOf() compares every tab and asks only when exactly one matches
+  (DOWNLOAD_GESTURE.TABS_MAX removed). Test: tools/test-download-gesture.mjs (fault-verified on 5.2.1).
+- **Tests:** tools/test-every-site-rules.mjs (unit, ported from SSS: every row at levels 2–5 and per switch; whitelist at
+  2–3 only, absolute — fails with the old levels; the level-4 whitelist allow — fails without the new gate; method-aware
+  replay + warning channel) · tools/e2e-every-site-exfil.mjs (real Chromium, identical to SSS's).
+- Consumer inventory: rule builder (DNR), rule-matcher (attribution: badge, exfiltration warning, Show Matrix),
+  exfil-guard (warning by rule id), warning page (label), background.js listener (URL patterns), Protections page
+  (rows, switches, numbers), Show Matrix (Internal whitelist column, level texts), script-builder (first-party whitelist
+  exemptions — same constant), tamper rules (wrappedBy), settings import (unknown keys dropped by normalizeState),
+  licences, ARCHITECTURE.md.
+
 ## 5.2.1
 Compare at 5.2.0. Changed zips: extension, tools, docs. Design: project doc "3P Matrix / Safe Surfing Sentinel —
 design: exfiltration channels (E1–E6)" (2026-12-03). Starting point measured in Chrome 158 with a 14-route probe on a

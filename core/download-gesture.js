@@ -7,10 +7,12 @@
 //
 // Public interface:
 //   startedWithoutClick(referrer)   — Promise<true | false | null>: true = no click, false = clicked, null = unknown
-//                                     (no referrer, no matching tab, the page cannot be asked, or no answer in time)
+//                                     (no referrer, no matching tab or more than one, the page cannot be asked,
+//                                     or no answer in time)
 //
-// State owned: none (one timer per call, always cleared). Guards (B6): at most DOWNLOAD_GESTURE.TABS_MAX tabs
-// compared, at most DOWNLOAD_GESTURE.TIMEOUT_MS waited.
+// State owned: none (one timer per call, always cleared). Guards (B6): every open tab is compared, but a page is asked
+// only when exactly ONE tab shows the referrer (next version, owner review 2026-12-03 — never guess which tab); at most
+// DOWNLOAD_GESTURE.TIMEOUT_MS waited.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { DOWNLOAD_GESTURE } from "../data/constants.js";
@@ -21,9 +23,10 @@ function readActivation() {
   return u ? u.isActive === true : null;
 }
 
+// The one tab that shows the referrer; none or several → null (unknown: no signal rather than a guess).
 async function tabOf(referrer) {
-  const tabs = (await chrome.tabs.query({})).slice(0, DOWNLOAD_GESTURE.TABS_MAX).filter((t) => t.url === referrer);
-  return tabs.find((t) => t.active) || tabs[0] || null;
+  const tabs = (await chrome.tabs.query({})).filter((t) => t.url === referrer);
+  return tabs.length === 1 ? tabs[0] : null;
 }
 
 function withTimeout(promise) {

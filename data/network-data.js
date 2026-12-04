@@ -15,8 +15,10 @@
 
 // 4.2: additions BEYOND the ported uBlock Stripped Dynamic list (user request) — kept apart so
 // the ported list stays verbatim and can be re-synced.
+// next version (owner 2026-12-03): + the two largest live-cam sites — stripchat.com, chaturbate.com.
 const HIGH_RISK_HOSTNAMES_ADDED = Object.freeze([
-  "fullvideosporn.com"
+  "fullvideosporn.com",
+  "stripchat.com", "chaturbate.com"
 ]);
 
 const HIGH_RISK_HOSTNAMES_PORTED = Object.freeze([
@@ -32,8 +34,10 @@ const HIGH_RISK_HOSTNAMES_PORTED = Object.freeze([
 // so the ported list stays verbatim and can be re-synced.
 //   coveryourtracks.eff.org — the EFF's browser-fingerprinting test page, not a risky (adult) site. Being on this
 //   list also made it a "high-risk site" for every alsoHighRisk protection, not only blockHighRiskEval.
+//   xgroovy.tv — next version (owner 2026-12-03): a second domain of xgroovy.com (kept), its place goes to the live-cam sites.
 const HIGH_RISK_HOSTNAMES_DROPPED = Object.freeze(new Set([
-  "coveryourtracks.eff.org"
+  "coveryourtracks.eff.org",
+  "xgroovy.tv"
 ]));
 
 export const HIGH_RISK_HOSTNAMES = Object.freeze([...new Set([...HIGH_RISK_HOSTNAMES_PORTED, ...HIGH_RISK_HOSTNAMES_ADDED])]

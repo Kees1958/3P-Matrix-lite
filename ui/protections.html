@@ -64,6 +64,8 @@
       <!-- 4.7.2: the separate "Check at VirusTotal" checkbox was removed as redundant — saving a key
            turns the check on, clearing it turns the check off (core/download-settings.js setVtKey()). -->
       <p id="vtKeyStatus" class="status" role="status"></p>
+      <!-- Next version (owner 2026-12-03): right under the key; saved on change (ui/protections.js), on by default. -->
+      <label class="check"><input type="checkbox" id="vtKeyInBackup"> <strong>Include the API key when saving settings</strong></label>
 
       <div class="dl-options">
         <div class="two-col">

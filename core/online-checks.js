@@ -33,27 +33,36 @@ export const CHECK_STATUS = Object.freeze({ BLOCKED: "blocked", ALLOWED: "allowe
 const DAY_MS = 86400000;
 
 // ── Fetch with a hard timeout ────────────────────────────────────────────────
-async function fetchWithTimeout(url, init, timeoutMs) {
+// The timeout covers the WHOLE exchange: request, headers AND body. Until owner review 2026-12-03 the timer was
+// cleared when the headers arrived, so a server that sent headers and then stalled kept res.json() /
+// res.arrayBuffer() waiting with no limit. Now the caller passes `readBody` (how to read a 2xx body); it runs inside
+// the timer window and an abort also aborts the body read (AbortError → "timeout").
+// Returns { ok, status, body } — body is the parsed body for a 2xx answer, null otherwise (not read).
+const BODY_READER = Object.freeze({
+  JSON: (res) => res.json(),                            // RDAP
+  BINARY: (res) => res.arrayBuffer()                    // DNS-over-HTTPS wire format
+});
+async function fetchWithTimeout(url, init, timeoutMs, readBody) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: controller.signal, credentials: "omit", cache: "no-store" });
+    const res = await fetch(url, { ...init, signal: controller.signal, credentials: "omit", cache: "no-store" });
+    const body = res.ok ? await readBody(res) : null;   // still inside the timer window
+    return { ok: res.ok, status: res.status, body };
   } finally {
-    clearTimeout(timer);                                // release the timer on every path
+    clearTimeout(timer);                                // release the timer on every path — after the body
   }
 }
 
 // ── RDAP domain age ──────────────────────────────────────────────────────────
-// 5.2.0 (T3): exported — core/tamper-guard.js reuses this AS-IS for domain-age-after-a-finding; no copy, same
-// timeout, same platform/ccTLD skip rule, same cache-free call (tamper-guard.js keeps its own small result cache).
-export async function checkRdap(site) {
+export async function checkRdap(site) {   // 5.2.0 (T3): exported — core/tamper-guard.js reuses this as-is
   if (!site || isIpHost(site)) return { status: CHECK_STATUS.SKIPPED };
   const na = domainAgeNotApplicable(site);                 // platform subdomain / ccTLD without RDAP: no call
   if (na) return { status: CHECK_STATUS.NOT_APPLICABLE, reason: na.text };
   try {
-    const res = await fetchWithTimeout(RDAP_URL + encodeURIComponent(site), { headers: { Accept: "application/rdap+json" } }, RDAP_TIMEOUT_MS);
+    const res = await fetchWithTimeout(RDAP_URL + encodeURIComponent(site), { headers: { Accept: "application/rdap+json" } }, RDAP_TIMEOUT_MS, BODY_READER.JSON);
     if (!res.ok) return { status: CHECK_STATUS.UNAVAILABLE, reason: `HTTP ${res.status}` };
-    const data = await res.json();
+    const data = res.body;
     const ev = Array.isArray(data.events) && data.events.find((e) => e.eventAction === "registration" || e.eventAction === "registered");
     const t = ev && Date.parse(ev.eventDate);
     if (!t) return { status: CHECK_STATUS.NO_DATE, reason: "no registration date published" };
@@ -195,9 +204,9 @@ async function checkDns(providerId, host) {
   const q = encodeQuery(host);
   if (!q) return { ...base, status: CHECK_STATUS.UNAVAILABLE, reason: "invalid name" };
   try {
-    const res = await fetchWithTimeout(`${provider.url}?dns=${q}`, { headers: { Accept: "application/dns-message" } }, DNS_TIMEOUT_MS);
+    const res = await fetchWithTimeout(`${provider.url}?dns=${q}`, { headers: { Accept: "application/dns-message" } }, DNS_TIMEOUT_MS, BODY_READER.BINARY);
     if (!res.ok) return { ...base, status: CHECK_STATUS.UNAVAILABLE, reason: `HTTP ${res.status}` };
-    const msg = parseResponse(await res.arrayBuffer());
+    const msg = parseResponse(res.body);
     if (!msg) return { ...base, status: CHECK_STATUS.UNAVAILABLE, reason: "unreadable answer" };
     if (provider.blockStyle === DNS_BLOCK_STYLE.NXDOMAIN_NO_AUTHORITY && msg.rcode === DNS.RCODE_NXDOMAIN) {
       return { ...base, status: msg.ns === 0 ? CHECK_STATUS.BLOCKED : CHECK_STATUS.UNAVAILABLE, reason: msg.ns === 0 ? "" : "domain does not exist" };

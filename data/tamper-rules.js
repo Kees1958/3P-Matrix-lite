@@ -36,9 +36,10 @@
 // `detailHead` (optional, 5.1.2): the warning window's heading above the detail list, when the kind's default
 // (ui/tamper-warning.js DETAIL_HEAD) does not fit the rule.
 //
-// `wrappedBy`: a target that a 3P Matrix protection itself replaces on purpose (blockWebAssembly wraps the
-// XMLHttpRequest `response` getter). When that protection is active for the site, the target is ignored — a report about it would
-// otherwise be about 3P Matrix itself. Known gap: on such a site a real replacement of that target is not seen.
+// `wrappedBy`: a target that a 3P Matrix protection itself replaces on purpose. When that protection is active for the
+// site, the target is ignored — a report about it would otherwise be about 3P Matrix itself. Known gap: on such a site
+// a real replacement of that target is not seen. (None at present: the next version removed blockWebAssembly, the
+// only protection that wrapped a target.)
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { TAMPER_RATING, TAMPER_OWN_WARNING_POINTS } from "./constants.js";
@@ -106,9 +107,9 @@ export const TAMPER_RULES = Object.freeze([
               "XMLHttpRequest.prototype.responseText", "Navigator.prototype.sendBeacon", "WebSocket.prototype.send",
               "RTCDataChannel.prototype.send",                                  // 5.2.1 (E2)
               "EventTarget.prototype.addEventListener", "EventTarget.prototype.removeEventListener"],
-    // 5.1.3: blockWebAssembly no longer wraps fetch or XMLHttpRequest.open (it wraps Response.prototype.arrayBuffer,
-    // not a target here, and the XHR `response` getter).
-    wrappedBy: { "XMLHttpRequest.prototype.response": [PROTECTION_KEY.BLOCK_WEBASSEMBLY] } },
+    // Next version: no wrappedBy any more — blockWebAssembly (the only protection that wrapped the XHR `response`
+    // getter) was removed, so a replaced `response` getter is always reported.
+  },
   { id: TAMPER_RULE.FUNCTION_HOOKS, layer: TAMPER_LAYER.STATIC, points: 20, context: true,
     label: "Core functions replaced",
     description: "How every function on the page is called or shown was replaced — a way to hide other changes.",

@@ -3,6 +3,35 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## Next version (not released yet — 5.2.1 is on the Chrome Web Store)
+
+**Same protections, same names and same order as Safe Surfing Sentinel and 3D Matrix** (owner 2026-12-04). "On every site" (level 2 and higher), first what a page loads, then the data it sends out — each its own switch on the Firewall tab:
+1. Block pages from reaching your local network
+2. Block Web Bundles (bundled resources that hide code) — on every site, also the site's own Web Bundles
+3. Block 3P requests sent over plain, unencrypted HTTP
+4. Block 3P requests to raw IPs or odd ports
+5. Block 3P scripts and frames from abused TLDs
+6. **New switch:** Block 3P WebSocket and WebTransport from abused TLDs (was part of 5, at levels 2–3 only; now every level)
+7. **New:** Block 3P scripts and frames from suspicious domains
+8. **New:** Block 3P WebSocket and WebTransport from suspicious domains
+9. **New:** Block exfiltrating (phishing) data to abused TLDs
+10. **New:** Block exfiltrating (phishing) data to suspicious domains
+11. Block exfiltrating (phishing) data to messaging bots
+
+"Suspicious domains" is the list 3P Matrix already used for its risk score: free hosting and dynamic-DNS services abused for phishing (HaGeZi DynDNS and Badware Hoster) and known suspicious sites (Kees1958). "Exfiltrating" means a page *sending* data there (a form in a frame, an upload, a beacon); reading from those sites is not blocked. When data is stopped, the red site warning explains it — the same as for messaging bots. Not covered: a form the page itself submits to another site (to Chrome that is a page visit). The other protections are now numbered 12–17.
+
+**The built-in whitelist is applied to prevent website breakage at levels 2 and 3 — and no longer at level 4.** At levels 2 and 3 it applies to the level's third-party block and to all "on every site" protections; at levels 4 and 5 it is not applied at all (level 4 still allows hosts with "cdn" in the name). Show Matrix's "Internal whitelist" column follows this.
+
+**WebAssembly is no longer blocked.** "Block 3P WebAssembly from abused TLDs or non-safer-region hosts" and "Block third-party WebAssembly" are gone: Chrome only recognises a WebAssembly file by its name (.wasm), so a renamed file got through anyway, and WebAssembly is always loaded by a script — which the script blocks already stop.
+
+**High-risk (adult) site list updated:** the live-cam sites stripchat.com and chaturbate.com were added and xgroovy.tv (a second domain of xgroovy.com, which stays) was removed — 25 sites now, the same as Safe Surfing Sentinel.
+
+**New: "Include the API key when saving settings"** — a tickbox right under the VirusTotal key (Download settings), on by default and saved at once. When it is off, the saved settings file has no key in it; restoring that file keeps the key you already have.
+
+**Fixed: online checks could wait too long.** The domain-age check and the DNS checks stopped their time limit as soon as a server started answering; a server that then stalled kept the check waiting. The time limit now runs until the whole answer has arrived (same scoring as before).
+
+**Fixed: "Download started without a click on the page" could ask the wrong tab.** With many tabs open, or the same page open in several tabs, the check could look at the wrong tab. Now it looks at every tab and only asks when exactly one tab shows the page that started the download; otherwise it gives no signal at all rather than guessing.
+
 ## 5.2.1
 
 **Tamper protection sees more ways your data can be sent out** (on closely watched pages, as before — it warns, it never blocks)

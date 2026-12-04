@@ -204,6 +204,10 @@ export const PROTECTION_TAB_NUMBERED = Object.freeze([PROTECTION_TAB.BROWSING]);
 // enum — a typo is then a ReferenceError-like `undefined` that tools/check-protection-keys.mjs and
 // isProtectionActive()'s guard both catch, never a silently disabled protection.
 // Values are storage keys in state.disabledProtections — never rename a value (contract).
+// Next version (owner 2026-12-04) — how the built-in whitelist applies to an "on every site" row (core/rule-builder.js
+// whitelistPart). The same in Safe Surfing Sentinel and 3D Matrix.
+export const WHITELIST_EXEMPT = Object.freeze({ REQUEST: "request", PAGE: "page", NONE: "none" });
+
 export const PROTECTION_KEY = Object.freeze({
   BLOCK_PAYMENT_HANDLERS:  "blockPaymentHandlers",
   BLOCK_WEB_BUNDLES:       "blockWebBundles",
@@ -215,6 +219,12 @@ export const PROTECTION_KEY = Object.freeze({
   BLOCK_CLICK_FIX:         "blockClickFix",
   WARN_SUSPICIOUS_SITES:   "warnSuspiciousSites",
   BLOCK_ABUSED_TLDS:       "blockAbusedTlds",
+  // Next version (owner 2026-12-04) — the same "on every site" rows as Safe Surfing Sentinel and 3D Matrix
+  BLOCK_ABUSED_TLDS_LIVE:          "blockAbusedTldsLive",
+  BLOCK_SUSPICIOUS_DOMAINS:        "blockSuspiciousDomains",
+  BLOCK_SUSPICIOUS_DOMAINS_LIVE:   "blockSuspiciousDomainsLive",
+  BLOCK_EXFIL_ABUSED_TLDS:         "blockExfilAbusedTlds",
+  BLOCK_EXFIL_SUSPICIOUS_DOMAINS:  "blockExfilSuspiciousDomains",
   WARN_RISKY_DOWNLOADS:    "warnRiskyDownloads",
   BLOCK_SCP_PRIVACY:       "blockScpPrivacy",
   BLOCK_SCP_SECURITY:      "blockScpSecurity",
@@ -240,8 +250,9 @@ export const PROTECTION_KEY = Object.freeze({
   // 4.7.0 — "Level 4–5 only" group
   BLOCK_WEBSOCKETS:             "blockWebsockets",
   BLOCK_WEBTRANSPORT:           "blockWebtransport",
-  BLOCK_WEBASSEMBLY:            "blockWebAssembly",
-  BLOCK_WASM_DUBIOUS:           "blockWasmDubious",    // 5.0.5
+  // BLOCK_WEBASSEMBLY ("blockWebAssembly") and BLOCK_WASM_DUBIOUS ("blockWasmDubious", 5.0.5) removed in the next
+  // version (owner 2026-12-04): Chrome only recognises a WebAssembly file by its name, and WebAssembly is always
+  // loaded by a script — which the script blocks already stop.
   // BLOCK_INLINE_SCRIPTS ("blockInlineScripts") removed in 4.7.6 — see the 4.7.0/4.7.6 comment above.
   // 5.1.0 — Tamper Guard (core/tamper-guard.js)
   WATCH_TAMPER_SENSITIVE:       "watchTamperSensitive",  // shown as "Enable tamper detection" (5.1.3)
@@ -283,14 +294,23 @@ export const PROTECTION_GROUPS = Object.freeze([
 ]);
 
 export const PROTECTIONS = Object.freeze([
-  { key: PROTECTION_KEY.BLOCK_LOCAL_NETWORK,     num: 1,  label: "Block pages from reaching your local network", description: "Stops web pages from probing or connecting to devices on your local network.",          fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.DNR] },
-  // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): wording no longer mentions DDNS/
-  // free-hosting domains — that hard block (ID.SUSP_HOSTING) is gone; those domains are a risk-score
-  // signal only now (lib/downloadsentinel/util/HostList.js), not blocked outright by this protection.
-  { key: PROTECTION_KEY.BLOCK_SUSPICIOUS_3P,     num: 2,  label: "Block 3P requests to raw IPs or odd ports", description: "Blocks third-party requests to raw IP addresses or sent over an unusual explicit port — rare for legitimate services.", fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.DNR] },
-  { key: PROTECTION_KEY.BLOCK_3P_HTTP,           num: 3,  label: "Block 3P requests sent over plain, unencrypted HTTP", description: "Blocks third-party requests sent over plain, unencrypted HTTP instead of HTTPS.",   fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.DNR] },
-  { key: PROTECTION_KEY.BLOCK_ABUSED_TLDS, num: 4, label: "Block 3P scripts and frames from abused TLDs", description: "Blocks third-party scripts and frames from top-level domains disproportionately used for abuse — at levels 2–3 also their WebSocket and WebTransport connections.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR] },
-  { key: PROTECTION_KEY.BLOCK_WEB_BUNDLES,       num: 5,  label: "Block Web Bundles (bundled resources that hide code)", description: "Blocks Web Bundle (.wbn) files — a packaging format that can hide malicious code from inspection.",  fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.DNR] },
+  // Next version (owner 2026-12-04) — the "on every site" rows, each its own switch: first what a page loads, then the
+  // data it sends out (exfiltrating), each from generic to specific (local network first, Web Bundles second: every
+  // site, first party too); names, descriptions and order the same as Safe Surfing Sentinel and 3D Matrix. `whitelist`:
+  // how the built-in whitelist applies at BUILTIN_EXEMPT_LEVELS (2 and 3) — REQUEST: requests to a whitelisted host ·
+  // PAGE: a whitelisted site's own pages (the bot hosts are on the whitelist) · NONE: never (local network). The
+  // abused-TLD/suspicious-domain exfiltration blocks also open the site warning, like the messaging-bot block.
+  { key: PROTECTION_KEY.BLOCK_LOCAL_NETWORK, num: 1, label: "Block pages from reaching your local network", description: "Stops web pages from probing or connecting to devices on your local network.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.NONE },
+  { key: PROTECTION_KEY.BLOCK_WEB_BUNDLES, num: 2, label: "Block Web Bundles (bundled resources that hide code)", description: "Blocks Web Bundle (.wbn) files on every site, also from the site itself — a packaging format that can hide malicious code from inspection.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_3P_HTTP, num: 3, label: "Block 3P requests sent over plain, unencrypted HTTP", description: "Blocks third-party requests sent over plain, unencrypted HTTP instead of HTTPS.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, num: 4, label: "Block 3P requests to raw IPs or odd ports", description: "Blocks third-party requests to raw IP addresses or sent over an unusual explicit port — rare for legitimate services.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_ABUSED_TLDS, num: 5, label: "Block 3P scripts and frames from abused TLDs", description: "Blocks third-party scripts and frames from top-level domains disproportionately used for abuse.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_ABUSED_TLDS_LIVE, num: 6, label: "Block 3P WebSocket and WebTransport from abused TLDs", description: "Blocks third-party WebSocket and WebTransport connections to top-level domains disproportionately used for abuse.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_SUSPICIOUS_DOMAINS, num: 7, label: "Block 3P scripts and frames from suspicious domains", description: "Blocks third-party scripts and frames from the suspicious-domains list: free hosting and dynamic-DNS services abused for phishing, and known suspicious sites.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_SUSPICIOUS_DOMAINS_LIVE, num: 8, label: "Block 3P WebSocket and WebTransport from suspicious domains", description: "Blocks third-party WebSocket and WebTransport connections to the suspicious-domains list: free hosting and dynamic-DNS services abused for phishing, and known suspicious sites.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_EXFIL_ABUSED_TLDS, num: 9, label: "Block exfiltrating (phishing) data to abused TLDs", description: "Blocks a page sending data (form posts in frames, uploads, beacons) to another site on a top-level domain disproportionately used for abuse.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_EXFIL_SUSPICIOUS_DOMAINS, num: 10, label: "Block exfiltrating (phishing) data to suspicious domains", description: "Blocks a page sending data (form posts in frames, uploads, beacons) to another site on the suspicious-domains list: free hosting and dynamic-DNS services abused for phishing, and known suspicious sites.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_EXFIL_MESSAGING_BOTS, num: 11, label: "Block exfiltrating (phishing) data to messaging bots", description: "Blocks a page sending your data to Telegram, Discord or similar bot endpoints — a common phishing channel.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.PAGE },
   { key: PROTECTION_KEY.BLOCK_PAYMENT_HANDLERS,  label: "Block sites from registering a fake payment handler", description: "Stops a page from secretly registering as a payment handler that could intercept or alter your payments.",   fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   { key: PROTECTION_KEY.BLOCK_PROTOCOL_HANDLERS, label: "Block sites from registering custom protocol handlers", description: "Stops sites from registering themselves as the handler for links like mailto: or crypto-wallet URIs.", fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   // 4.6.0: + sec-browser-locker.js (keyboard lock, fullscreen re-entry, "Leave site?" trap, history trap). Key kept (contract).
@@ -305,8 +325,6 @@ export const PROTECTIONS = Object.freeze([
   // 4.7.1: ISOLATED world only (security/consentfix-paste-guard.js); the warning goes through core/page-scam-guard.js.
   // 5.1.2 (user decision): next to blockClickFix — both are "paste this" scams.
   { key: PROTECTION_KEY.BLOCK_CONSENT_FIX,       label: "Block pasting a sign-in address into a website", description: "Blocks ConsentFix scams that trick you into pasting your own sign-in address into a fake consent box.",      fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
-  // 4.6.0: block + site warning (core/exfil-guard.js); channels in data/exfil-channels.js.
-  { key: PROTECTION_KEY.BLOCK_EXFIL_MESSAGING_BOTS, num: 6, label: "Block exfiltrating (phishing) data to messaging bots", description: "Blocks a page sending your data to Telegram, Discord or similar bot endpoints — a common phishing channel.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR] },
   { key: PROTECTION_KEY.WARN_SUSPICIOUS_SITES, label: "Warn when opening a site that looks suspicious", description: "Warns before you continue onto a site that scores as suspicious: a lookalike domain or brand impersonation.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.NAVIGATION], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   // 4.7.0: the site that SENT the user decides the level (core/device-code-guard.js); amber warning page.
   { key: PROTECTION_KEY.WARN_DEVICE_CODE_PAGES,  label: "Warn when a site sends you to enter a sign-in code", description: "Warns before you enter a device sign-in code — a technique abused for account-hijacking phishing.",   fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.NAVIGATION], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
@@ -325,17 +343,8 @@ export const PROTECTIONS = Object.freeze([
   { key: PROTECTION_KEY.WARN_PAYMENT_SKIMMER,    label: "Warn about a fake payment-pixel overlay (skimmer scams)", description: "Warns when a page loads a fake tracking-pixel script or draws a payment overlay that doesn't belong to the site — a Magecart-style card-skimming scam.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], scripts: ["security/sec-skimmer-warn.js"], isolatedScripts: ["security/skimmer-bridge.js"], tab: PROTECTION_TAB.TAMPER, requires: PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, switchable: false },
   // 4.7.0: own file (security/fake-window-guard.js) — NOT shared with warnPasswordForms, see that file's header for why.
   { key: PROTECTION_KEY.BLOCK_FAKE_SIGNIN_WINDOW, label: "Warn about a fake sign-in window drawn on a page", description: "Warns when a page draws a fake browser or OS sign-in window with HTML/CSS — a common phishing trick.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], isolatedScripts: ["security/fake-window-guard.js"], tab: PROTECTION_TAB.TAMPER, requires: PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, switchable: false },
-  // 5.0.5 (user decision 2026-11-10): third-party WebAssembly from a DUBIOUS host (abused TLD; the host-list part went in 5.1.10)
-  // on any TLD, or from a host OUTSIDE the safer regions — as a network rule, so it also holds inside workers (page
-  // scripts cannot reach them; NoScript's shared-worker work prompted the check). Source-based, so it applies on
-  // every page. Matches addresses ending in .wasm (Chrome 120-safe; the content-type label would need Chrome 128).
-  // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): wording no longer mentions
-  // "dubious host" — that hard block (ID.WASM_DUBIOUS_HOST, from the Kees1958 list file deleted in 5.1.11) is gone; those
-  // domains are a risk-score signal only now (lib/downloadsentinel/util/HostList.js), not blocked
-  // outright by this protection.
-  { key: PROTECTION_KEY.BLOCK_WASM_DUBIOUS,      num: 7, label: "Block 3P WebAssembly from abused TLDs or non-safer-region hosts", description: "Blocks WebAssembly (.wasm) that a page or its background workers load from an abused top-level domain or from outside your safer regions.", fromLevel: LEVEL.SMART, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR] },
-  { key: PROTECTION_KEY.BLOCK_SCP_PRIVACY,       num: 8, label: "Block camera, mic, screen-share and clipboard reads", description: "Blocks pages from reading your camera, microphone, screen contents or clipboard without asking you.",   fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER], alsoHighRisk: true },
-  { key: PROTECTION_KEY.BLOCK_SCP_SECURITY,      num: 9, label: "Block Bluetooth, Serial, HID, USB and motion-sensor access", description: "Blocks pages from accessing Bluetooth, Serial, HID and USB devices connected to your computer, and from reading motion sensors (a way to fingerprint your device).",    fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER], alsoHighRisk: true },
+  { key: PROTECTION_KEY.BLOCK_SCP_PRIVACY,       num: 12, label: "Block camera, mic, screen-share and clipboard reads", description: "Blocks pages from reading your camera, microphone, screen contents or clipboard without asking you.",   fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER], alsoHighRisk: true },
+  { key: PROTECTION_KEY.BLOCK_SCP_SECURITY,      num: 13, label: "Block Bluetooth, Serial, HID, USB and motion-sensor access", description: "Blocks pages from accessing Bluetooth, Serial, HID and USB devices connected to your computer, and from reading motion sensors (a way to fingerprint your device).",    fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER], alsoHighRisk: true },
   // 5.1.2 (user decision): the former four obfuscation protections (eval, Function, setTimeout, setInterval) are ONE
   // protection with one scriptlet; the eval key is kept (contract), so its tick carries over.
   // 5.1.3: blockHighRiskEval (every eval on known high-risk sites) is gone, and so is this protection's high-risk-site
@@ -343,18 +352,17 @@ export const PROTECTIONS = Object.freeze([
   // safer regions" group (level 3 outside safer regions, levels 4–5 every site) — it is a block, not tamper watching;
   // the level-5 "every eval() blocked" (sec-no-eval-strict.js, strictScripts) is dropped. When it blocks on a page
   // that tamper protection watches closely, the sign tgObfuscatedCode still counts there.
-  { key: PROTECTION_KEY.BLOCK_OBFUSCATED_EVAL,   num: 10, label: "Block obfuscated code execution (eval, Function, timers)", description: "Blocks eval(), Function() and string setTimeout()/setInterval() calls that run obfuscated, disguised code; ordinary code is never touched.", fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.SCRIPT], scripts: ["security/sec-no-obfuscated-code.js"], extraExcludes: NOEVAL_EXTRA_EXCLUDES },
+  { key: PROTECTION_KEY.BLOCK_OBFUSCATED_EVAL,   num: 14, label: "Block obfuscated code execution (eval, Function, timers)", description: "Blocks eval(), Function() and string setTimeout()/setInterval() calls that run obfuscated, disguised code; ordinary code is never touched.", fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.SCRIPT], scripts: ["security/sec-no-obfuscated-code.js"], extraExcludes: NOEVAL_EXTRA_EXCLUDES },
   { key: PROTECTION_KEY.BLOCK_NOTIFICATION_PROMPTS, label: "Block notification prompts that appear without a click", description: "Blocks a notification-permission prompt from popping up the moment a page loads, before you've clicked anything.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },   // 4.6.0
   { key: PROTECTION_KEY.BLOCK_REDIRECTS_DIALOGS, label: "Block redirects and dialogs from frames", description: "Blocks embedded frames from redirecting the top page or opening dialogs without your interaction.",              fromLevel: LEVEL.HIGH, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER], alsoHighRisk: true, tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
-  { key: PROTECTION_KEY.BLOCK_EXFIL_WEB_SERVICES, num: 11, label: "Block exfiltrating (phishing) data to web services", description: "Blocks a page sending your data to known phishing-exfiltration web services, and warns about the site.",   fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.DNR], alsoHighRisk: true },   // 4.6.0: block + site warning
+  { key: PROTECTION_KEY.BLOCK_EXFIL_WEB_SERVICES, num: 15, label: "Block exfiltrating (phishing) data to web services", description: "Blocks a page sending your data to known phishing-exfiltration web services, and warns about the site.",   fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.DNR], alsoHighRisk: true },   // 4.6.0: block + site warning
   { key: PROTECTION_KEY.BLOCK_RISKY_DOWNLOADS,   label: "Block risky downloads (programs, scripts, archives)", description: "Blocks risky downloads outright (not just a warning) — programs, scripts, archives. Off by default.",   fromLevel: LEVEL.SMART, scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.DOWNLOAD], defaultOff: true, alsoHighRisk: true, tab: PROTECTION_TAB.DOWNLOAD, requires: PROTECTION_KEY.WARN_RISKY_DOWNLOADS },   // 4.7.0 (user correction): alsoHighRisk despite defaultOff — a high-risk site re-enables it for that site/visit only, the default stays off everywhere else
   // 4.7.0 — "Level 4–5 only" group (fromLevel: LEVEL.HIGH skips these groups' safer-regions phase entirely).
   // CSP-based (declarativeNetRequest modifyHeaders): core/rule-builder.js headerRules().
-  { key: PROTECTION_KEY.BLOCK_WEBSOCKETS,        num: 12, label: "Block third-party WebSocket connections", description: "Blocks WebSocket connections to other origins (the page's own WebSockets still work) — sometimes used to exfiltrate data.",                          fromLevel: LEVEL.HIGH,   scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER, MECH.DNR], alsoHighRisk: true },
+  { key: PROTECTION_KEY.BLOCK_WEBSOCKETS,        num: 16, label: "Block third-party WebSocket connections", description: "Blocks WebSocket connections to other origins (the page's own WebSockets still work) — sometimes used to exfiltrate data.",                          fromLevel: LEVEL.HIGH,   scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.HEADER, MECH.DNR], alsoHighRisk: true },
   // Attribute-stripping (MAIN-world script deletes window.WebTransport before page code runs) — CSP's connect-src
   // cannot separate WebTransport from ordinary fetch (both use the "https" scheme), see CSP_NO_WS_VALUE's comment.
-  { key: PROTECTION_KEY.BLOCK_WEBTRANSPORT,      num: 13, label: "Block third-party WebTransport connections", description: "Blocks WebTransport connections to other origins (the page's own WebTransport still works).",                       fromLevel: LEVEL.HIGH,   scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.DNR], alsoHighRisk: true },
-  { key: PROTECTION_KEY.BLOCK_WEBASSEMBLY,       num: 14, label: "Block third-party WebAssembly", description: "Blocks WebAssembly fetched from other origins; WebAssembly the page loads itself keeps working.",                                    fromLevel: LEVEL.HIGH,   scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.SCRIPT, MECH.DNR], scripts: ["security/sec-no-wasm.js"], alsoHighRisk: true },
+  { key: PROTECTION_KEY.BLOCK_WEBTRANSPORT,      num: 17, label: "Block third-party WebTransport connections", description: "Blocks WebTransport connections to other origins (the page's own WebTransport still works).",                       fromLevel: LEVEL.HIGH,   scope: SCOPE.OUTSIDE_SAFER_REGIONS, mechanism: [MECH.DNR], alsoHighRisk: true },
   // 5.1.0 — Tamper Protection (core/tamper-guard.js, data/tamper-rules.js), ONE switch. It owns the two page scripts:
   // the MAIN-world half saves the original built-ins at document_start and reports what changed; the ISOLATED half
   // reports the page's banking/payment signals and arms the closer watching; the level slider widens where it is armed.

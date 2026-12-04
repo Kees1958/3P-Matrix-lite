@@ -156,13 +156,15 @@ export function shouldOfferVtKey(state) {
 // Fields Options may change. vtApiKey is NOT here: it has its own message (setVtKey), so a key can never
 // be overwritten by a settings form that does not show it.
 const EDITABLE = Object.freeze(["vtEnabled", "silentWhenInconclusive", "autoAllow", "autoAllowThreshold", "fpReductionLevel",
-                                "trustAppStores", "warningColor", "warningTitle"]);   // 5.1.3: trusted domains → the allow list
+                                "trustAppStores", "warningColor", "warningTitle",     // 5.1.3: trusted domains → the allow list
+                                "vtKeyInBackup"]);                                   // next version (owner 2026-12-03)
 
 export function applyDownloadSettings(state, patch) {
   if (!patch || typeof patch !== "object") throw new Error("bad download settings");
   const unknown = Object.keys(patch).filter((k) => !EDITABLE.includes(k));
   if (unknown.length) throw new Error(`not editable: ${unknown.join(", ")}`);
   if (patch.trustAppStores !== undefined && typeof patch.trustAppStores !== "boolean") throw new Error("bad app-store choice");
+  if (patch.vtKeyInBackup !== undefined && typeof patch.vtKeyInBackup !== "boolean") throw new Error("bad backup-key choice");
   Object.assign(state.downloads, patch);
 }
 

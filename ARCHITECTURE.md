@@ -13,9 +13,9 @@ Load unpacked: `chrome://extensions` → Developer mode → Load unpacked → th
 | L | Third-party content | Protections |
 |---|---|---|
 | 1 | everything allowed | none |
-| 2 | 3P scripts + frames from 445 abused TLDs blocked (blockAbusedTlds) | the "On every site" group (e.g. blockAbusedTlds, blockExfilMessagingBots, blockConsentFix, warnSuspiciousSites, warnRiskyDownloads, warnPasswordForms, warnDeviceCodePages, warnPaymentSkimmer, blockFakeSignInWindow) |
-| 3 | 3P scripts + frames blocked except safer regions + built-in whitelist | + the "Outside safer regions" group (blockWasmDubious applies on every site; blockRiskyDownloads off by default) |
-| 4 | 3P scripts + frames blocked; built-in whitelist + "cdn" hosts allowed | every group on every site, incl. the "Level 4–5 only" group (3P WebSocket / WebTransport / WebAssembly) |
+| 2 | the "On every site" blocks (next version: 11 rows, the same as Safe Surfing Sentinel and 3D Matrix — local network, Web Bundles, plain HTTP, raw IPs/odd ports, abused TLDs and suspicious domains (scripts and frames · WebSocket and WebTransport), data sent to abused TLDs / suspicious domains / messaging bots); built-in whitelist applied | the "On every site" group (e.g. blockAbusedTlds, blockExfilMessagingBots, blockConsentFix, warnSuspiciousSites, warnRiskyDownloads, warnPasswordForms, warnDeviceCodePages, warnPaymentSkimmer, blockFakeSignInWindow) |
+| 3 | 3P scripts + frames blocked except safer regions + built-in whitelist | + the "Outside safer regions" group (blockRiskyDownloads off by default) |
+| 4 | 3P scripts + frames blocked; "cdn" hosts allowed (next version: the built-in whitelist is not applied at 4 or 5) | every group on every site, incl. the "Level 4–5 only" group (3P WebSocket / WebTransport) |
 | 5 | 3P scripts + frames blocked, no exceptions (no whitelist, cdn or Show Matrix allows) | every group on every site |
 Tabs (5.1.3): Firewall protection (tab value `browsing`; the only tab with a tick per protection), Download protection,
 Scam protection (one switch, enableScamProtection: the bundled scam scripts), Tamper Protection and the Allow list.
@@ -83,7 +83,8 @@ its message large (C50).
 ## Platform
 Manifest minimum: Chrome 120. The real-browser tests are pinned to Chromium 129 (Playwright 1.47.2); 5.0.7 was
 also verified on Chromium 153. Nothing below Chrome 129 is tested automatically — features that need a newer
-Chrome are named where they are used (e.g. `.wasm` matched by address because content-type matching needs 128).
+Chrome are named where they are used. (The `.wasm`-by-address rules were removed in the next version together with
+the WebAssembly protections.)
 
 ## Layout
 ```
@@ -102,9 +103,11 @@ data/
   builtin-domains.js     built-in whitelist: 12 categories, one [host, type, reason] row per entry (4.5.6 review;
                          removed hosts kept in BUILTIN_REMOVED); also exempts the outside-safer-regions group (blockRiskyDownloads: the page, at level 3).
                          Checked by tools/check-whitelist.mjs, exported as JSON by tools/export-whitelist.mjs
-                         on a first-party visit, at levels 3–4 only; its payment hosts
+                         on a first-party visit, at levels 2–3 only (next version; was 3–4); its payment hosts
                          (BUILTIN_PAYMENT) are also exempt from blockPaymentHandlers there
   spam-tlds.js           GENERATED — HaGeZi abused TLDs (tools/build-spam-tlds.mjs)
+  scam-host-list.js      GENERATED — the suspicious-domains list: the domains of lib/downloadsentinel/util/
+                         HostList.default.js (tools/build-scam-host-list.mjs; next version)
   network-data.js        high-risk sites, local-network patterns
   tld-constants.js, country-data.js   safer-regions (TLD whitelist) tables from 3P-Matrix-lite
 core/
@@ -214,7 +217,8 @@ Copyright (C) 2026 Kees1958 and co-authors. Licence: GPLv3 (`LICENSE.txt`); ever
 - 3P-Matrix-lite 4.0.2, uBlock Stripped Dynamic 10.2.1 (GPLv3, based on uBlock Origin Lite),
   DownloadSentinel 3.5.2 — Kees1958 and co-authors.
 - HaGeZi DNS blocklists — "Most Abused TLDs" (level-2+ TLD block, `data/spam-tlds.js`) and "DynDNS" + "Badware
-  Hoster" (site-visit/download risk score only, via DownloadSentinel's `HostList.default.js`) — see
+  Hoster" (site-visit/download risk score via DownloadSentinel's `HostList.default.js`; next version also the
+  suspicious-domain blocks, `data/scam-host-list.js`) — see
   github.com/hagezi/dns-blocklists for licence.
 - Kees1958 "Suspicious websites" — a risk score merged into the same `HostList.default.js` above (its former
   hard-block snapshot `data/suspicious-hosting.js` was deleted in 5.1.11) — see github.com/Kees1958/W3C_annual_most_used_survey_blocklist.

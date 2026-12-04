@@ -15,7 +15,8 @@
 // stateSchema (4.3.2) = the state schema the file was written with (see fromSettingsFile).
 // downloads = warnRiskyDownloads's settings INCLUDING the VirusTotal API key (4.4.1, owner's decision: a backup
 // must restore a working setup on another machine). THE BACKUP FILE IS PLAIN TEXT AND NOW CONTAINS A SECRET —
-// keep it as private as the key itself. Restoring a file WITHOUT a key (≤ 4.4.0, or one written before a key
+// keep it as private as the key itself — unless the user unticks "Include the API key when saving settings"
+// (downloads.vtKeyInBackup, next version, owner 2026-12-03; on by default): then vtApiKey is written as "". Restoring a file WITHOUT a key (≤ 4.4.0, or one written before a key
 // was set) keeps the key already in this browser (background.js MSG_IMPORT_SETTINGS). Files from 4.2.x have
 // no downloads section at all: defaults apply.
 // 0.2.4: saferRegions.autoAddCountryCodes is no longer written (the auto-add scope is fixed);
@@ -31,6 +32,13 @@ import { ALLOW_CATEGORIES_STORED } from "./allow-categories.js";
 
 export const SETTINGS_FORMAT = "3p-matrix-settings";
 export const SETTINGS_FORMAT_VERSION = 2;
+
+// The downloads section of the backup: a deep copy; the VirusTotal key only when vtKeyInBackup is on (next version).
+function backupDownloads(d) {
+  const copy = JSON.parse(JSON.stringify(d));
+  if (copy.vtKeyInBackup === false) copy.vtApiKey = "";
+  return copy;
+}
 
 export function toSettingsFile(state, extVersion) {
   const allowList = state.siteLocksOrder.filter((s) => state.siteLocks[s] === LEVEL.ALLOW_ALL);
@@ -54,7 +62,7 @@ export function toSettingsFile(state, extVersion) {
       lockedSites,                                        // sites locked at levels 2–5
       showMatrixRules: JSON.parse(JSON.stringify(state.matrixRules)),
       onlineChecks: { firstDns: state.dns.first, secondDns: state.dns.second },
-      downloads: JSON.parse(JSON.stringify(state.downloads)),    // 4.4.1: the VirusTotal key is included
+      downloads: backupDownloads(state.downloads),               // 4.4.1: the VirusTotal key is included (unless unticked)
       allowCategories: JSON.parse(JSON.stringify(state.allowCategories))   // 5.1.3: the allow list's Firewall/Scam/Tamper lines
     }
   };

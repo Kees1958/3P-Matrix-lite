@@ -580,12 +580,9 @@ function riskOf(tabId) { return G.pageRisk(tabId); }
   ok("level 4: a page a tick applies to is", G.onHello(s4, sender(22, WATCHED)).arm === true);
   G.onReport(s4, report(T.NETWORK_HOOKS, D.TARGETS, ["XMLHttpRequest.prototype.response", "fetch"]), sender(22, WATCHED));
   const ev = eventsFor(22).find((e) => e.rule === T.NETWORK_HOOKS);
-  ok("level 4: the XHR response getter (wrapped by blockWebAssembly there) is ignored, fetch kept (5.1.3: no longer wrapped)",
-     !!ev && ev.items.join() === "fetch", ev);
-  const s4off = stateAt(C.LEVEL.HIGH, (s) => { s.disabledProtections[K.BLOCK_WEBASSEMBLY] = true; });
-  G.onHello(s4off, sender(23, WATCHED));
-  G.onReport(s4off, report(T.NETWORK_HOOKS, D.TARGETS, ["XMLHttpRequest.prototype.response"]), sender(23, WATCHED));
-  ok("…with blockWebAssembly off, a replaced XHR response getter is a finding", eventsFor(23).some((e) => e.rule === T.NETWORK_HOOKS));
+  // Next version: blockWebAssembly is gone, so nothing of ours wraps the XHR response getter any more — both count.
+  ok("level 4: a replaced XHR response getter and fetch are both findings (no protection wraps them)",
+     !!ev && ev.items.join() === "XMLHttpRequest.prototype.response,fetch", ev);
   const sTrust = stateAt(C.LEVEL.HIGH, (s) => { s.siteLocks["news.example"] = C.LEVEL.ALLOW_ALL; s.siteLocksOrder.push("news.example"); });
   ok("a trusted site (allow list) is never watched", G.onHello(sTrust, sender(24, WATCHED)).arm === false);
   const sAlwaysOff = stateAt(C.LEVEL.HIGH, (s) => { s.disabledProtections[K.WATCH_TAMPER_SENSITIVE] = true; });

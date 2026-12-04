@@ -7,7 +7,7 @@
 // Public interface:
 //   compileRules(rules)                 — precompile once per applied rule set
 //   matchOutcome(compiled, request, topHost?) — { action: "block"|"allow"|null, ruleId }
-//        request = { url, type, initiator, tabId? }   (webRequest details fields)
+//        request = { url, type, initiator, tabId?, method? }   (webRequest details fields)
 //        topHost = the tab's top-level host (core/tab-sites.js). Used (a) when the initiator is
 //        opaque ("null") and (b) 4.4.5: by allowAllRequests rules (level-1 locks), which apply to the
 //        whole frame tree of a page whatever frame the request comes from; it defaults to the
@@ -21,7 +21,8 @@
 //   resourceTypes (absent = every type except main_frame), domainType thirdParty,
 //   initiatorDomains / excludedInitiatorDomains, requestDomains /
 //   excludedRequestDomains (domain or any parent, so a TLD entry covers the TLD),
-//   regexFilter (case-insensitive), urlFilter with | anchors and * wildcards.
+//   regexFilter (case-insensitive), urlFilter with | anchors and * wildcards, requestMethods (next version: the
+//   exfiltration blocks to abused TLDs / suspicious domains — a request without a known method never matches them).
 //   tabIds (session rules), allowAllRequests (main_frame rule that decides on the TAB's host).
 //   Highest priority wins; on equal priority "allow" beats "block" (Chrome's
 //   documented action precedence). modifyHeaders rules never block — ignored.
@@ -75,6 +76,7 @@ export function compileRules(rules) {
       rank: ACTION_RANK[r.action.type],
       tabIds: toSet(c.tabIds),
       types: toSet(c.resourceTypes),
+      methods: toSet(c.requestMethods),
       thirdParty: c.domainType === "thirdParty",
       firstParty: c.domainType === "firstParty",
       initiators: toSet(c.initiatorDomains),
@@ -95,6 +97,7 @@ function ruleMatches(rule, req, reqHost, initHost, isThirdParty, topHost) {
   // allowAllRequests is a main_frame rule: it decides on the page the request belongs to (the tab's top host).
   if (rule.allowAll) return !!topHost && domainIn(topHost, rule.requests);
   if (rule.types ? !rule.types.has(req.type) : req.type === DEFAULT_EXCLUDED_TYPE) return false;
+  if (rule.methods && !rule.methods.has(String(req.method || "").toLowerCase())) return false;   // DNR: lower case
   if (rule.thirdParty && !isThirdParty) return false;
   if (rule.firstParty && isThirdParty) return false;
   if (rule.initiators && !domainIn(initHost, rule.initiators)) return false;

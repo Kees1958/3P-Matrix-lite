@@ -22,7 +22,7 @@ export const LEVEL = Object.freeze({
   ALLOW_ALL: 1,   // every protection off
   MILD:      2,   // the "on every site" group (e.g. blockAbusedTlds, blockExfilMessagingBots, blockConsentFix, warnSuspiciousSites, warnRiskyDownloads, warnPasswordForms, warnDeviceCodePages)
   SMART:     3,   // + the outside-safer-regions group, block 3P scripts/frames outside safer regions
-  HIGH:      4,   // + block 3P scripts/frames everywhere; CDN + built-in allowed; + the level 4–5 group (blockWebsockets/blockWebtransport/blockWebAssembly — 4.7.0; a 4th, inline-script blocking, shipped and was removed in 4.7.6 — see data/protections.js)
+  HIGH:      4,   // + block 3P scripts/frames everywhere; CDN allowed (built-in whitelist: levels 2–3 only, next version); + the level 4–5 group (blockWebsockets/blockWebtransport; blockWebAssembly removed in the next version — 4.7.0; a 4th, inline-script blocking, shipped and was removed in 4.7.6 — see data/protections.js)
   STRICT:    5    // block 3P scripts/frames, no exceptions (4.2: never images/video/fonts/CSS)
 });
 export const LEVEL_MIN = LEVEL.ALLOW_ALL;
@@ -33,11 +33,12 @@ export const DEFAULT_STARTUP_LEVEL = LEVEL.MILD;     // spec 2026-10-16: startup
 // the outside-safer-regions group. Levels 4–5 apply that group on every site and ignore the list; levels 1–2
 // never used it. The popup shows the safer-regions panel and site label only at these levels.
 export const SAFER_REGIONS_LEVELS = Object.freeze([LEVEL.SMART]);
-// Levels at which the built-in whitelist (data/builtin-domains.js) is trusted: its 3P scripts/
-// frames are allowed AND a first-party visit to one of its hosts is exempt from blockHighRiskEval
-// and the outside-safer-regions group (and, for its payment hosts, from blockPaymentHandlers). Never level 2 or 5. Single switch
-// read by core/rule-builder.js and core/script-builder.js (4.2: was two private copies).
-export const BUILTIN_EXEMPT_LEVELS = Object.freeze([LEVEL.SMART, LEVEL.HIGH]);
+// Levels at which the built-in whitelist (data/builtin-domains.js) is applied (owner 2026-12-04, next version: levels 2
+// and 3, never 4 or 5 — the same in Safe Surfing Sentinel and 3D Matrix): its 3P scripts/frames are allowed by the
+// level's 3P block, the "on every site" protections do not block it (core/rule-builder.js whitelistPart), and a
+// first-party visit to one of its hosts is exempt from the outside-safer-regions group (and, for its payment hosts, from
+// blockPaymentHandlers). Single switch read by core/rule-builder.js and core/script-builder.js.
+export const BUILTIN_EXEMPT_LEVELS = Object.freeze([LEVEL.MILD, LEVEL.SMART]);
 
 // Index = level - 1. Colours are 3P-Matrix-lite's; icons are its brick-wall set.
 // 5.0.4 (user decision): names Off / Mild / Smart / High / Strict. `name` = the title next to the big number (popup,
@@ -108,14 +109,17 @@ export const RULE_LOCAL_ID = Object.freeze({
   SUSP_HOSTING_REGEX:   24,  // blockSuspicious3p — byethost* regex
   HTTP_3P:              30,  // block3pHttp — third-party plain HTTP
   SPAM_TLD_BLOCK:       40,  // blockAbusedTlds (L2+) — 3P scripts/frames from abused TLDs
+  SPAM_TLD_LIVE:        41,  // blockAbusedTldsLive (L2+, next version) — 3P WebSocket/WebTransport from abused TLDs
+  SUSP_DOMAIN_CODE:     42,  // blockSuspiciousDomains (L2+, next version) — 3P scripts/frames from data/scam-host-list.js
+  SUSP_DOMAIN_LIVE:     43,  // blockSuspiciousDomainsLive (L2+, next version) — 3P WebSocket/WebTransport from that list
   L3_BLOCK_CODE:        50,  // L3 — block 3P scripts + frames
   SAFEZONE_ALLOW:       51,  // L3 — allow 3P code from safer-region TLDs
   L4_BLOCK_CODE:        60,  // L4 — block 3P scripts + frames (4.2: was "all except passive")
   CDN_ALLOW:            61,  // L4 — allow 3P code with "cdn" in host
   L5_BLOCK_CODE:        70,  // L5 — block 3P scripts + frames, no exceptions (4.2: was every type)
-  BUILTIN_ALLOW_SCRIPT: 80,  // L3/L4 — built-in whitelist, script-only domains
-  BUILTIN_ALLOW_FRAME:  81,  // L3/L4 — built-in whitelist, frame-only domains
-  BUILTIN_ALLOW_BOTH:   82,  // L3/L4 — built-in whitelist, script + frame domains
+  BUILTIN_ALLOW_SCRIPT: 80,  // L3 (next version: no longer L4) — built-in whitelist, script-only domains
+  BUILTIN_ALLOW_FRAME:  81,  // L3 (next version: no longer L4) — built-in whitelist, frame-only domains
+  BUILTIN_ALLOW_BOTH:   82,  // L3 (next version: no longer L4) — built-in whitelist, script + frame domains
   HDR_PP_MAIN:          100, // blockScpPrivacy/blockScpSecurity/blockSensorsNfc — Permissions-Policy on top-level pages
   HDR_PP_SUB:           101, // blockScpPrivacy/blockScpSecurity/blockSensorsNfc — Permissions-Policy on frames
   HDR_CSP_MAIN:         102, // retired 5.1.3 — the sandbox is on FRAMES only (it suppressed the top page's own "Leave
@@ -129,6 +133,8 @@ export const RULE_LOCAL_ID = Object.freeze({
   EXFIL_TELEGRAM_BOT:   140, // blockExfilMessagingBots — Telegram bot API
   EXFIL_DISCORD_HOOK:   141, // blockExfilMessagingBots — Discord webhooks
   EXFIL_SLACK_HOOK:     142, // blockExfilMessagingBots — Slack incoming webhooks
+  EXFIL_ABUSED_TLD:     143, // blockExfilAbusedTlds (next version) — data sent (POST/PUT/PATCH) to an abused TLD
+  EXFIL_SUSP_DOMAIN:    144, // blockExfilSuspiciousDomains (next version) — data sent to a suspicious domain
   EXFIL_FORM_MAIL:      150, // blockExfilWebServices — form-to-email services
   EXFIL_AUTOMATION:     151, // blockExfilWebServices — Power Automate / Logic Apps workflow triggers
   // 4.7.0 — levels 4–5 only, outside safer regions: new web-platform blocks (blockWebsockets/blockWebtransport/blockWebAssembly)
@@ -148,19 +154,15 @@ export const RULE_LOCAL_ID = Object.freeze({
   // header (31) or a page script (32/33) cannot reach. Same scope as their page mechanism; HR = static high-risk hosts.
   NET_WS:                    164, // blockWebsockets — block 3P WebSocket requests
   NET_WT:                    165, // blockWebtransport — block 3P WebTransport requests
-  NET_WASM:                  166, // blockWebAssembly — block 3P .wasm requests
+  // 166 was NET_WASM (blockWebAssembly) — retired in the next version; id kept unused.
   HDR_CSP_WS_SCRIPT:         167, // blockWebsockets — the same CSP on script responses: a worker started from one (incl. a
                                   // shared worker, whose WebSocket Chrome does not show to extensions) inherits the block
   HDR_HIGH_RISK_CSP_WS_SCRIPT: 177, // blockWebsockets (alsoHighRisk) — same, static high-risk hosts as the page
   NET_HIGH_RISK_WS:          174, // blockWebsockets (alsoHighRisk)
   NET_HIGH_RISK_WT:          175, // blockWebtransport (alsoHighRisk)
-  NET_HIGH_RISK_WASM:        176, // blockWebAssembly (alsoHighRisk)
-  // 5.0.5 — blockWasmDubious: 3P WebAssembly from a dubious host (any TLD) or from outside the safer regions
-  // 190 was WASM_DUBIOUS_HOST (Kees1958-list hard block; that list file was deleted in 5.1.11) — removed (owner decision
-  // 2026-11-26, ported from Safe Surfing Sentinel 1.0.2), see core/rule-builder.js. Left as a gap
-  // rather than renumbered or reused, so no stored/in-flight rule ID from an older build collides.
-  WASM_DUBIOUS_TLD:          191, // abused TLDs (their exceptions excluded)
-  WASM_OUTSIDE_SAFER:        192  // any host NOT on a safer-region TLD (built-in whitelist exempt at its levels)
+  // 176 was NET_HIGH_RISK_WASM — retired in the next version; id kept unused.
+  // 190–192 were the blockWasmDubious rules (WASM_DUBIOUS_HOST, WASM_DUBIOUS_TLD, WASM_OUTSIDE_SAFER) — retired; ids
+  // kept unused (next version, owner 2026-12-04: no WebAssembly blocking).
 });
 export const MATRIX_RULE_ID_BASE = 900000;            // Show Matrix overrides: 900000 … 900000 + MATRIX_RULES_MAX - 1
 
@@ -215,13 +217,11 @@ export const RT = Object.freeze({
   // Live connections (5.0.5: also blocked from abused TLDs at levels 2–3, and by blockWebsockets/blockWebtransport as a network rule).
   LIVE:     Object.freeze(["websocket", "webtransport"]),
   // Code + live connections from a dubious host: blockSuspicious3p (byethost* pattern) and, at levels 2–3, blockAbusedTlds.
-  CODE_AND_LIVE: Object.freeze(["sub_frame", "script", "websocket", "webtransport"]),
-  // How WebAssembly bytes arrive (fetch()/XHR from a page or a worker) — blockWasmDubious and blockWebAssembly (5.0.5).
-  WASM_FETCH: Object.freeze(["xmlhttprequest", "other"])
+  CODE_AND_LIVE: Object.freeze(["sub_frame", "script", "websocket", "webtransport"])
 });
-// 5.0.5 — a WebAssembly address: path ending in .wasm (query/fragment allowed). The content-type label
-// (application/wasm) would need DNR responseHeaders = Chrome 128; the manifest minimum is 120.
-export const WASM_URL_REGEX = "^[^?#]*\\.wasm([?#]|$)";
+// Next version (owner 2026-12-04) — the exfiltration blocks to abused TLDs / suspicious domains: the request methods
+// that SEND data. A GET can carry data in its address too, but every page load is a GET.
+export const EXFIL_METHODS = Object.freeze(["post", "put", "patch"]);
 
 // ── Third-party heuristics for DNR ───────────────────────────────────────────
 // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): only the two encrypted ports
@@ -508,6 +508,9 @@ export const MATRIX_TAB_PARAM = "tabId";             // Show Matrix panel query 
 export const IMPORT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 export const BYTES_PER_MEBIBYTE = 1024 * 1024;   // for the "too large" message only
 export const DECIMAL_RADIX = 10;                     // Number.parseInt of user/URL input
+// core/session-map.js (owner review 2026-12-03): a stored tab/download id is restored only when the WHOLE key is a
+// plain non-negative decimal integer ("0", "123" — not "123abc", "-1", "1.5", " 7", "007"); parseInt accepted prefixes.
+export const SESSION_ID_PATTERN = /^(0|[1-9]\d*)$/;
 
 // ── Download protection (warnRiskyDownloads — DownloadSentinel 3.5.2, core/download-guard.js) ─────────
 // Scores, thresholds, time budgets and engine filters stay in DownloadSentinel's own constants
@@ -573,7 +576,10 @@ export const DOWNLOAD_DEFAULTS = Object.freeze({
   trustAppStores:       true,                              // 5.1.3: "Trust app stores" (BUILTIN_TRUSTED_DOWNLOAD_DOMAINS), a tickbox
   warningColor:         Object.freeze({ r: DS_APP.WARNING_COLOR_DEFAULT_R, g: DS_APP.WARNING_COLOR_DEFAULT_G, b: DS_APP.WARNING_COLOR_DEFAULT_B }),
   warningTitle:         "",                              // "" = DOWNLOAD_WARNING_TITLE_DEFAULT
-  vtKeyPromptDismissed: false                            // "don't show the VirusTotal key nudge again"
+  vtKeyPromptDismissed: false,                           // "don't show the VirusTotal key nudge again"
+  // Next version (owner 2026-12-03): "Include the API key when saving settings" — on by default. Off = the settings
+  // file (data/settings-io.js) carries no key; restoring such a file keeps the key already in the browser.
+  vtKeyInBackup:        true
 });
 
 // ── XSS (5.1.2 — core/xss-link-guard.js warnXssLinks; security/tamper-guard-page.js tgAddressScript) ────────────────
@@ -704,11 +710,11 @@ export const TAMPER_OWN_WARNING_POINTS = 100;
 export const TAMPER_IBAN = Object.freeze({ MIN_CHARS: 15, MAX_CHARS: 34, DIVISOR: 97, VALID: 1 });
 // 5.1.3 — "Download started without a click" (core/download-gesture.js): the page that started the download (its tab
 // address equals the download's referrer) is asked whether it has a recent user click or key press
-// (navigator.userActivation.isActive — Chrome keeps it about five seconds). Guards: at most TABS_MAX tabs looked at,
+// (navigator.userActivation.isActive — Chrome keeps it about five seconds). Guards: only exactly one matching tab is asked,
 // the answer waited for at most TIMEOUT_MS (else: unknown, no signal). Issue 6: asked at EVERY download start the
 // download protection could apply to and kept until the download is released — at most ENTRIES_MAX downloads at
 // once (oldest dropped: its signal becomes unknown, never a false "no click").
-export const DOWNLOAD_GESTURE = Object.freeze({ TABS_MAX: 200, TIMEOUT_MS: 1000, ENTRIES_MAX: 200 });
+export const DOWNLOAD_GESTURE = Object.freeze({ TIMEOUT_MS: 1000, ENTRIES_MAX: 200 });
 export const DOWNLOAD_NO_CLICK_LABEL = "Download started without a click on the page";
 // Recognising a banking/payment page (core/tamper-guard.js sensitivePoints). Points per signal; the page counts as
 // sensitive at TAMPER_SENSITIVE_THRESHOLD. Every signal here is strong enough on its own. Words in the address are NOT

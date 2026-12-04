@@ -22,7 +22,15 @@
 //            by Chrome at browser close
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { LOG_PREFIX, DECIMAL_RADIX } from "../data/constants.js";
+import { LOG_PREFIX, SESSION_ID_PATTERN } from "../data/constants.js";
+
+// A stored key back to its id: only a whole, well-formed non-negative integer (SESSION_ID_PATTERN) that is also a safe
+// integer; anything else → null and the entry is skipped (owner review 2026-12-03 — parseInt read "123abc" as 123).
+export function parseSessionId(rawId) {
+  if (typeof rawId !== "string" || !SESSION_ID_PATTERN.test(rawId)) return null;
+  const id = Number(rawId);
+  return Number.isSafeInteger(id) ? id : null;
+}
 
 export function createSessionMap(key) {
   const map = new Map();
@@ -33,8 +41,8 @@ export function createSessionMap(key) {
       restoring = chrome.storage.session.get(key)
         .then((stored) => {
           for (const [rawId, value] of Object.entries(stored[key] || {})) {
-            const id = Number.parseInt(rawId, DECIMAL_RADIX);
-            if (Number.isInteger(id) && !map.has(id)) map.set(id, value);
+            const id = parseSessionId(rawId);
+            if (id !== null && !map.has(id)) map.set(id, value);
           }
         })
         .catch((e) => console.warn(LOG_PREFIX, `session restore failed (${key}) — starting empty:`, e));

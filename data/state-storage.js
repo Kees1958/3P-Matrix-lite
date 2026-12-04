@@ -260,6 +260,7 @@ function normalizeDownloads(raw) {
   for (const ch of RGB_CHANNELS) out.warningColor[ch] = clampInt(c[ch], 0, RGB_CHANNEL_MAX, d.warningColor[ch]);
   out.warningTitle         = typeof raw.warningTitle === "string" ? raw.warningTitle.trim().slice(0, DOWNLOAD_WARNING_TITLE_MAX) : d.warningTitle;
   out.vtKeyPromptDismissed = bool(raw.vtKeyPromptDismissed, d.vtKeyPromptDismissed);
+  out.vtKeyInBackup        = bool(raw.vtKeyInBackup, d.vtKeyInBackup);          // next version (owner 2026-12-03)
   out.trustAppStores       = bool(raw.trustAppStores, d.trustAppStores);   // 5.1.3
   return out;
 }

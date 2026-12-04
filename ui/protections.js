@@ -43,6 +43,11 @@ const VT_KEY_STATUS = Object.freeze({
   INVALID:  "invalid key — expected 64 hex characters",
   WITH_SETTINGS: "Download settings and API key saved."
 });
+// Next version: the "Include the API key when saving settings" tickbox (simple English)
+const VT_KEY_BACKUP_STATUS = Object.freeze({
+  ON:  "The API key will be included when you save settings.",
+  OFF: "The API key will not be included when you save settings."
+});
 const RGB_INPUTS = Object.freeze({ r: "colorR", g: "colorG", b: "colorB" });
 const ALLOW_LIST_SEPARATOR = "\n";
 const LINE_SPLIT_RE = /\r\n|\r|\n/;                                  // 5.1.3: allow-list search
@@ -312,6 +317,7 @@ function renderDownloads() {
   $("fpSlider").value = String(fpIndex);
   showFpLevel(fpIndex);
   $("trustAppStores").checked = d.trustAppStores;                // 5.1.3
+  $("vtKeyInBackup").checked = d.vtKeyInBackup;                  // next version
   const custom = isCustomLook(d);
   $("personalize").checked = custom;
   $("personalizeBox").hidden = !custom;
@@ -385,6 +391,15 @@ async function saveTypedVtKey() {
 // 4.7.2: saveVtEnabled() / the vtEnabled checkbox were removed as redundant — saveVtKey() below already
 // turns the check on when a key is saved and off when it's cleared (core/download-settings.js setVtKey()).
 
+// Next version (owner 2026-12-03): "Include the API key when saving settings" — saved on change, like the key itself.
+async function saveVtKeyInBackup() {
+  try {
+    model = await send(M.MSG_SET_DOWNLOAD_SETTINGS, { settings: { vtKeyInBackup: $("vtKeyInBackup").checked } });
+    render();
+    showStatus($("vtKeyStatus"), $("vtKeyInBackup").checked ? VT_KEY_BACKUP_STATUS.ON : VT_KEY_BACKUP_STATUS.OFF);
+  } catch (e) { showError($("vtKeyStatus"), e); }
+}
+
 function openVtJoin(e) { e.preventDefault(); chrome.tabs.create({ url: VT_JOIN_URL }); }
 
 function bindDownloadControls() {
@@ -393,6 +408,7 @@ function bindDownloadControls() {
   $("vtApiKeyInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveVtKey(false); });
   $("vtJoinLink").addEventListener("click", openVtJoin);
   $("vtJoinLink2").addEventListener("click", openVtJoin);
+  $("vtKeyInBackup").addEventListener("change", saveVtKeyInBackup);   // next version: saved at once
   $("autoAllow").addEventListener("change", () => { $("autoAllowRow").hidden = !$("autoAllow").checked; });
   $("fpSlider").addEventListener("input", () => showFpLevel(Number.parseInt($("fpSlider").value, DECIMAL_RADIX)));
   for (const id of Object.values(RGB_INPUTS)) $(id).addEventListener("input", showColorPreview);
