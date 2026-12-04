@@ -17,8 +17,7 @@
 //                                                check (warnSuspiciousSites). (webNavigation.onBeforeNavigate: gone)
 //   webNavigation.onCommitted (top frame)      → tamper mark reset, per-tab icon, tab band (after redirects)
 //   webRequest.onErrorOccurred (exfiltration hosts only) → the exfiltration warning (rule-matcher attribution);
-//                                                5.1.3: no blocked-request counting — the popup asks Chrome
-//                                                (getMatchedRules, activeTab) when it opens
+//                                                6.0.0: no blocked count at all (the popup matrix shows every block)
 //   webRequest.onBeforeRequest (device sign-in pages only) → device-code warning (4.7.0)
 //   tabs.onRemoved / windows.onRemoved         → release per-tab state (recorder, 6.0.0) and download
 //                                                warning windows (guards)

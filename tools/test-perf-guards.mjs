@@ -68,7 +68,8 @@ globalThis.chrome = {
 };
 
 // ── P4: lazy, precompiled list modules ───────────────────────────────────────
-const LIST_WRAPPERS = ["PublicSuffixList", "HostList", "TopSitesFilter", "Brands", "SuspiciousTlds", "SuspiciousDomains",
+// 6.0.0: PublicSuffixList is no longer a list module — it asks Chrome (chrome.publicSuffix); not in this list any more.
+const LIST_WRAPPERS = ["HostList", "TopSitesFilter", "Brands", "SuspiciousTlds", "SuspiciousDomains",
                        "RiskyHostingSites", "UrlShorteners", "GovSuffixes", "RdapCctlds", "PlatformSuffixes"];
 const nativeParse = JSON.parse;
 let parses = 0;
@@ -82,8 +83,6 @@ for (const n of LIST_WRAPPERS) data[n] = await readListData(ext, n);
 JSON.parse = nativeParse;
 
 {
-  const [plain] = data.PublicSuffixList.rules.filter((r) => r.includes("."));
-  ok("P4: PublicSuffixList answers from the shipped rules", W.PublicSuffixList.getRegisteredDomain(`a.b.${plain}`) === `b.${plain}`, plain);
   const [host, hit] = Object.entries(data.HostList)[0];
   ok("P4: HostList answers from the shipped table", W.HostList.lookup(host)?.score === hit.score, host);
   const [tld, tScore] = Object.entries(data.SuspiciousTlds)[0];
@@ -101,7 +100,7 @@ JSON.parse = nativeParse;
   // init / clear / release: resetToDefault() releases the derived structures; the next lookup rebuilds them
   for (const n of LIST_WRAPPERS) W[n].resetToDefault();
   ok("P4: after resetToDefault() every wrapper answers again (lazy rebuild)",
-     W.PublicSuffixList.getRegisteredDomain(`a.b.${plain}`) === `b.${plain}` && W.HostList.lookup(host)?.score === hit.score &&
+     W.HostList.lookup(host)?.score === hit.score &&
      W.UrlShorteners.set.size === new Set(data.UrlShorteners).size && W.Brands.list.length === data.Brands.length);
 }
 

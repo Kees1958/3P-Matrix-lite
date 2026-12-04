@@ -19,11 +19,13 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync, existsSync, readFileSync } from "node:fs";
 import { join, resolve, dirname, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { defaultRoots, listExtensionFiles } from "./repo-layout.mjs";
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
 const HERE = dirname(fileURLToPath(import.meta.url));
+// 6.0.0: Chrome's public suffix API for the Node steps (tools/psl-node.mjs) — the extension has no list of its own since 6.0.0.
+const NODE_PRELOAD = Object.freeze(["--import", pathToFileURL(join(HERE, "psl-node.mjs")).href]);
 const EXIT = Object.freeze({ OK: 0, FAILED: 1, DID_NOT_RUN: 2, INCOMPLETE: 3 });
 const OUTCOME = Object.freeze({ PASS: "PASS", FAIL: "FAIL", DID_NOT_RUN: "DID NOT RUN", SKIPPED: "SKIPPED" });
 const STEP_TIMEOUT_MS = 5 * 60 * 1000;
@@ -171,7 +173,7 @@ function main() {
   for (const step of STEPS) {
     if (opts.skip.has(step.id)) { results.push({ ...step, outcome: OUTCOME.SKIPPED, output: "" }); continue; }
     const r = step.run ? step.run(ext, opts)
-                       : exec(process.execPath, [join(HERE, step.script), ...(step.args ? step.args(ext, opts) : ["--extension", ext])]);
+                       : exec(process.execPath, [...NODE_PRELOAD, join(HERE, step.script), ...(step.args ? step.args(ext, opts) : ["--extension", ext])]);
     results.push({ ...step, outcome: outcomeOf(r.status), output: r.output });
   }
 

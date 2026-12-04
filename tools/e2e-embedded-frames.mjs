@@ -119,24 +119,19 @@ try {
     }
     await send({ type: M.MSG_SET_LEVEL, level: session, url: topUrl });
   }
+  // 6.0.0: blocked requests counted from the page itself (Playwright: failed with Chrome's "blocked by client" error) —
+  // the extension no longer has activeTab, so getMatchedRules is not available to the test any more.
   async function visit(page, host) {
     hits.clear();
+    let blockedNow = 0;
+    function onFail(r) { if ((r.failure() || {}).errorText === C.CHROME_BLOCKED_BY_CLIENT_ERROR) blockedNow++; }
+    page.on("requestfailed", onFail);
     await page.goto(url(host, PATH.page));
     await sleep(PAGE_SETTLE_MS);
+    page.off("requestfailed", onFail);
     if (process.env.E2E_DEBUG) console.log("tabs:", JSON.stringify(await ui.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url))));
-    const tabId = await ui.evaluate(async (u) => (await chrome.tabs.query({ url: u + "*" }))[0].id, url(host, PATH.page));
-    // How many of our BLOCK rules Chrome says matched in the tab (getMatchedRules). 6.0.0: the popup no longer shows this
-    // count (owner 2026-12-04), so the test counts it itself from the rules Chrome has.
-    const matched = await ui.evaluate(async (id) => {
-      try {
-        const ids = ((await chrome.declarativeNetRequest.getMatchedRules({ tabId: id })).rulesMatchedInfo || []).map((x) => x.rule.ruleId);
-        const rules = (await chrome.declarativeNetRequest.getDynamicRules()).concat(await chrome.declarativeNetRequest.getSessionRules());
-        const blocks = new Set(rules.filter((r) => r.action.type === "block").map((r) => r.id));
-        return { blocked: ids.filter((x) => blocks.has(x)).length };
-      } catch (e) { return { error: String(e && e.message || e) }; }
-    }, tabId);
     return { frameLoaded: hits.has(PATH.frame), frameScriptLoaded: hits.has(PATH.frameScript), pageScriptLoaded: hits.has(PATH.pageScript),
-             blocked: matched.error ? null : matched.blocked, ...(matched.error ? { error: matched.error } : {}) };
+             blocked: blockedNow };
   }
   const tab = await ctx.newPage();
   const L = C.LEVEL;

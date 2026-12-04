@@ -740,7 +740,6 @@
     const { apply, getOwnPropertyDescriptor, getPrototypeOf } = Reflect;
     const PromiseResolve = Promise.resolve.bind(Promise);
     const PromiseReject = Promise.reject.bind(Promise);
-    const promiseThen = Promise.prototype.then;
     const DOMExceptionCtor = DOMException;
     const userActivation = navigator.userActivation || null;
     const activationGet = userActivation ? getOwnPropertyDescriptor(getPrototypeOf(userActivation), 'isActive').get : null;
