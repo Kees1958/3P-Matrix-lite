@@ -5,6 +5,8 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 ## Next version (not released yet — 5.2.1 is on the Chrome Web Store)
 
+**Safer regions line explains its click** (owner 2026-12-04, as in 3D Matrix): right behind "Safer regions — N TLDs" it says "(click to show whitelisted Top Level Domains)" ("… to hide …" when open).
+
 **Never runs with an old service worker** (owner 2026-12-04): the popup compares the manifest version on disk with the version the service worker started with, and reloads the extension when they differ (`ui/stale-worker.js`). That happens when an unpacked folder is overwritten with a new version without pressing reload on chrome://extensions.
 
 **Same protections, same names and same order as Safe Surfing Sentinel and 3D Matrix** (owner 2026-12-04). "On every site" (level 2 and higher), first what a page loads, then the data it sends out — each its own switch on the Firewall tab:
