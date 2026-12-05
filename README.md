@@ -74,6 +74,7 @@ Chrome Web Store: https://chromewebstore.google.com/detail/3p-matrix-%E2%80%94-c
 
 <img width="1280" height="800" alt="3D-Matrix-5" src="https://github.com/user-attachments/assets/b88d9665-6afa-4f53-921e-17e1826fa3d3" />
 
+<img width="1183" height="773" alt="image" src="https://github.com/user-attachments/assets/12f66bc2-f92f-4de1-bfe3-b151e672240e" />
 
 
 
