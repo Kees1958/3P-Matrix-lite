@@ -61,21 +61,17 @@ Start at level 2. For everyday surfing, choose level 3. Lock dodgy websites to l
 Chrome Web Store: https://chromewebstore.google.com/detail/3p-matrix-%E2%80%94-content-firew/oljiiikeojepiiaoaicpddpgpfiloejj?pli=1
 
 # SCREEN PRINTS OF THE EXTENSION
-<img width="1280" height="800" alt="image" src="https://github.com/user-attachments/assets/2fce3374-f25a-4c48-bb82-6916cf48a7c1" />
 
-<img width="1280" height="800" alt="3P-Matrix-lite2" src="https://github.com/user-attachments/assets/51b93470-321e-4d68-81bd-7dacd345f4fa" />
+<img width="1280" height="800" alt="3D-Matrix-1" src="https://github.com/user-attachments/assets/4045aeea-c7a0-43b4-9eac-14cae33dd8ec" />
 
-<img width="1280" height="800" alt="3P-Matrix-lite3" src="https://github.com/user-attachments/assets/f1531528-1a4f-404f-b0a6-5ff939834f99" />
+<img width="1280" height="800" alt="3D-Matrix-2" src="https://github.com/user-attachments/assets/3deb1593-c048-4835-9a39-b6e3549389e3" />
 
-<img width="1280" height="800" alt="3P-Matrix-lite4" src="https://github.com/user-attachments/assets/9791fb55-3650-4ce8-9951-08d8919a8dec" />
+<img width="1280" height="800" alt="3D-Matrix-3a" src="https://github.com/user-attachments/assets/58b7297d-2670-4b0b-a98c-d7e4b490e1ee" />
 
-<img width="1280" height="800" alt="3P-Matrix-lite5" src="https://github.com/user-attachments/assets/cd04ec2f-2bda-49c3-8d96-256910ce3f4e" />
+<img width="1280" height="800" alt="3D-Matrix-4" src="https://github.com/user-attachments/assets/0afab6f7-f4f3-44f8-af3b-0c778f516cbc" />
 
-<img width="1280" height="800" alt="3P-Matrix-lite6" src="https://github.com/user-attachments/assets/1620d052-2aef-4f63-951b-49aeb3ff1415" />
+<img width="1280" height="800" alt="3D-Matrix-5" src="https://github.com/user-attachments/assets/b88d9665-6afa-4f53-921e-17e1826fa3d3" />
 
-<img width="1280" height="800" alt="3P-Matrix-lite7" src="https://github.com/user-attachments/assets/a26ad5ab-28e2-4cef-82af-f03cac03af8c" />
-
-<img width="1280" height="800" alt="3P-Matrix-lite8" src="https://github.com/user-attachments/assets/c5f00ad2-b9b1-4161-8432-093761a95b89" />
 
 
 
