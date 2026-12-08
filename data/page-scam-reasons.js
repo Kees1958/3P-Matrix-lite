@@ -20,6 +20,8 @@
 //                 its own title bar and address of ANOTHER site's sign-in (Browser-in-the-Browser). Red. Moved to
 //                 this warning page because the page itself could remove an in-page dialog (C47) — and a phishing
 //                 page is exactly the page that wants to.
+//   clickFixLure — blockClickFix (extended, 6.1.0): the page SHOWS ClickFix steps (open Run or a terminal, paste, a
+//                 fake "verify you are human") — also when the command itself never reached 3P Matrix. Red.
 //   walletSwap  — blockClickFix (extended, 5.2.0, S3): the user's own copied wallet address was replaced by a
 //                 different address of the same format before it reached the clipboard. Red. The swap was blocked —
 //                 the user's own copy stands.
@@ -56,7 +58,8 @@ export const PAGE_SCAM_KIND = Object.freeze({
   XSS_LINK:        "xssLink",           // 5.1.2
   SHARED_CODE:     "sharedCode",        // 5.1.3 — blockSharedCodes (never-share codes)
   BROWSER_LOCKER:  "browserLocker",     // 5.1.5 — blockDialogSpam: a support-scam sign (dialog loop, keyboard lock, fullscreen)
-  WALLET_SWAP:     "walletSwap"         // 5.2.0 (S3) — blockClickFix (extended): a copied wallet address was swapped
+  WALLET_SWAP:     "walletSwap",        // 5.2.0 (S3) — blockClickFix (extended): a copied wallet address was swapped
+  CLICK_FIX_LURE:  "clickFixLure"       // 6.1.0 — blockClickFix (extended): the page shows ClickFix steps
 });
 
 // Where a pasted command would run, per chrome.runtime.getPlatformInfo().os (user decision 2026-11-06: Linux
@@ -84,6 +87,12 @@ export const PAGE_SCAM_REASONS = Object.freeze([
     title: "This page tried to make you run a command on your computer",
     intro: "No real CAPTCHA, update or error message ever asks you to paste something into {place}. The command was not copied. Close this page.",
     signal: "This page put a hidden command on the clipboard — typical of a ClickFix scam",
+    back: null, cont: null, note: null },
+  // 6.1.0 (owner 2026-12-08): the lure itself — nothing may have been blocked, so the text does not say it was.
+  { id: PAGE_SCAM_KIND.CLICK_FIX_LURE, look: LOOK.PHISHING, leave: LEAVE.SITE, scoreSite: true, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+    title: "This page wants you to run a command on your computer",
+    intro: "No real CAPTCHA, update or error message ever asks you to paste something into {place}. Do not paste anything this page asked you to paste. Close this page.",
+    signal: "This page shows fake \u201cverify you are human\u201d steps that end in pasting into Run or a terminal — typical of a ClickFix scam",
     back: null, cont: null, note: null },
   { id: PAGE_SCAM_KIND.CONSENT_FIX, look: LOOK.PHISHING, leave: LEAVE.SITE, scoreSite: true, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
     title: "This page asked you to paste a sign-in address",

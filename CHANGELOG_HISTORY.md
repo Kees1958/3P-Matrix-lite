@@ -103,6 +103,24 @@ SketchyUrlCheck items 8–9), online stage (online-checks recombines local.entri
 destination checks (unchanged), Safe Surfing Sentinel (same changes, its own release), 3D Matrix (repo not reachable
 from this session — not changed), DownloadSentinel (shared library changed here first — port pending).
 
+**ClickFix: more command patterns and the lure page** (owner 2026-12-08). `security/scam-guard-page.js`: STRONG_PATTERNS
+gain pcalua -a, cmdkey + schtasks, cmd /v:on|/d /q /c, %CMDCMDLINE%, cmd /c curl … .exe, cmd /c %TEMP% … .bat, [Convert]:: +
+$env:ComSpec, Invoke-Command … base64string, Invoke-WebRequest … wscript, a `<#` block comment posing as verification, a
+shell command with a captcha/verification comment (no URL needed — LURE_PATTERN still requires one), a whole `<html>`
+document with navigator.clipboard, $(echo … | base64 -d), openssl base64 -d | sh/osascript, base64 -d | osascript, nc -e
+/bin/sh and python -c with subprocess/os.system + a download; CHEAP_MARKERS extended to match. WEAK_PATTERNS (blocked only
+with INSTRUCTION_PHRASES on the page): -ep/-executionpolicy bypass|unrestricted, irm/iwr … | iex, curl/wget -o /tmp/… && …
+(`iex(irm` was already STRONG). New lure check: the page text (textContent, ≤ MAX_PAGE_TEXT_CHARS, normalised) is read at
+DOMContentLoaded (window capture, C47), LURE_AFTER_LOAD_MS after load and LURE_AFTER_CLICK_MS after a trusted click, at
+most LURE_MAX_CHECKS times; a hit needs an "open" step (Win+R, Ctrl+Alt+T, Cmd+Space …), a paste step (Ctrl+V …) and a
+fake check (captcha, verify you are human, verification ID …) within LURE_NEAR_CHARS of each other. It dispatches
+CLICKFIX_LURE_EVENT → scam-guard-bridge.js → PAGE_SCAM_KIND.CLICK_FIX_LURE (red, says nothing was blocked, since nothing
+may have been). One warning per page: the lure warning and the clipboard warning suppress each other. Why: another
+blocker that swallows the clipboard write (a generic prevent-clipboard-write rule) leaves this script nothing to see,
+and a payload that matches no pattern is copied — the visible steps are the constant part of every ClickFix page.
+Tests: e2e-page-protections /clickfix-cmdcurl, /clickfix-lure (no copy at all), /clickfix-help (no warning);
+test-untrusted-input worst-case words for the new patterns. SSS keeps its own guard unchanged (owner: silent there).
+
 **tools 6.1.0:** new `test-redirect-chain.mjs` (+ suite step redirect-chain); test-site-scorer: hacked-WordPress and
 domain-shape cases; test-every-site-rules: plain HTTP = scripts and frames only; test-tab-band: raw-IP probe instead
 of plain HTTP; e2e-page-protections: setData, selected textarea, blank frame (new and existing) ClickFix cases; test-tamper-guard:
