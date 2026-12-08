@@ -429,7 +429,7 @@
     // 5.2.0 (S3) — event name in security/wallet-swap-bridge.js (part of scam-guard-bridge.js): kept equal by
     // tools/check-shipped-terms.mjs.
     const WALLET_SWAP_BLOCKED_EVENT = '3pmcf-wallet-swap-blocked';
-    // 6.1.0 (owner 2026-12-08) — event name in security/scam-guard-bridge.js: kept equal by tools/check-shipped-terms.mjs.
+    // 6.1.1 (owner 2026-12-08) — event name in security/scam-guard-bridge.js: kept equal by tools/check-shipped-terms.mjs.
     const CLICKFIX_LURE_EVENT = '3pmcf-clickfix-lure';
     try {
         // ── Captured builtins (C35) ──────────────────────────────────────
@@ -466,7 +466,7 @@
         const querySelectorAll = Document.prototype.querySelectorAll;
         const nodeListLengthGet = getterOf(NodeList.prototype, 'length');
         const nodeListItem = NodeList.prototype.item;
-        // 6.1.0 — the lure check (below) runs later than injection: its timer, index search and the page's ready state.
+        // 6.1.1 — the lure check (below) runs later than injection: its timer, index search and the page's ready state.
         const setTimer = setTimeout;
         const strIndexOf = String.prototype.indexOf;
         const readyStateGet = getterOf(Document.prototype, 'readyState');
@@ -487,7 +487,7 @@
         const FIELD_SELECTOR = 'textarea, input';
         const TEXT_FORMAT_PREFIX = 'text';                      // setData('text'), 'text/plain', 'text/html' …
         const TEXT_CALL_ARGS = 2;                               // setData(format, text) / add(text, type)
-        // 6.1.0 (owner 2026-12-08) — LURE PAGE: the "verify you are human" steps themselves, for when the clipboard
+        // 6.1.1 (owner 2026-12-08) — LURE PAGE: the "verify you are human" steps themselves, for when the clipboard
         // write never reaches this script (another blocker swallowed it, or the payload matches no pattern). A page is a
         // lure when one stretch of its text names all three steps: open Run or a terminal, paste, and a fake check.
         // Help pages name Win+R and Ctrl+V, but not next to a CAPTCHA; a CAPTCHA page never asks for Win+R.
@@ -526,7 +526,7 @@
             // next version
             'comspec', 'for /f', '\\\\', 'net use', '/dev/tcp', '/dev/udp', '[char]', ':~', '$env:', 'add-type',
             'getconsolewindow', 'mppreference', 'frombase64string', '-f ',
-            // 6.1.0 (owner 2026-12-08) — the techniques added to STRONG/WEAK below
+            // 6.1.1 (owner 2026-12-08) — the techniques added to STRONG/WEAK below
             'pcalua', 'schtasks', 'openssl', '<#', '<html', 'ncat', 'netcat', 'nc ', '/bin/', '%temp%', 'invoke-command',
             'subprocess', 'os.system', '$(echo',
         ];
@@ -586,7 +586,7 @@
             // decoded base64 run straight away
             /\bfrombase64string\b[^\n]{0,240}?\b(?:iex|invoke-expression|\[scriptblock\]::create|reflection\.assembly\]::load)/i,
             /\b(?:iex|invoke-expression)\b[^\n]{0,240}?\bfrombase64string\b/i,
-            // 6.1.0 (owner 2026-12-08) — more shapes only malware uses:
+            // 6.1.1 (owner 2026-12-08) — more shapes only malware uses:
             // the Program Compatibility Assistant (pcalua -a) used to start a downloader or a shell
             /\bpcalua(?:\.exe)?\b[^\n]{0,40}?-a\b[^\n]{0,200}?\b(?:curl|wget|powershell|pwsh|cmd|mshta|wscript|cscript|start-process|saps)\b/i,
             // a stored credential and a scheduled task planted in one pasted line
@@ -643,7 +643,7 @@
             /(?:^|[\s;&|])net\s+use\s+(?:[a-z]:|\*|\\\\)/i,
             // download, make executable, run
             /\b(?:curl|wget)\b[^\n]{0,200}?\bchmod\s+(?:\+x|[0-7]{3,4})\b[^\n]{0,120}?(?:&&|;)\s*(?:\.\/|\/tmp\/|\$TMPDIR|~\/)/i,
-            // 6.1.0 (owner 2026-12-08) — also in real install guides, so only with ClickFix instructions on the page:
+            // 6.1.1 (owner 2026-12-08) — also in real install guides, so only with ClickFix instructions on the page:
             // PowerShell with its script policy switched off on the command line
             /\b(?:powershell|pwsh)(?:\.exe)?[^\n]{0,120}?-(?:ep|ex|executionpolicy)\s+(?:bypass|unrestricted)\b/i,
             // a script fetched with irm/iwr and piped into iex (Scoop and Windows tweak tools document this)
@@ -787,7 +787,7 @@
             catch { /* the block stands; only the warning is lost */ }
         }
 
-        // ── The lure page (6.1.0, owner 2026-12-08) ─────────────────────
+        // ── The lure page (6.1.1, owner 2026-12-08) ─────────────────────
         // Reads the page text a bounded number of times: when the document is parsed, once shortly after load, and
         // shortly after a real click (the fake checkbox). Nothing is changed on the page; a hit asks for the same kind
         // of red warning page (CLICKFIX_LURE_EVENT → security/scam-guard-bridge.js), once per page.

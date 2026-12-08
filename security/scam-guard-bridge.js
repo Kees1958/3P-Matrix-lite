@@ -66,7 +66,7 @@
     // clipboard write, cannot import), PAGE_SCAM_WALLET_SWAP = data/page-scam-reasons.js PAGE_SCAM_KIND.WALLET_SWAP;
     // kept equal by tools/check-shipped-terms.mjs.
     const WALLET_SWAP_BLOCKED_EVENT = '3pmcf-wallet-swap-blocked';
-    // 6.1.0 (owner 2026-12-08) — the ClickFix lure page (steps shown, nothing copied yet): CLICKFIX_LURE_EVENT =
+    // 6.1.1 (owner 2026-12-08) — the ClickFix lure page (steps shown, nothing copied yet): CLICKFIX_LURE_EVENT =
     // security/scam-guard-page.js's copy, PAGE_SCAM_CLICK_FIX_LURE = data/page-scam-reasons.js PAGE_SCAM_KIND.CLICK_FIX_LURE.
     const CLICKFIX_LURE_EVENT = '3pmcf-clickfix-lure';
     const PAGE_SCAM_CLICK_FIX_LURE = 'clickFixLure';

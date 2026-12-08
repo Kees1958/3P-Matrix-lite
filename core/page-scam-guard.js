@@ -40,7 +40,7 @@ const PROTECTION_FOR_KIND = Object.freeze({
   [PAGE_SCAM_KIND.SHARED_CODE]:     PROTECTION_KEY.BLOCK_SHARED_CODES,    // 5.1.3 — never-share codes
   [PAGE_SCAM_KIND.BROWSER_LOCKER]:  PROTECTION_KEY.BLOCK_DIALOG_SPAM,     // 5.1.5 — a support-scam sign → warning page
   [PAGE_SCAM_KIND.WALLET_SWAP]:     PROTECTION_KEY.BLOCK_CLICK_FIX,       // 5.2.0 (S3) — same clipboard wrapper, extended
-  [PAGE_SCAM_KIND.CLICK_FIX_LURE]:  PROTECTION_KEY.BLOCK_CLICK_FIX        // 6.1.0 — the lure page, same script
+  [PAGE_SCAM_KIND.CLICK_FIX_LURE]:  PROTECTION_KEY.BLOCK_CLICK_FIX        // 6.1.1 — the lure page, same script
 });
 
 const _opening = new Set();                       // tabIds whose warning is being opened (released in finally)

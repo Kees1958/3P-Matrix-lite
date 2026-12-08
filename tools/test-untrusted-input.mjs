@@ -186,7 +186,7 @@ const block = (cf.match(/const STRONG_PATTERNS = \[([\s\S]*?)\n\s*\];/) || [])[1
 const patterns = [...block.matchAll(/^\s*\/(.+)\/([a-z]*),\s*$/gm)].map(([, src, flags]) => new RegExp(src, flags));
 ok("ClickFix: patterns and input limit read from the shipped scriptlet", patterns.length > 0 && maxChars > 0, { patterns: patterns.length, maxChars });
 const words = ["powershell ", "pwsh ", "iex ", "curl ", "wget ", "nohup ", "xattr -", "base64 -d ", "python -c ", "osascript ", "| ", "/c ", "-w ", "http:", " ",
-  "pcalua -a ", "cmdkey ", "schtasks ", "cmd /c ", "<# ", "$(echo ", "nc ", "openssl base64 -d ", "invoke-command ", "%temp%"];   // 6.1.0
+  "pcalua -a ", "cmdkey ", "schtasks ", "cmd /c ", "<# ", "$(echo ", "nc ", "openssl base64 -d ", "invoke-command ", "%temp%"];   // 6.1.1
 const worst = [
   ...words.map((w) => w.repeat(Math.ceil(maxChars / w.length)).slice(0, maxChars)),
   " ".repeat(maxChars), "a".repeat(maxChars),
