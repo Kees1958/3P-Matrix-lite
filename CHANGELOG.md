@@ -3,7 +3,7 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
-## 6.1.1
+## 6.1.2
 
 **Fake password fields: a text field made to look like a password field now counts as one.**
 
@@ -22,6 +22,10 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 **Download tab: "Block risky downloads" is listed before "Warn when a downloaded file looks risky".**
 
 **Fixed the description of "Block redirects and dialogs from frames"**: it runs from level 4, and always on high-risk sites.
+
+## 6.1.1
+
+**ClickFix protection: more commands, and the lure page itself** (owner 2026-12-08). More command shapes only malware uses are blocked: a downloader started through the Program Compatibility Assistant (pcalua), a saved password plus a scheduled task in one line, cmd started quietly (/v:on /q /c, /d /q /c, %CMDCMDLINE%), cmd /c downloading a program with curl or running a batch file from %TEMP%, base64 decoded and handed to cmd or run with Invoke-Command, a download run by the Windows Script Host, a PowerShell comment or shell comment posing as a "verification" step, a whole HTML page with its own clipboard script, base64 decoded inside $(echo …) or by openssl straight into a shell or AppleScript, netcat reverse shells and Python one-liners that download. PowerShell with its script policy switched off, irm … | iex, and a download to /tmp followed by another command are blocked only when the page also shows ClickFix instructions (real install guides use them too). New: a page that SHOWS the ClickFix steps — open Run or a terminal, paste, and a fake "verify you are human" — now opens the red warning too, also when the command itself never reached 3P Matrix (for example because another blocker already stopped the copy). A help page that only names Win+R and Ctrl+V does not count.
 
 ## 6.1.0
 

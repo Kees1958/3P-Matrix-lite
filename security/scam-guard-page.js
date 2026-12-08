@@ -429,6 +429,8 @@
     // 5.2.0 (S3) — event name in security/wallet-swap-bridge.js (part of scam-guard-bridge.js): kept equal by
     // tools/check-shipped-terms.mjs.
     const WALLET_SWAP_BLOCKED_EVENT = '3pmcf-wallet-swap-blocked';
+    // 6.1.1 (owner 2026-12-08) — event name in security/scam-guard-bridge.js: kept equal by tools/check-shipped-terms.mjs.
+    const CLICKFIX_LURE_EVENT = '3pmcf-clickfix-lure';
     try {
         // ── Captured builtins (C35) ──────────────────────────────────────
         const reflectApply = Reflect.apply;
@@ -464,6 +466,10 @@
         const querySelectorAll = Document.prototype.querySelectorAll;
         const nodeListLengthGet = getterOf(NodeList.prototype, 'length');
         const nodeListItem = NodeList.prototype.item;
+        // 6.1.1 — the lure check (below) runs later than injection: its timer, index search and the page's ready state.
+        const setTimer = setTimeout;
+        const strIndexOf = String.prototype.indexOf;
+        const readyStateGet = getterOf(Document.prototype, 'readyState');
 
         // ── CONFIG ───────────────────────────────────────────────────────
         // Only the start of the text is inspected: a ClickFix payload is a
@@ -481,6 +487,25 @@
         const FIELD_SELECTOR = 'textarea, input';
         const TEXT_FORMAT_PREFIX = 'text';                      // setData('text'), 'text/plain', 'text/html' …
         const TEXT_CALL_ARGS = 2;                               // setData(format, text) / add(text, type)
+        // 6.1.1 (owner 2026-12-08) — LURE PAGE: the "verify you are human" steps themselves, for when the clipboard
+        // write never reaches this script (another blocker swallowed it, or the payload matches no pattern). A page is a
+        // lure when one stretch of its text names all three steps: open Run or a terminal, paste, and a fake check.
+        // Help pages name Win+R and Ctrl+V, but not next to a CAPTCHA; a CAPTCHA page never asks for Win+R.
+        const LURE_STEP_OPEN = [
+            'win+r', 'windows+r', 'windows key+r', '\u229e+r', 'win+x', 'windows+x', 'cmd+space', 'command+space',
+            '\u2318+space', 'ctrl+alt+t', 'alt+f2', 'run dialog', 'open terminal', 'open the terminal', 'open powershell',
+            'file explorer address bar',
+        ];
+        const LURE_STEP_PASTE = [ 'ctrl+v', 'cmd+v', '\u2318+v', 'ctrl+shift+v', 'shift+insert', 'right-click to paste' ];
+        const LURE_STEP_CHECK = [
+            'verify you are human', 'verify you\'re human', 'not a robot', 'captcha', 'human verification',
+            'verification id', 'verification code', 'verification steps', 'prove you are human', 'ray id',
+        ];
+        const LURE_NEAR_CHARS = 1500;          // how far apart (characters) the three steps may be — one dialog's text
+        const LURE_MAX_OPEN_HITS = 20;         // "open" steps looked at per check: bounds a page that repeats them
+        const LURE_MAX_CHECKS = 6;             // page-text reads per page (load, after load, after clicks), then stop
+        const LURE_AFTER_LOAD_MS = 1500;       // second look: steps a script adds just after the page loaded
+        const LURE_AFTER_CLICK_MS = 500;       // the steps usually appear when the fake checkbox is clicked
         // Normalising (next version): characters that hide a command from a pattern, removed or made plain.
         const NORMALIZE_FORM = 'NFKC';
         const INVISIBLE_CHARS = /[\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g;
@@ -501,6 +526,9 @@
             // next version
             'comspec', 'for /f', '\\\\', 'net use', '/dev/tcp', '/dev/udp', '[char]', ':~', '$env:', 'add-type',
             'getconsolewindow', 'mppreference', 'frombase64string', '-f ',
+            // 6.1.1 (owner 2026-12-08) — the techniques added to STRONG/WEAK below
+            'pcalua', 'schtasks', 'openssl', '<#', '<html', 'ncat', 'netcat', 'nc ', '/bin/', '%temp%', 'invoke-command',
+            'subprocess', 'os.system', '$(echo',
         ];
         // STRONG — each requires an execution/obfuscation COMBINATION, never a
         // bare tool name. Always blocked.
@@ -558,6 +586,39 @@
             // decoded base64 run straight away
             /\bfrombase64string\b[^\n]{0,240}?\b(?:iex|invoke-expression|\[scriptblock\]::create|reflection\.assembly\]::load)/i,
             /\b(?:iex|invoke-expression)\b[^\n]{0,240}?\bfrombase64string\b/i,
+            // 6.1.1 (owner 2026-12-08) — more shapes only malware uses:
+            // the Program Compatibility Assistant (pcalua -a) used to start a downloader or a shell
+            /\bpcalua(?:\.exe)?\b[^\n]{0,40}?-a\b[^\n]{0,200}?\b(?:curl|wget|powershell|pwsh|cmd|mshta|wscript|cscript|start-process|saps)\b/i,
+            // a stored credential and a scheduled task planted in one pasted line
+            /\bcmdkey\b[^\n]{0,300}?\bschtasks\b/i,
+            /\bschtasks\b[^\n]{0,300}?\bcmdkey\b/i,
+            // cmd started quiet with delayed expansion or AutoRun off (/v:on /q /c, /d /q /c), or reading its own
+            // command line back (%CMDCMDLINE%, used to close the window it runs in)
+            /\bcmd(?:\.exe)?\s+\/(?:v:on|d)\s+\/q\s+\/c\b/i,
+            /\bcmd(?:\.exe)?\b[^\n]{0,120}?\/c\b[^\n]{0,300}?%cmdcmdline%/i,
+            // cmd /c downloading a program or script with curl, or running a batch file it wrote to %TEMP%
+            /\bcmd(?:\.exe)?\s+\/c\b[^\n]{0,200}?\bcurl(?:\.exe)?\b[^\n]{0,240}?\.(?:exe|bat|cmd|ps1|vbs|hta|msi)\b/i,
+            /\bcmd(?:\.exe)?\b[^\n]{0,60}?\/c\b[^\n]{0,200}?%temp%[^\n]{0,120}?\.(?:bat|cmd|exe|vbs|ps1)\b/i,
+            // a .NET [Convert] decode fed to cmd through $env:ComSpec
+            /\[?convert\]?::[^\n]{0,300}?\$env:comspec\b/i,
+            /\$env:comspec\b[^\n]{0,300}?\[?convert\]?::/i,
+            // Invoke-Command over a base64 payload; a download handed to the Windows Script Host
+            /\binvoke-command\b[^\n]{0,240}?base64string\b/i,
+            /\binvoke-webrequest\b[^\n]{0,240}?\b[wc]script(?:\.exe)?\b/i,
+            // a PowerShell block comment that poses as a verification step (<# Verification … #>, <# captcha … #>)
+            /<#[^\n]{0,80}?(?:verif|captcha|not a robot|human)/i,
+            // a shell command whose comment talks about a captcha or a verification code (no URL needed)
+            /\b(?:cmd|powershell|pwsh|bash|sh|zsh|osascript)\b[^\n]{0,400}?(?:#|\brem\s|::)[^\n]{0,200}?(?:captcha|not a robot|verify you are human|verification (?:id|code|step))/i,
+            // a whole HTML document put on the clipboard together with its own clipboard script
+            /^\s*<html\b[\s\S]{0,1800}?navigator\.clipboard/i,
+            // POSIX: base64 decoded inside a command substitution, or by openssl, straight into a shell or AppleScript
+            /\$\(\s*echo\b[^\n]{0,400}?\|\s*base64\s+(?:-d|--decode|-D)\b/i,
+            /\bopenssl\s+(?:base64|enc\s+-(?:base64|a))\b[^\n]{0,40}?-d\b[^\n]{0,200}?\|\s*(?:sudo\s+)?(?:(?:ba|z|k|da)?sh|osascript)\b/i,
+            /\bbase64\s+(?:-d|--decode|-D)\b[^\n]{0,80}?\|\s*osascript\b/i,
+            // netcat reverse shell (nc / ncat / netcat -e /bin/sh)
+            /\b(?:nc|ncat|netcat)\b[^\n]{0,120}?\s-e\s+\/bin\/(?:ba|z|da)?sh\b/i,
+            // python one-liner running a downloader or shell through subprocess / os.system
+            /\bpython[0-9.]*\s+-c\b[^\n]{0,240}?\b(?:subprocess|os\.system)\b[^\n]{0,240}?(?:https?:|\bcurl\b|\bwget\b)/i,
         ];
         // Next version — the "verification" lure: a command with a URL, network path or program file, followed on the
         // same line by a comment (#, rem, ::) that talks about robots, captchas or verifying. Always blocked.
@@ -582,6 +643,13 @@
             /(?:^|[\s;&|])net\s+use\s+(?:[a-z]:|\*|\\\\)/i,
             // download, make executable, run
             /\b(?:curl|wget)\b[^\n]{0,200}?\bchmod\s+(?:\+x|[0-7]{3,4})\b[^\n]{0,120}?(?:&&|;)\s*(?:\.\/|\/tmp\/|\$TMPDIR|~\/)/i,
+            // 6.1.1 (owner 2026-12-08) — also in real install guides, so only with ClickFix instructions on the page:
+            // PowerShell with its script policy switched off on the command line
+            /\b(?:powershell|pwsh)(?:\.exe)?[^\n]{0,120}?-(?:ep|ex|executionpolicy)\s+(?:bypass|unrestricted)\b/i,
+            // a script fetched with irm/iwr and piped into iex (Scoop and Windows tweak tools document this)
+            /\b(?:irm|iwr)\b[^\n]{0,200}?\|\s*(?:iex|invoke-expression)\b/i,
+            // a download saved to /tmp and followed by another command
+            /\b(?:curl|wget)\b[^\n]{0,200}?\s-[oO]\s*\/tmp\/\S+[^\n]{0,120}?(?:&&|;)/i,
         ];
         // Instructions only a ClickFix page shows (lower case; '+' compared without
         // the spaces around it — "Win + R" = "win+r").
@@ -713,11 +781,72 @@
         function blocked(matched, via) {
             logWarn(`${LOG_PREFIX} clipboard write blocked (${via}) — looks like a ClickFix command payload: ${matched}. ` +
                 'If this site is legitimate, add it to the 3P Matrix allow list (Options) to stop this check there.');
-            if ( warned ) { return; }
+            if ( warned || lureWarned ) { return; }
             warned = true;
             try { reflectApply(dispatch, doc, [ new CustomEventCtor(CLICKFIX_BLOCKED_EVENT) ]); }
             catch { /* the block stands; only the warning is lost */ }
         }
+
+        // ── The lure page (6.1.1, owner 2026-12-08) ─────────────────────
+        // Reads the page text a bounded number of times: when the document is parsed, once shortly after load, and
+        // shortly after a real click (the fake checkbox). Nothing is changed on the page; a hit asks for the same kind
+        // of red warning page (CLICKFIX_LURE_EVENT → security/scam-guard-bridge.js), once per page.
+        let lureWarned = false;              // guard: the lure warning is requested once per page
+        let lureChecks = 0;                  // guard: page-text reads so far (LURE_MAX_CHECKS)
+        let lureTimer = false;               // guard: one pending delayed check at a time
+
+        function includesAny(text, phrases) {
+            for ( const phrase of phrases ) {
+                if ( reflectApply(strIncludes, text, [ phrase ]) ) { return true; }
+            }
+            return false;
+        }
+        // → true when one stretch of `text` (lower case, '+' without spaces) holds an open, a paste and a check step.
+        function showsLureSteps(text) {
+            if ( !includesAny(text, LURE_STEP_PASTE) || !includesAny(text, LURE_STEP_CHECK) ) { return false; }
+            let hits = 0;
+            for ( const phrase of LURE_STEP_OPEN ) {
+                let at = reflectApply(strIndexOf, text, [ phrase ]);
+                while ( at !== -1 && hits < LURE_MAX_OPEN_HITS ) {
+                    hits++;
+                    const near = reflectApply(strSlice, text, [ at > LURE_NEAR_CHARS ? at - LURE_NEAR_CHARS : 0, at + LURE_NEAR_CHARS ]);
+                    if ( includesAny(near, LURE_STEP_PASTE) && includesAny(near, LURE_STEP_CHECK) ) { return true; }
+                    at = reflectApply(strIndexOf, text, [ phrase, at + phrase.length ]);
+                }
+            }
+            return false;
+        }
+        function checkLure() {
+            lureTimer = false;
+            if ( lureWarned || warned || lureChecks >= LURE_MAX_CHECKS ) { return; }
+            lureChecks++;
+            let text = '';
+            try { text = toStr(reflectApply(textContentGet, doc.documentElement || doc, []) || ''); }
+            catch { return; }
+            const head = reflectApply(strReplace, lower(normalized(reflectApply(strSlice, text, [ 0, MAX_PAGE_TEXT_CHARS ]))), [ PLUS_SPACING, '+' ]);
+            if ( !showsLureSteps(head) ) { return; }
+            lureWarned = true;
+            logWarn(`${LOG_PREFIX} this page shows ClickFix steps (open Run or a terminal, paste, "verify you are human"). ` +
+                'Do not paste anything. If this site is legitimate, add it to the 3P Matrix allow list (Options).');
+            try { reflectApply(dispatch, doc, [ new CustomEventCtor(CLICKFIX_LURE_EVENT) ]); }
+            catch { /* only the warning is lost */ }
+        }
+        function checkLureLater(ms) {
+            if ( lureTimer || lureWarned || warned || lureChecks >= LURE_MAX_CHECKS ) { return; }
+            lureTimer = true;
+            try { setTimer(checkLure, ms); } catch { lureTimer = false; }
+        }
+        try {
+            const addLureListener = EventTarget.prototype.addEventListener;
+            if ( reflectApply(readyStateGet, doc, []) === 'loading' ) {
+                // On window, capture (C47): the event reaches window before any listener the page put on document.
+                reflectApply(addLureListener, window, [ 'DOMContentLoaded', checkLure, { __proto__: null, once: true, capture: true } ]);
+            } else {
+                checkLureLater(0);
+            }
+            reflectApply(addLureListener, window, [ 'load', () => checkLureLater(LURE_AFTER_LOAD_MS), { __proto__: null, once: true } ]);
+            reflectApply(addLureListener, window, [ 'click', (e) => { if ( e && e.isTrusted === true ) { checkLureLater(LURE_AFTER_CLICK_MS); } }, true ]);
+        } catch { /* no lure check; the clipboard checks below still run */ }
 
 
         // ── The clipboard routes, hooked per window (next version) ───────

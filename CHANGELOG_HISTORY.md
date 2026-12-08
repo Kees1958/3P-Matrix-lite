@@ -12,7 +12,7 @@ analysis documents in this folder.
 
 ---
 
-## 6.1.1 (2026-12-08)
+## 6.1.2 (2026-12-08)
 
 **Fake password field** (owner 2026-12-08). A text field whose typing CSS shows as dots (`-webkit-text-security`)
 counts as a password field: `security/password-form-guard.js` and `security/sec-form-submit-hook.js` (at submit, ≤ 20
@@ -55,7 +55,29 @@ Known limit: touch and pen are not guarded.
 
 **Tooltip** of "Block redirects and dialogs from frames" corrected (level 4 and 5, and high-risk sites; behaviour unchanged).
 
-**tools 6.1.1:** new test-sensitive-paste.mjs (3P Matrix; suite step sensitive-paste); e2e cases for the paste warnings, the recovery phrase and the double-click guard; e2e suites switch off the new suspicious-links switch where they did before.
+**tools 6.1.2:** new test-sensitive-paste.mjs (3P Matrix; suite step sensitive-paste); e2e cases for the paste warnings, the recovery phrase and the double-click guard; e2e suites switch off the new suspicious-links switch where they did before.
+
+## 6.1.1 (2026-12-08)
+
+**ClickFix: more command patterns and the lure page** (owner 2026-12-08). `security/scam-guard-page.js`: STRONG_PATTERNS
+gain pcalua -a, cmdkey + schtasks, cmd /v:on|/d /q /c, %CMDCMDLINE%, cmd /c curl … .exe, cmd /c %TEMP% … .bat, [Convert]:: +
+$env:ComSpec, Invoke-Command … base64string, Invoke-WebRequest … wscript, a `<#` block comment posing as verification, a
+shell command with a captcha/verification comment (no URL needed — LURE_PATTERN still requires one), a whole `<html>`
+document with navigator.clipboard, $(echo … | base64 -d), openssl base64 -d | sh/osascript, base64 -d | osascript, nc -e
+/bin/sh and python -c with subprocess/os.system + a download; CHEAP_MARKERS extended to match. WEAK_PATTERNS (blocked only
+with INSTRUCTION_PHRASES on the page): -ep/-executionpolicy bypass|unrestricted, irm/iwr … | iex, curl/wget -o /tmp/… && …
+(`iex(irm` was already STRONG). New lure check: the page text (textContent, ≤ MAX_PAGE_TEXT_CHARS, normalised) is read at
+DOMContentLoaded (window capture, C47), LURE_AFTER_LOAD_MS after load and LURE_AFTER_CLICK_MS after a trusted click, at
+most LURE_MAX_CHECKS times; a hit needs an "open" step (Win+R, Ctrl+Alt+T, Cmd+Space …), a paste step (Ctrl+V …) and a
+fake check (captcha, verify you are human, verification ID …) within LURE_NEAR_CHARS of each other. It dispatches
+CLICKFIX_LURE_EVENT → scam-guard-bridge.js → PAGE_SCAM_KIND.CLICK_FIX_LURE (red, says nothing was blocked, since nothing
+may have been). One warning per page: the lure warning and the clipboard warning suppress each other. Why: another
+blocker that swallows the clipboard write (a generic prevent-clipboard-write rule) leaves this script nothing to see,
+and a payload that matches no pattern is copied — the visible steps are the constant part of every ClickFix page.
+Tests: e2e-page-protections /clickfix-cmdcurl, /clickfix-lure (no copy at all), /clickfix-help (no warning);
+test-untrusted-input worst-case words for the new patterns. SSS keeps its own guard unchanged (owner: silent there).
+
+**tools 6.1.1:** e2e-page-protections gains /clickfix-cmdcurl, /clickfix-lure and /clickfix-help; test-untrusted-input worst-case words for the new ClickFix patterns.
 
 ## 6.1.0 (2026-12-07)
 

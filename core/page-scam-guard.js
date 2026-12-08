@@ -43,7 +43,8 @@ const PROTECTION_FOR_KIND = Object.freeze({
   [PAGE_SCAM_KIND.RECOVERY_PHRASE]: PROTECTION_KEY.BLOCK_SHARED_CODES,    // next version — decided by core/recovery-phrase.js
   [PAGE_SCAM_KIND.PASTE_CARD]:      PROTECTION_KEY.WARN_SENSITIVE_PASTE,  // next version — decided by core/sensitive-paste.js
   [PAGE_SCAM_KIND.PASTE_SECRET]:    PROTECTION_KEY.WARN_SENSITIVE_PASTE,
-  [PAGE_SCAM_KIND.PASTE_ID]:        PROTECTION_KEY.WARN_SENSITIVE_PASTE
+  [PAGE_SCAM_KIND.PASTE_ID]:        PROTECTION_KEY.WARN_SENSITIVE_PASTE,
+  [PAGE_SCAM_KIND.CLICK_FIX_LURE]:  PROTECTION_KEY.BLOCK_CLICK_FIX        // 6.1.1 — the lure page, same script
 });
 
 const _opening = new Set();                       // tabIds whose warning is being opened (released in finally)

@@ -1,8 +1,8 @@
 {
   "extension": {
-    "hash": "e0cfdfe7beee1a56c4d340cbd1428ab0926667aad55bcbc0fbf59e075e8828a9",
-    "version": "6.1.0",
-    "files": 173,
+    "hash": "dc31eefc81612e01040b1422df70699fbb52b660816bb1420e5c4ebf5c5c63c9",
+    "version": "6.1.1",
+    "files": 175,
     "shippedPermissions": {
       "permissions": [
         "alarms",
@@ -23,13 +23,13 @@
     }
   },
   "tools": {
-    "hash": "3508b2f63432a4c6bd2f0a3951a89549954af7e939594de0dc90e90870a73046",
-    "version": "6.1.0",
+    "hash": "4f457e49bed8b73fcaae08d6e0f584069ecf2c368f2fc284c106587bd8499e2f",
+    "version": "6.1.1",
     "files": 51
   },
   "docs": {
-    "hash": "010299d9dd4e0d6244ad35c6bc6e650d992866ffd7bf871cf21ebac4cac827ce",
-    "version": "6.1.0",
-    "files": 11
+    "hash": "129a834625491b1c756f6aa82b3fb20b15c3d8d268dacb71f5df3bcaa068481e",
+    "version": "6.1.1",
+    "files": 240
   }
 }
