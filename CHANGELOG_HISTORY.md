@@ -12,7 +12,7 @@ analysis documents in this folder.
 
 ---
 
-## Next version
+## 6.1.1 (2026-12-08)
 
 **Fake password field** (owner 2026-12-08). A text field whose typing CSS shows as dots (`-webkit-text-security`)
 counts as a password field: `security/password-form-guard.js` and `security/sec-form-submit-hook.js` (at submit, ≤ 20
@@ -54,6 +54,8 @@ Known limit: touch and pen are not guarded.
 **Backup code vs card number**: the never-share codes part skips a 13–19 digit number that passes Luhn.
 
 **Tooltip** of "Block redirects and dialogs from frames" corrected (level 4 and 5, and high-risk sites; behaviour unchanged).
+
+**tools 6.1.1:** new test-sensitive-paste.mjs (3P Matrix; suite step sensitive-paste); e2e cases for the paste warnings, the recovery phrase and the double-click guard; e2e suites switch off the new suspicious-links switch where they did before.
 
 ## 6.1.0 (2026-12-07)
 

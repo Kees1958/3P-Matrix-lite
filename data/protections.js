@@ -294,8 +294,10 @@ export const PROTECTION_GROUPS = Object.freeze([
   Object.freeze({ tab: PROTECTION_TAB.BROWSING, title: "Outside safer regions",  titleNoSaferRegions: "Extra — outside safer regions", fromLevel: LEVEL.SMART }),
   // 4.7.0: these four never had a "safer regions" phase (fromLevel is already past it) — one fixed title.
   Object.freeze({ tab: PROTECTION_TAB.BROWSING, title: "Level 4–5 only — extra web-platform blocks", fromLevel: LEVEL.HIGH }),
-  Object.freeze({ tab: PROTECTION_TAB.DOWNLOAD, title: "On every site",          fromLevel: LEVEL.MILD }),
+  // Next version (owner 2026-12-08: blocks before warnings) — the Download tab shows its block group ("Block risky
+  // downloads", level 3) before its warning group ("Warn when a downloaded file looks risky", level 2).
   Object.freeze({ tab: PROTECTION_TAB.DOWNLOAD, title: "Outside safer regions",  titleNoSaferRegions: "Extra — outside safer regions", fromLevel: LEVEL.SMART }),
+  Object.freeze({ tab: PROTECTION_TAB.DOWNLOAD, title: "On every site",          fromLevel: LEVEL.MILD }),
   Object.freeze({ tab: PROTECTION_TAB.SCAM,     title: "Scam protection",        fromLevel: LEVEL.MILD }),   // 5.1.3
   // 5.2.1 (owner): the frame sandbox (blockRedirectsDialogs) moved from level 3 to levels 4–5 — it broke payment and
   // 3-D Secure frames and Chrome already stops frames from redirecting the page without a click.

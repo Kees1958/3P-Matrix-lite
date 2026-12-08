@@ -3,7 +3,7 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
-## Next version
+## 6.1.1
 
 **Fake password fields: a text field made to look like a password field now counts as one.**
 
@@ -18,6 +18,8 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 **Blocks the double-click trick**: a click on a page that just came to the front, while the mouse never moved, is ignored with a short notice.
 
 **A card number pasted into a message box is no longer mistaken for a backup code.**
+
+**Download tab: "Block risky downloads" is listed before "Warn when a downloaded file looks risky".**
 
 **Fixed the description of "Block redirects and dialogs from frames"**: it runs from level 4, and always on high-risk sites.
 
