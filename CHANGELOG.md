@@ -3,6 +3,51 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.1.0
+
+**Tamper protection notes when another site's script reads your password, card number or IBAN.**
+
+**Suspicious pages are checked once for the traces of known attacks.**
+
+**Both new checks skip sites on the built-in whitelist.**
+
+**Form data sent to a site your DNS check blocks** (owner 2026-12-07, design doc claude/3p-matrix-design-form-data-dns-check.md): when Tamper protection sees a typed password, card number, IBAN or recovery phrase sent to another site, that site is checked once against the security DNS service you chose in Options. If the service blocks it, the warning gets a new sign, "Receiver blocked by DNS check" (High on its own, Critical together with the sent data). The first warning never waits for the answer; "clean" or "no answer" adds nothing. Only the site's name goes to your chosen DNS service, nothing is stored.
+
+**Lists release 2026.12.08-4**: new list of known-attack signs; fresh upstream lists (HaGeZi, Public Suffix List, popular sites); the built-in whitelist only got new comments.
+
+**ClickFix protection closes three copy routes** (owner 2026-12-07, found by testing in Chrome 158). A command was still copied when the page's own copy listener filled the clipboard, when a hidden text field was selected and copied, or when the copy ran inside a small blank frame the page made. All three are blocked now (the clipboard keeps what it had) and open the red warning. The text is also normalised before it is checked, so escape characters (p^o^w^e^r^s^h^e^l^l), invisible characters and look-alike letters no longer hide a command. New command patterns: cmd started through %COMSPEC% or running another command's output (for /f), programs fetched from WebDAV or raw-IP network paths, reverse shells (/dev/tcp), PowerShell built from character codes or reordered pieces, hiding the console window, switching off Defender scanning, decoded base64 run at once, and a command followed by a "verify you are human" comment. Scam protection now also runs in blank same-site frames.
+
+**Three new signs for "Warn when opening a site that looks suspicious"** (owner 2026-12-07):
+- A page opened from the system folders of a WordPress site (/wp-includes/, /wp-content/…, .html pages in /wp-admin/, /.well-known/) — where phishing kits on hacked sites live. Strong: warns on its own at every level. Pictures and files there are not pages and do not count; Chrome's "change password" address is exempt.
+- An odd domain name: very long, five or more hyphens, "--" outside punycode, or an underscore. A small sign: it only adds up with others (at Strict, the strictest level, it can warn alone). Also counted in the download check, which now also notes a file served from a WordPress system folder (not from wp-content/uploads, where real sites keep their downloads).
+- Reached through redirects across four or more different sites (server redirects and script redirects). A small sign, same rule. Sign-in and payment providers on the built-in whitelist are not counted, and nothing is stored: the chain lives in memory for the open tab only.
+
+**Plain-HTTP block narrowed to scripts and frames** (owner 2026-12-07): the row is now "Block 3P scripts and frames sent over plain, unencrypted HTTP". Chrome does the rest itself: on an HTTPS page it blocks or upgrades plain-HTTP requests, and from Chrome 154 it asks before opening a public site without HTTPS ("Always use secure connections" is on by default). Code and frames from other sites over plain HTTP are still blocked, also on a plain-HTTP page you chose to open. 3P Matrix now needs Chrome 154 or newer.
+
+**"Go back" on the browser-locker warning goes back** (owner 2026-12-07): it walks back past the scam site to the page you came from, as the other red warnings do, instead of opening a new tab. Chrome's back button skips history entries a page added without a click, and so does this walk (tested in Chrome 158: a trap page with five extra entries was passed in two steps). A new tab opens only when the tab has no earlier website.
+- While "Go back" walks past a site, the page-scam and data-sending warnings no longer reopen on a page passed on the way (the blocks themselves stay). Before, only the suspicious-site check waited.
+
+**"Block sites from registering a fake payment handler" removed** (owner 2026-12-07): Chrome no longer lets a page do this. In Chrome 158 a page's payment manager offers only a hint text and a delegation setting; a payment handler is installed only inside Chrome's own payment window, which this protection never touched. The Scam protection tab lists one row less. Known payment providers' own pages stay exempt from Scam protection at levels 2 and 3, as before.
+
+## 6.0.0
+
+**Lists release 2026.12.04-4** (owner review for this major release, approved 2026-12-04): abused-TLD scores 27 → 38 (icu, live, sbs raised; xin, win, garden, help, mom, qpon, cyou, bond, vip, pro, mobi added — Interisle / Cybercrime Information Center data May 2025 – April 2026); risky platforms 48 → 50 (workers.dev, pages.dev, vercel.app, netlify.app raised; lovable.app and web.core.windows.net added). These scores only feed the site and download rating; nothing more is blocked.
+
+**New popup: the matrix, taken over from 3D Matrix Evolution** (owner 2026-12-04, design `claude/3pm-ui-from-3dm-design.md`). The popup now shows every site the page connects to, by type (Image/Media, StyleSheet/Font, Script, Frame, XHR/Fetch, WebSocket/Transport, Other), one row per site with its subdomains folded under it. A cell's colour is what Chrome really does: bright = your rule, pale = the level (or a protection), grey = nobody blocks it. Click the top half to allow, the bottom half to block: a temporary rule for this site at this level; Save keeps it, Revert drops it. **My rules** is the new first tab of the Protections panel: every rule as a sheet (sort, filter, import, export), and the place for rules for every site or every level. **CODE | ALL** per level (default CODE, so nothing changes): the level and your rules act on scripts and frames only, or on everything. **1P | 3P**: the other sites (default) or the site's own hosts. Recording starts when you open the popup: on a page that already loaded, the matrix says "Reload to see 3P domains on this page. Careful: anything you typed on the page will be lost."
+- **Your rules now overrule every level, Strict included.** In 5.x, level 5 beat a Show Matrix allow; now your own allow wins there too (as in 3D Matrix).
+- **Show Matrix is gone, and so are its window, the "Active policy" list and the blocked count.** The protection summary (Firewall protection: 15 …, Download protection: …) is the hover text of the level and of each slider stop. "This page" is one line under the site name: the worst finding (red or orange) with Details, the rest on hover; a clean page shows IN / OUTSIDE SAFER REGIONS there as before. The safer-regions explanation is the hover text of the open bar.
+- **Your Show Matrix rules are kept**: they become rules for every level and every site (`*`), so they work as before. 5.x backup files restore the same way.
+
+**Light and dark theme on every page** (owner 2026-12-04): the sun · moon switch in the popup; Auto (follow your system) until you pick one, click it again to follow the system again. The Protections panel and every warning window follow it. Every colour pair is checked in both themes (`tools/check-contrast.mjs`).
+
+**Newest Chrome only** (owner 2026-12-04): 3P Matrix now needs Chrome 153 or newer. It uses Chrome's own public suffix list (new permission "publicSuffix" — Chrome shows no warning for it) instead of shipping its own 192 KB copy. The "activeTab" permission is removed (it only served the blocked count).
+
+**Browser-locker fix**: going fullscreen again after you left it is refused even when the page asks at once — the check no longer waits for Chrome's "fullscreen changed" event (the cause of an intermittent test failure).
+
+**Safer regions follow your country, not your continent** (owner 2026-12-04). The automatic country codes are now: your country (the one in your browser language, e.g. English (Ireland) → .ie); its neighbouring countries that speak your language or one its speakers read (Germany → Austria, Switzerland, Belgium, Luxembourg; Czechia → Slovakia); the mother country for a few languages (Brazil → Portugal, Ireland → UK); and .eu only when your country is in the EU. A browser language without a country (plain "Portuguese", "Spanish (Latin America)") uses the country of your computer's time zone when that country speaks it, otherwise a fixed list. Before, every country on your continent that spoke your language was added, and every EU language added .eu. New list `data/country-geo.js` (borders from GeoNames, CC BY 4.0; time zones from the IANA tz database) — lists release 2026.12.04-3. Your own added and removed TLDs are kept.
+
+**Suspicious-domains list now blocks every listed host** (lists release 2026.12.04-2, Shared_Extension_Utilities 6e9fe4a). The list was made from the rating table, which leaves out hosts that are already rated elsewhere — so 22 hosts were rated but never blocked: the 15 free dynamic-DNS services (duckdns.org, ddns.net, hopto.org, zapto.org, …), file-sharing hosts (transfer.sh, sendspace.com, bayfiles.com, paste.ee, glitch.me) and two test hosts. They are blocked now (3P scripts, frames, WebSocket/WebTransport, data sent). Owner decision: 9 big website hosts that many normal sites use (github.io, raw.githubusercontent.com, pages.dev, vercel.app, netlify.app, web.app, onrender.com, surge.sh, sourceforge.net) stay rated only, never blocked. 3341 → 3363 domains. The site check is unchanged.
+
 ## 5.3.0
 
 **Safer regions line explains its click** (owner 2026-12-04, as in 3D Matrix): right behind "Safer regions — N TLDs" it says "(click to show whitelisted Top Level Domains)" ("… to hide …" when open).

@@ -9,6 +9,9 @@ import * as M from "../data/message-types.js";
 import { LOG_PREFIX, DOWNLOAD_BLOCK_REASON as BLOCK_REASON } from "../data/constants.js";
 import { fillDerivedText } from "./derived-text.js";
 import { showError, releaseStatus } from "./status-line.js";
+import { applyCachedTheme } from "./theme.js";
+
+applyCachedTheme();                       // 6.0.0: light / dark as chosen in the popup (first paint)
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
 const BUTTON_IDS = Object.freeze(["btnOk", "btnAnyway", "btnAlwaysAllow"]);   // 5.1.3: + Always allow

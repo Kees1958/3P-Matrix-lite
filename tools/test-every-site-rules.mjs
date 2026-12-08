@@ -54,6 +54,8 @@ for (const level of [C.LEVEL.MILD, C.LEVEL.SMART, C.LEVEL.HIGH, C.LEVEL.STRICT])
   const bot = inGlobal(rules, id.EXFIL_TELEGRAM_BOT);
   eq(`L${level} bots: whitelisted pages exempt = ${wlOn}`, !!bot && (bot.condition.excludedInitiatorDomains || []).includes(WL), wlOn);
   eq(`L${level} web bundles: every site (no third-party condition)`, inGlobal(rules, id.WEBBUNDLE).condition.domainType, undefined);
+  // next version (owner 2026-12-07): plain HTTP only for 3P scripts and frames — Chrome handles the other types
+  eq(`L${level} http: scripts and frames only`, JSON.stringify([...inGlobal(rules, id.HTTP_3P).condition.resourceTypes].sort()), JSON.stringify([...C.RT.CODE].sort()));
   eq(`L${level}: no WebAssembly rule`, rules.some((r) => JSON.stringify(r.condition).includes("wasm")), false);
 }
 // the level's own 3P block: the built-in whitelist allows only at the owner's levels (level 3; level 2 has no 3P block)

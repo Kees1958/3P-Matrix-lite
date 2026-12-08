@@ -1,12 +1,10 @@
 // ── data/country-data.js ──────────────────────────────────────────────────────
 // Country → continent → spoken-language reference data. Pure data, no logic.
-// Consumed by core/tld-engine.js, which turns it into the lookups behind the
-// TLD whitelist's CONTINENT and WORLDWIDE auto-detection modes.
+// Consumed by core/tld-engine.js: which languages each country speaks (the
+// safer-region country rules; borders and time zones are in data/country-geo.js).
 //
 // Source: "Countries per continent with languages.docx" (196 sovereign
-// countries). Antarctica is deliberately omitted — no permanent population,
-// and its only entry (.aq, en) would just add noise to every English speaker's
-// WORLDWIDE list.
+// countries). Antarctica is deliberately omitted — no permanent population.
 //
 // Data conventions:
 //   - Entries are keyed by the country's ccTLD (lowercase, no dot), grouped
@@ -25,7 +23,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Continent identifiers — the only valid keys of COUNTRY_DATA/TERRITORY_DATA and
-// the only values continent-resolution ever returns. Compare against these,
+// a grouping for readers (the rules no longer use continents). Compare against these,
 // never against bare strings.
 export const CONTINENTS = Object.freeze({
   AFRICA:        "africa",
@@ -287,11 +285,10 @@ export const LANG_ALIASES = Object.freeze({
 });
 
 // Groups of languages that are readily understood in writing by speakers of the
-// others (reading intelligibility). Used by CONTINENT and WORLDWIDE: a browser
-// language counts as ALSO speaking every other language in its group, so e.g.
-// a Danish speaker also gets the Norwegian and Swedish countries (on their
-// continent for CONTINENT, anywhere for WORLDWIDE), and an Indonesian speaker in
-// Asia also gets the Malay-speaking ones. Relations are symmetric within a group.
+// others (reading intelligibility). Safer-region rule 4 (owner 2026-12-04): for the
+// NEIGHBOURS of the user's country, a browser language counts as also speaking every
+// other language in its group — e.g. a Czech browser in Czechia also gets Slovakia.
+// Relations are symmetric within a group.
 // Codes are canonical (see LANG_ALIASES): "no" covers nb/nn. "cnr" (Montenegrin)
 // is rarely sent by browsers but is listed so a browser that does gets the group.
 // Add a line to add a group — no code change needed.
@@ -316,63 +313,10 @@ export const ONE_WAY_INTELLIGIBLE_LANGS = Object.freeze([
                   // (Slovenian→Croatian ~94% vs Croatian→Slovenian ~64%, Golubović & Gooskens)
 ]);
 
-// ccTLDs that language-based expansion (CONTINENT/WORLDWIDE) never ADDS, carried
+// ccTLDs that the neighbour rule (rule 2) never ADDS, carried
 // over unchanged from the previous hand-picked table's decision ("excluded for
 // geopolitical reasons"). This only stops them being added because someone
 // speaks Russian or a related language: a browser whose own region tag IS
-// ru/by still gets it from the BROWSER level, and a user can still add either
+// ru/by still gets it as its own country (rule 1), and a user can still add either
 // by hand.
 export const EXPANSION_EXCLUDED_TLDS = Object.freeze(["ru", "by"]);
-
-// ── Browser time zone → continent ────────────────────────────────────────────
-// Fallback for when no browser language tag names a usable region ("en" on its
-// own, es-419, …). Matched in this order: exact zone name, then a name prefix,
-// then the first path segment ("Europe/Amsterdam" → "Europe"). A guess, not a
-// fact: it only ever picks a continent, never a country.
-export const TIMEZONE_AREA_DEFAULT = Object.freeze({
-  Europe:    CONTINENTS.EUROPE,
-  Africa:    CONTINENTS.AFRICA,
-  Asia:      CONTINENTS.ASIA,
-  Australia: CONTINENTS.OCEANIA,
-  Pacific:   CONTINENTS.OCEANIA,
-  America:   CONTINENTS.NORTH_AMERICA,   // South America carved out below
-  Atlantic:  CONTINENTS.EUROPE,          // exceptions below
-  Indian:    CONTINENTS.AFRICA,          // exceptions below
-  Arctic:    CONTINENTS.EUROPE           // Svalbard
-  // Antarctica/*, Etc/*, UTC, GMT deliberately absent → no guess
-});
-
-export const TIMEZONE_PREFIX_EXCEPTIONS = Object.freeze({
-  "America/Argentina/": CONTINENTS.SOUTH_AMERICA
-});
-
-export const TIMEZONE_EXCEPTIONS = Object.freeze({
-  // South America (the rest of "America/*" is North America)
-  "America/Araguaina": CONTINENTS.SOUTH_AMERICA, "America/Asuncion": CONTINENTS.SOUTH_AMERICA,
-  "America/Bahia": CONTINENTS.SOUTH_AMERICA, "America/Belem": CONTINENTS.SOUTH_AMERICA,
-  "America/Boa_Vista": CONTINENTS.SOUTH_AMERICA, "America/Bogota": CONTINENTS.SOUTH_AMERICA,
-  "America/Buenos_Aires": CONTINENTS.SOUTH_AMERICA, "America/Campo_Grande": CONTINENTS.SOUTH_AMERICA,
-  "America/Caracas": CONTINENTS.SOUTH_AMERICA, "America/Catamarca": CONTINENTS.SOUTH_AMERICA,
-  "America/Cayenne": CONTINENTS.SOUTH_AMERICA, "America/Cordoba": CONTINENTS.SOUTH_AMERICA,
-  "America/Cuiaba": CONTINENTS.SOUTH_AMERICA, "America/Eirunepe": CONTINENTS.SOUTH_AMERICA,
-  "America/Fortaleza": CONTINENTS.SOUTH_AMERICA, "America/Guayaquil": CONTINENTS.SOUTH_AMERICA,
-  "America/Guyana": CONTINENTS.SOUTH_AMERICA, "America/Jujuy": CONTINENTS.SOUTH_AMERICA,
-  "America/La_Paz": CONTINENTS.SOUTH_AMERICA, "America/Lima": CONTINENTS.SOUTH_AMERICA,
-  "America/Maceio": CONTINENTS.SOUTH_AMERICA, "America/Manaus": CONTINENTS.SOUTH_AMERICA,
-  "America/Mendoza": CONTINENTS.SOUTH_AMERICA, "America/Montevideo": CONTINENTS.SOUTH_AMERICA,
-  "America/Noronha": CONTINENTS.SOUTH_AMERICA, "America/Paramaribo": CONTINENTS.SOUTH_AMERICA,
-  "America/Porto_Acre": CONTINENTS.SOUTH_AMERICA, "America/Porto_Velho": CONTINENTS.SOUTH_AMERICA,
-  "America/Punta_Arenas": CONTINENTS.SOUTH_AMERICA, "America/Recife": CONTINENTS.SOUTH_AMERICA,
-  "America/Rio_Branco": CONTINENTS.SOUTH_AMERICA, "America/Rosario": CONTINENTS.SOUTH_AMERICA,
-  "America/Santarem": CONTINENTS.SOUTH_AMERICA, "America/Santiago": CONTINENTS.SOUTH_AMERICA,
-  "America/Sao_Paulo": CONTINENTS.SOUTH_AMERICA,
-  "Atlantic/Stanley": CONTINENTS.SOUTH_AMERICA, "Atlantic/South_Georgia": CONTINENTS.SOUTH_AMERICA,
-  "Pacific/Galapagos": CONTINENTS.SOUTH_AMERICA, "Pacific/Easter": CONTINENTS.SOUTH_AMERICA,
-  // North America (politically/geographically, despite the area name)
-  "Atlantic/Bermuda": CONTINENTS.NORTH_AMERICA, "Pacific/Honolulu": CONTINENTS.NORTH_AMERICA,
-  // Africa
-  "Atlantic/Cape_Verde": CONTINENTS.AFRICA, "Atlantic/St_Helena": CONTINENTS.AFRICA,
-  // Asia / Oceania inside the "Indian" area
-  "Indian/Maldives": CONTINENTS.ASIA, "Indian/Chagos": CONTINENTS.ASIA,
-  "Indian/Christmas": CONTINENTS.OCEANIA, "Indian/Cocos": CONTINENTS.OCEANIA
-});

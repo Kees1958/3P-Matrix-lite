@@ -47,6 +47,9 @@
  *    and tgHiddenCredential on the observer path). FP1: a report event's `from` (who replaced a built-in, from
  *    security/tamper-guard-page.js) is forwarded as is; the service worker validates it.
  *
+ * 9. Next version (deep check item 1): on MSG_TAMPER_DEEP_CHECK (a page already rated Suspicious, top frame, once)
+ *    searches the loaded page for known-attack signs and reports the values found as tgKnownAttack — see deepCheck.
+ *
  * Trust: runs in the ISOLATED world (its own built-ins, the page cannot replace them). The service worker takes the
  * page and tab from the message SENDER only (C28). A page can fake TG_REPORT_EVENT about itself; at most
  * MAX_REPORTS_PER_PAGE reports per page are forwarded (guard against a page flooding the service worker).
@@ -65,18 +68,44 @@
     const MSG_TAMPER_SIGNALS = 'TAMPER_SIGNALS';
     const MSG_TAMPER_REPORT = 'TAMPER_REPORT';
     const MSG_TAMPER_ARM = 'TAMPER_ARM';
+    const MSG_TAMPER_DEEP_CHECK = 'TAMPER_DEEP_CHECK';                 // next version (deep check item 1)
     const TG_REPORT_EVENT = '3pmcf-tg-report';
     const TG_ARM_EVENT = '3pmcf-tg-arm';
     const PAGE_RULES = Object.freeze(['tgDataParsing', 'tgNetworkHooks', 'tgFunctionHooks', 'tgPrototypePollution', 'tgArrayExtended',
         'tgCryptoHooks', 'tgInputHooks', 'tgStorageHooks', 'tgDataEdited', 'tgPasswordSent', 'tgCardSent', 'tgFormChanged',
         'tgHiddenCredential', 'tgInvisibleFrame', 'tgIntegrityRemoved', 'tgSuspiciousScript', 'tgAddressScript', 'tgIbanSent',
-        'tgSeedSent', 'tgObfuscatedCode', 'tgLateScript', 'tgSecretToWorker']);            // 5.2.1 (E4)
+        'tgSeedSent', 'tgObfuscatedCode', 'tgLateScript', 'tgSecretToWorker',               // 5.2.1 (E4)
+        'tgFieldReader', 'tgKnownAttack']);                                                 // next version
     const RULE = Object.freeze({ FORM_CHANGED: 'tgFormChanged', HIDDEN_CREDENTIAL: 'tgHiddenCredential',
                                  INVISIBLE_FRAME: 'tgInvisibleFrame', INTEGRITY_REMOVED: 'tgIntegrityRemoved',
                                  SUSPICIOUS_SCRIPT: 'tgSuspiciousScript', OBFUSCATED_CODE: 'tgObfuscatedCode',
-                                 LATE_SCRIPT: 'tgLateScript' });                      // 5.2.0 (T2)
+                                 LATE_SCRIPT: 'tgLateScript',                         // 5.2.0 (T2)
+                                 KNOWN_ATTACK: 'tgKnownAttack' });                    // next version (deep check item 1)
     // 5.1.3 — security/sec-no-obfuscated-code.js's block event (= its TG_OBFUSCATED_EVENT); detail = the entry point.
     const TG_OBFUSCATED_EVENT = '3pmcf-tg-obfuscated';
+    // Next version (owner 2026-12-08, deep check item 1) — the search for known-attack signs (deepCheck below). The
+    // event names are shared with security/tamper-guard-page.js (which answers which window globals exist).
+    const TG_GLOBALS_ASK_EVENT = '3pmcf-tg-globals-ask';
+    const TG_GLOBALS_FOUND_EVENT = '3pmcf-tg-globals-found';
+    const DEEP = Object.freeze({
+        SETTLE_MS: 1500,              // after load: late scripts and their first requests show up
+        LOAD_WAIT_MAX_MS: 15000,      // a page that never finishes loading is searched after this
+        ADDRESSES_MAX: 600,           // script, frame and request addresses looked at
+        TEXT_CHARS_MAX: 1048576,      // inline and data: script text searched in all (1 MiB)
+        SCRIPT_CHARS_MAX: 262144,     // …of one script (256 KiB)
+        STORAGE_KEYS_MAX: 500,        // keys read per storage area
+        COOKIES_MAX: 100,             // cookie names read
+        REQUEST_VALUES_MAX: 400,      // values accepted per field of the service worker's request (guard)
+        TOKEN_SEPARATOR: ' '          // "<kind> <value>" (= core/known-attacks.js DEEP_TOKEN_SEPARATOR)
+    });
+    const DEEP_KIND = Object.freeze({ HOST: 'host', PATH: 'path', ENDPOINT: 'endpoint', MARKER: 'marker',
+                                      GLOBAL: 'global', STORAGE: 'storage', COOKIE: 'cookie' });
+    const STORAGE_AREA = Object.freeze({ LOCAL: 'local', SESSION: 'session', ANY: 'any' });
+    const STORAGE_SEPARATOR = ':';
+    const DATA_SCRIPT_RE = /^data:[^,]*;base64,/i;         // a script whose code is IN its address (base64)
+    const COOKIE_SEPARATOR = ';';
+    const COOKIE_NAME_END = '=';
+    const RESOURCE_ENTRY_TYPE = 'resource';
     const OBFUSCATED_SINKS = Object.freeze(['eval', 'Function', 'setTimeout', 'setInterval']);   // = OBFUSCATED_CODE.sinks
     const DETAIL_KIND = Object.freeze({ TARGETS: 'targets', KEYS: 'keys', DEST: 'dest' });
     const MAX_REPORTED_ITEMS = 12;            // = TAMPER_DETAIL_ITEMS_MAX
@@ -420,9 +449,118 @@
         else window.addEventListener('DOMContentLoaded', startObserver, { capture: true, once: true });
     }
 
+    // ── Next version (owner 2026-12-08, deep check item 1) — known-attack signs ──
+    // On the service worker's MSG_TAMPER_DEEP_CHECK (top frame only, a page that is already Suspicious, once per page):
+    // after the page has loaded (+ DEEP.SETTLE_MS; at most DEEP.LOAD_WAIT_MAX_MS), search it for the values of the
+    // request — script/frame/request addresses (document + performance entries), inline and data: script text, the
+    // MAIN world's own window properties (asked by event: names only, never read), storage keys and cookie names —
+    // and report the values found as tgKnownAttack ("<kind> <value>"). Only values of the request leave this script;
+    // the service worker validates them again and names the attack (core/known-attacks.js). Bounded by DEEP.
+    let deepStarted = false;
+    let deepTimer = null;
+    function requestList(request, field) {
+        const list = request && Array.isArray(request[field]) ? request[field] : [];
+        const out = [];
+        for (let i = 0; i < list.length && out.length < DEEP.REQUEST_VALUES_MAX; i++) if (typeof list[i] === 'string' && list[i]) out.push(list[i]);
+        return out;
+    }
+    function hostCovers(host, sign) { return host === sign || host.endsWith('.' + sign); }
+    function pageAddresses() {
+        const out = [];
+        function add(u) { if (typeof u === 'string' && u && out.length < DEEP.ADDRESSES_MAX) out.push(u); }
+        try { for (const el of document.querySelectorAll('script[src], iframe[src], frame[src]')) add(el.src); } catch { /* none */ }
+        try { for (const e of performance.getEntriesByType(RESOURCE_ENTRY_TYPE)) add(e.name); } catch { /* none */ }
+        return out;
+    }
+    function scriptTexts() {
+        const out = [];
+        let left = DEEP.TEXT_CHARS_MAX;
+        for (const el of document.scripts) {
+            if (left <= 0) break;
+            let text = '';
+            const src = el.getAttribute('src') || '';
+            if (!src) text = el.textContent || '';
+            else if (DATA_SCRIPT_RE.test(src)) { try { text = atob(src.slice(src.indexOf(',') + 1, src.indexOf(',') + 1 + DEEP.SCRIPT_CHARS_MAX)); } catch { text = ''; } }
+            if (!text) continue;
+            text = text.slice(0, Math.min(DEEP.SCRIPT_CHARS_MAX, left));
+            left -= text.length;
+            out.push(text.toLowerCase());
+        }
+        return out;
+    }
+    function storageKeys(area) {
+        const keys = [];
+        try {
+            const st = area === STORAGE_AREA.LOCAL ? window.localStorage : window.sessionStorage;
+            for (let i = 0; i < st.length && i < DEEP.STORAGE_KEYS_MAX; i++) { const k = st.key(i); if (k) keys.push(k); }
+        } catch { /* storage blocked */ }
+        return keys;
+    }
+    function cookieNames() {
+        let text = '';
+        try { text = document.cookie || ''; } catch { return []; }
+        return text.split(COOKIE_SEPARATOR).slice(0, DEEP.COOKIES_MAX).map((c) => c.split(COOKIE_NAME_END)[0].trim()).filter(Boolean);
+    }
+    function globalsFound(names) {                       // the MAIN world answers at once (same task)
+        if (!names.length) return [];
+        let found = [];
+        function onFound(e) {
+            try { const list = JSON.parse(typeof e.detail === 'string' ? e.detail : '[]'); if (Array.isArray(list)) found = list.filter((n) => names.includes(n)); }
+            catch { /* ignore */ }
+        }
+        window.addEventListener(TG_GLOBALS_FOUND_EVENT, onFound, true);
+        try { window.dispatchEvent(new CustomEvent(TG_GLOBALS_ASK_EVENT, { detail: JSON.stringify(names) })); }
+        finally { window.removeEventListener(TG_GLOBALS_FOUND_EVENT, onFound, true); }
+        return found;
+    }
+    function deepSearch(request) {
+        const tokens = [];
+        function add(kind, value) { const t = kind + DEEP.TOKEN_SEPARATOR + value; if (!tokens.includes(t)) tokens.push(t); }
+        const hosts = requestList(request, 'hosts'), paths = requestList(request, 'paths');
+        const endpoints = requestList(request, 'endpoints'), markers = requestList(request, 'markers');
+        for (const address of pageAddresses()) {
+            let u;
+            try { u = new URL(address); } catch { continue; }
+            const host = u.hostname.toLowerCase(), path = u.pathname.toLowerCase(), full = address.toLowerCase();
+            for (const h of hosts) if (hostCovers(host, h)) add(DEEP_KIND.HOST, h);
+            for (const p of paths) if ((host + path).startsWith(p)) add(DEEP_KIND.PATH, p);
+            for (const e of endpoints) if (path.endsWith(e)) add(DEEP_KIND.ENDPOINT, e);
+            for (const m of markers) if (full.includes(m)) add(DEEP_KIND.MARKER, m);
+        }
+        for (const text of scriptTexts()) for (const m of markers) if (text.includes(m)) add(DEEP_KIND.MARKER, m);
+        for (const g of globalsFound(requestList(request, 'globals'))) add(DEEP_KIND.GLOBAL, g);
+        const areaKeys = { [STORAGE_AREA.LOCAL]: storageKeys(STORAGE_AREA.LOCAL), [STORAGE_AREA.SESSION]: storageKeys(STORAGE_AREA.SESSION) };
+        for (const s of requestList(request, 'storage')) {
+            const i = s.indexOf(STORAGE_SEPARATOR);
+            if (i <= 0) continue;
+            const area = s.slice(0, i), prefix = s.slice(i + 1);
+            const keys = area === STORAGE_AREA.ANY ? areaKeys[STORAGE_AREA.LOCAL].concat(areaKeys[STORAGE_AREA.SESSION]) : (areaKeys[area] || []);
+            if (prefix && keys.some((k) => k.startsWith(prefix))) add(DEEP_KIND.STORAGE, s);
+        }
+        const cookies = cookieNames();
+        for (const c of requestList(request, 'cookies')) if (cookies.includes(c)) add(DEEP_KIND.COOKIE, c);
+        return tokens;
+    }
+    function runDeepCheck(request) {
+        deepTimer = null;
+        let tokens = [];
+        try { tokens = deepSearch(request); } catch { /* never the page's problem */ }
+        if (tokens.length) forward(RULE.KNOWN_ATTACK, DETAIL_KIND.KEYS, tokens);
+    }
+    function startDeepCheck(request) {
+        if (deepStarted || !IS_TOP) return;
+        deepStarted = true;
+        function later() { if (deepTimer !== null) clearTimeout(deepTimer); deepTimer = setTimeout(() => runDeepCheck(request), DEEP.SETTLE_MS); }
+        if (document.readyState === 'complete') { later(); return; }
+        window.addEventListener('load', later, { capture: true, once: true });
+        deepTimer = setTimeout(() => runDeepCheck(request), DEEP.LOAD_WAIT_MAX_MS);   // never loads: search anyway
+    }
+
     // ── Wiring (window, capture, document_start — C47) ──
     chrome.runtime.onMessage.addListener((msg, sender) => {
-        if (sender && sender.id === chrome.runtime.id && !sender.tab && msg && msg.type === MSG_TAMPER_ARM) arm();
+        if (!sender || sender.id !== chrome.runtime.id || sender.tab || !msg) return false;
+        if (msg.type === MSG_TAMPER_ARM) arm();
+        else if (msg.type === MSG_TAMPER_DEEP_CHECK) startDeepCheck(msg.request);    // next version (deep check item 1)
         return false;
     });
     window.addEventListener('DOMContentLoaded', collectSignals, true);
@@ -437,6 +575,7 @@
     window.addEventListener('pagehide', () => {                       // release (B10)
         if (observer) { observer.disconnect(); observer = null; }
         if (recheckTimer !== null) { clearTimeout(recheckTimer); recheckTimer = null; }
+        if (deepTimer !== null) { clearTimeout(deepTimer); deepTimer = null; }       // next version (deep check)
     }, true);
     window.addEventListener('pageshow', (e) => {                      // back from the back/forward cache: watch again
         if (e.persisted && armed) startObserver();

@@ -1,14 +1,14 @@
 {
   "extension": {
-    "hash": "39d3f776be13fce9f854a4b319b2f8adf5db7ec14bbd571c5515df60333ba5b9",
-    "version": "5.1.9",
-    "files": 168,
+    "hash": "e0cfdfe7beee1a56c4d340cbd1428ab0926667aad55bcbc0fbf59e075e8828a9",
+    "version": "6.1.0",
+    "files": 173,
     "shippedPermissions": {
       "permissions": [
-        "activeTab",
         "alarms",
         "declarativeNetRequest",
         "downloads",
+        "publicSuffix",
         "scripting",
         "storage",
         "tabs",
@@ -23,13 +23,13 @@
     }
   },
   "tools": {
-    "hash": "6ad79544a20e4b696b457a0e96efacf2d974633454fb2164e0cb525ad7a97dfa",
-    "version": "5.1.9",
-    "files": 62
+    "hash": "3508b2f63432a4c6bd2f0a3951a89549954af7e939594de0dc90e90870a73046",
+    "version": "6.1.0",
+    "files": 51
   },
   "docs": {
-    "hash": "bb3f15c462947bf65d1421c38b6bb261b1fe0dbdc59d8d34ae2288ac19b52a99",
-    "version": "5.1.9",
-    "files": 12
+    "hash": "010299d9dd4e0d6244ad35c6bc6e650d992866ffd7bf871cf21ebac4cac827ce",
+    "version": "6.1.0",
+    "files": 11
   }
 }

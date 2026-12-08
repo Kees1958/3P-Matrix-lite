@@ -70,9 +70,12 @@ export const RUN_PLACE_BY_OS = Object.freeze({
 });
 
 export const PAGE_SCAM_REASONS = Object.freeze([
-  // 5.1.5 (owner, 2026-11-24): a fake "your computer is infected" page showed a lock-up trick. Red; "Go back" goes
-  // straight to a new tab (the scam page is the one to get away from; its history is often filled with itself).
-  { id: PAGE_SCAM_KIND.BROWSER_LOCKER, look: LOOK.PHISHING, leave: LEAVE.NEW_TAB, scoreSite: true, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+  // 5.1.5 (owner, 2026-11-24): a fake "your computer is infected" page showed a lock-up trick. Red.
+  // Next version (owner 2026-12-07): "Go back" walks back until another website (LEAVE.SITE) instead of opening a
+  // new tab. The scam page's history is often filled with itself, but Chrome's history-manipulation intervention
+  // makes chrome.tabs.goBack skip entries a page added without a click (tested Chrome 158: trap page with 5 entries,
+  // previous site reached in 2 steps; 6 when the user had clicked on the page). No earlier website → new tab.
+  { id: PAGE_SCAM_KIND.BROWSER_LOCKER, look: LOOK.PHISHING, leave: LEAVE.SITE, scoreSite: true, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
     title: "This page tried to lock your browser",
     intro: "Fake \u201cyour computer is infected\u201d pages trap you with endless pop-ups, full screen or a locked keyboard, then ask you to call a number or install something. Your computer is fine. Do not call, do not install anything — close this page.",
     signal: "This page tried to trap the browser — typical of a tech-support scam",

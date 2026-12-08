@@ -77,10 +77,12 @@ import { LOG_PREFIX, TAMPER_RATING, TAMPER_RATING_MIN_POINTS, TAMPER_SENSITIVE_F
          TAMPER_SCRIPT_PROVIDERS, TAMPER_SCRIPT_TYPO, TAMPER_GENERIC_INFRA_WORDS, TAMPER_GENERIC_INFRA_MIN_PARTS,
          TAMPER_DETAIL_ITEMS_MAX, TAMPER_DETAIL_TEXT_MAX, TAMPER_FRAME_HOSTS_MAX, TAMPER_DEBUG_LOG,
          TAMPER_RDAP_LOOKUPS_MAX_PER_PAGE, TAMPER_RDAP_CACHE_CAP, RDAP_YOUNG_DAYS, RDAP_RECENT_DAYS,
+         TAMPER_DNS_LOOKUPS_MAX_PER_PAGE, TAMPER_DNS_CACHE_CAP,
          TAMPER_CONTEXT_ONLY_MAX_SCORE, TAMPER_HOOK_ORIGIN, TAMPER_ORIGIN_EXTENSION_TOKEN, TAMPER_ORIGIN_FACTOR,
          TAMPER_PEER_DEST_TOKEN,
          TAMPER_SIGN_IN_ORIGIN_FACTOR, TAMPER_SIGN_IN_SERVICES, TAMPER_OWNER_COUNTRY_SUFFIX_RE } from "../data/constants.js";
-import { MSG_TAMPER_ARM } from "../data/message-types.js";
+import { MSG_TAMPER_ARM, MSG_TAMPER_DEEP_CHECK } from "../data/message-types.js";
+import { deepCheckRequest, matchAttacks } from "./known-attacks.js";      // next version: deep check (item 1)
 import { PROTECTION_KEY } from "../data/protections.js";
 import { TAMPER_RULE, TAMPER_RULES, TAMPER_RULE_BY_ID, TAMPER_PAGE_RULES, TAMPER_RULE_OF_TARGET, TAMPER_ADDED_PROPS,
          TAMPER_DETAIL, TAMPER_LAYER, TAMPER_MANY_HOOKS_MIN, TAMPER_RULE_OF_OWN_WARNING,
@@ -94,8 +96,9 @@ import * as Warnings from "./tamper-warnings.js";
 import { parseHttpUrl, registeredDomain, isInDomainList, isIpHost } from "../util/domain.js";
 import { scoreLocal } from "./site-scorer.js";
 import { TopSitesFilter } from "../lib/downloadsentinel/util/TopSitesFilter.js";   // 5.2.0 (T1/T2): "is this host popular?"
-import { checkRdap, CHECK_STATUS } from "./online-checks.js";                      // 5.2.0 (T3): domain age, reused as-is
+import { checkRdap, checkDns, CHECK_STATUS } from "./online-checks.js";            // 5.2.0 (T3): domain age; 6.1.0: DNS, reused as-is
 
+const TOP_FRAME_ID = 0;                          // next version: the deep check asks only the top frame's bridge
 export const TAMPER_PHASE = Object.freeze({ STANDBY: "standby", ENHANCED: "enhanced", COOLDOWN: "cooldown" });
 const TRANSITIONS = Object.freeze({
   [TAMPER_PHASE.STANDBY]:  Object.freeze([TAMPER_PHASE.ENHANCED]),
@@ -116,7 +119,8 @@ const REASON = Object.freeze({
 // HIDDEN_FIELD / LOCKED (5.1.3): a hidden password/card field on the page; a site locked at level 2 or more.
 // (Owner 2026-11-24: ALWAYS, SIGN and ADDRESS_SCRIPT are gone — only the four ticks and their cooldown arm a page.)
 export const ARMED_BY = Object.freeze({ SENSITIVE: "sensitive", COOLDOWN: "cooldown", ADDRESS: "address",
-                                        HIDDEN_FIELD: "hiddenField", LOCKED: "locked" });
+                                        HIDDEN_FIELD: "hiddenField", LOCKED: "locked",
+                                        DEEP_CHECK: "deepCheck" });   // next version: the site check rated the page Suspicious
 // Address matching (5.1.1): tokens are runs of letters/digits; accents (combining marks after NFD) are removed.
 const TOKEN_SPLIT_RE = /[^\p{L}\p{N}]+/u;
 const COMBINING_MARK_RE = /\p{M}+/gu;
@@ -162,6 +166,9 @@ function freshPage(rec, site) {
   rec.ownCardNumber = false;     // 5.1.2: a card-number field in the shop's own page (top page or a same-site frame)
   rec.rdapChecked = new Set();   // 5.2.0 (T3): registered domains already asked about, this page (never asked twice)
   rec.rdapLookupsLeft = TAMPER_RDAP_LOOKUPS_MAX_PER_PAGE;   // guard (B6): at most this many RDAP calls per page
+  rec.dnsChecked = new Set();    // 6.1.0: hosts already DNS-checked, this page (never asked twice)
+  rec.dnsLookupsLeft = TAMPER_DNS_LOOKUPS_MAX_PER_PAGE;     // guard (B6): at most this many DNS-checked hosts per page
+  rec.deepChecked = false;       // next version: the deep check ran on this page (once per page)
 }
 
 function watchOf(tabId, site) {
@@ -308,6 +315,7 @@ export function onHello(state, sender) {
   else if (rec.phase === TAMPER_PHASE.COOLDOWN && Date.now() < rec.cooldownUntil) arm(state, pages.tabId, rec, ARMED_BY.COOLDOWN, pages);
   else if (mode.onLocked) arm(state, pages.tabId, rec, ARMED_BY.LOCKED, pages);
   else if (mode.onWords && hasAddressWord(pages.url, pages.host)) arm(state, pages.tabId, rec, ARMED_BY.ADDRESS, pages);
+  if (siteRatedSuspect(pages)) deepCheck(state, pages.tabId, rec, pages);       // next version (deep check item 1)
   return { arm: isArmed(rec) };
 }
 
@@ -489,9 +497,13 @@ const PEER_DEST_RULES = new Set([TAMPER_RULE.PASSWORD_SENT, TAMPER_RULE.CARD_SEN
 // Destination checks: same site as the frame or the page, or a known sign-in / payment / embed host, is no finding.
 function dynamicFinding(def, detail, pages) {
   if (def.id === TAMPER_RULE.DATA_EDITED) return detail.kind === TAMPER_DETAIL.KEYS ? detail : null;
+  if (def.id === TAMPER_RULE.KNOWN_ATTACK) return knownAttackFinding(detail);       // next version (deep check item 1)
   if (detail.kind !== TAMPER_DETAIL.DEST) return null;
   if (def.id === TAMPER_RULE.SUSPICIOUS_SCRIPT) return suspiciousScriptFinding(detail, pages);   // a list of hosts
   if (def.id === TAMPER_RULE.LATE_SCRIPT) return lateScriptFinding(detail, pages);               // a list of hosts
+  // Next version (deep check item 2): the host whose script read a typed secret — the late-script filter (not this
+  // site, not built-in: payment, sign-in, fraud-prevention…, not a popular site), reused as-is.
+  if (def.id === TAMPER_RULE.FIELD_READER) return onTrustedSite(pages) ? null : lateScriptFinding(detail, pages);
   // 5.2.1 (E2): a secret sent over a WebRTC data channel to a peer with no plain address — never the own site.
   if (detail.items[0] === TAMPER_PEER_DEST_TOKEN && PEER_DEST_RULES.has(def.id)) return { kind: TAMPER_DETAIL.DEST, items: [TAMPER_PEER_DEST_TOKEN] };
   const dest = detail.items[0].toLowerCase();
@@ -610,7 +622,8 @@ const _rdapVerdicts = new Map();
 // already filtered those out before decide() is ever called for them) — never SECOND_CARD_FORM (a known payment
 // provider's own frame: its age is never informative).
 const RDAP_CANDIDATE_RULES = new Set([TAMPER_RULE.PASSWORD_SENT, TAMPER_RULE.CARD_SENT, TAMPER_RULE.FORM_CHANGED,
-  TAMPER_RULE.IBAN_SENT, TAMPER_RULE.SEED_SENT, TAMPER_RULE.SUSPICIOUS_SCRIPT, TAMPER_RULE.LATE_SCRIPT]);
+  TAMPER_RULE.IBAN_SENT, TAMPER_RULE.SEED_SENT, TAMPER_RULE.SUSPICIOUS_SCRIPT, TAMPER_RULE.LATE_SCRIPT,
+  TAMPER_RULE.FIELD_READER]);                                                       // next version (deep check item 2)
 
 let _checkRdap = checkRdap;                 // tests substitute a fake (setCheckRdapForTests) — no real network call
 export function setCheckRdapForTests(fn) { _checkRdap = typeof fn === "function" ? fn : checkRdap; }
@@ -651,10 +664,84 @@ function maybeCheckDomainAge(state, tabId, rec, pages, hosts) {
 // Tests only: forget the RDAP verdicts (memory is otherwise released by the cap).
 export function clearRdapVerdicts() { _rdapVerdicts.clear(); }
 
+// 6.1.0 (owner 2026-12-07, design doc claude/3p-matrix-design-form-data-dns-check.md) — the DNS check of the site a
+// typed secret was SENT to. Same shape as maybeCheckDomainAge: only once such a finding exists, the host checked once
+// per page and once per session and DNS choice (capped, never stored), the answer applied as an ordinary later finding
+// (decide → evaluate → Warnings.showWarning) — the first warning never waits. "Unavailable" never counts as clean.
+// Only the host leaves the browser, only to the DNS services the user chose for the site check (state.dns).
+const DNS_CANDIDATE_RULES = new Set([TAMPER_RULE.PASSWORD_SENT, TAMPER_RULE.CARD_SENT, TAMPER_RULE.IBAN_SENT, TAMPER_RULE.SEED_SENT]);
+const _dnsVerdicts = new Map();             // "host|first|second" → true (blocked) / false (not blocked or unknown)
+let _checkDns = checkDns;                   // tests substitute a fake (setCheckDnsForTests) — no real network call
+export function setCheckDnsForTests(fn) { _checkDns = typeof fn === "function" ? fn : checkDns; }
+export function clearDnsVerdicts() { _dnsVerdicts.clear(); }
+function maybeCheckDnsBlock(state, tabId, rec, pages, hosts) {
+  const dns = (state && state.dns) || {};
+  const providers = [dns.first, dns.second].filter((p) => p !== undefined && p !== null);
+  if (!providers.length) return;
+  for (const h of hosts) {
+    if (rec.dnsLookupsLeft <= 0) return;
+    if (!isValidHost(h) || isIpHost(h)) continue;         // a WebRTC peer token or an address: no DNS name to check
+    const host = h.toLowerCase();
+    if (rec.dnsChecked.has(host)) continue;
+    rec.dnsChecked.add(host);
+    const key = `${host}|${providers.join("|")}`;
+    const detail = { kind: TAMPER_DETAIL.DEST, items: [host] };
+    if (_dnsVerdicts.has(key)) {
+      if (_dnsVerdicts.get(key)) decide(state, tabId, rec, TAMPER_RULE.DNS_BLOCKED_DEST, detail, pages);
+      continue;                                           // cached: no network call, does not count against the cap
+    }
+    rec.dnsLookupsLeft--;
+    const page = rec.page;
+    Promise.all(providers.map((p) => _checkDns(p, host))).then((results) => {
+      const blocked = results.some((r) => r && r.status === CHECK_STATUS.BLOCKED);
+      _dnsVerdicts.set(key, blocked);
+      while (_dnsVerdicts.size > TAMPER_DNS_CACHE_CAP) _dnsVerdicts.delete(_dnsVerdicts.keys().next().value);   // guard
+      if (!blocked) return;
+      const rec2 = _tabs.get(tabId);
+      if (!rec2 || rec2.page !== page) return;            // the user left this page meanwhile — drop it (no history)
+      decide(state, tabId, rec2, TAMPER_RULE.DNS_BLOCKED_DEST, detail, pages);
+    }).catch(() => { /* unavailable: adds nothing, never a false "clean" */ });
+  }
+}
+
+// ── Next version (owner 2026-12-08, deep check item 1) — the deep check on suspicion ──
+// Started ONCE per page (rec.deepChecked) when the page is already Suspicious: this page's tamper rating reached
+// Suspicious (evaluate), or the site check rated this page's site Suspicious or worse and the user is on it anyway
+// (onHello; the verdict comes from the badge's risk record — setSiteRiskSource). A page not yet watched closely is
+// armed first (ARMED_BY.DEEP_CHECK): only a watched page's reports count, and a suspicious site deserves the closer
+// watching anyway. The top frame's bridge searches the page after it loaded and reports tgKnownAttack with the
+// values it found; knownAttackFinding names the attacks (core/known-attacks.js). Never on page load of an ordinary
+// page; nothing stored.
+function noSiteRisk() { return null; }
+let _siteRiskOf = noSiteRisk;                   // background.js: Badge.getRisk — { site, severity } or null
+export function setSiteRiskSource(fn) { _siteRiskOf = typeof fn === "function" ? fn : noSiteRisk; }
+function siteRatedSuspect(pages) {
+  let risk = null;
+  try { risk = _siteRiskOf(pages.tabId); } catch { return false; }
+  return !!risk && risk.site === pages.site && risk.severity !== SEVERITY.NONE;
+}
+// Owner 2026-12-08: neither deep-check sign on a page of a site on the built-in whitelist (data/builtin-domains.js).
+function onTrustedSite(pages) { return isInDomainList(pages.host, BUILTIN_ALL); }
+function deepCheck(state, tabId, rec, pages) {
+  if (rec.deepChecked || onTrustedSite(pages)) return;
+  rec.deepChecked = true;                        // set first: arm() → evaluate() comes back here
+  if (!isArmed(rec)) arm(state, tabId, rec, ARMED_BY.DEEP_CHECK, pages);
+  if (!isArmed(rec)) return;
+  debugLog("deep check started", { page: pages.host, rating: rec.rating });
+  chrome.tabs.sendMessage(tabId, { type: MSG_TAMPER_DEEP_CHECK, request: deepCheckRequest() }, { frameId: TOP_FRAME_ID })
+    .catch(() => { /* the page went away */ });
+}
+function knownAttackFinding(detail) {
+  if (detail.kind !== TAMPER_DETAIL.KEYS) return null;
+  const names = matchAttacks(detail.items);
+  return names.length ? { kind: TAMPER_DETAIL.KEYS, items: names } : null;
+}
+
 function decide(state, tabId, rec, rule, detail, pages) {
   record(rec, rule, detail, pages);
   evaluate(state, tabId, rec, pages);
   if (RDAP_CANDIDATE_RULES.has(rule) && detail.kind === TAMPER_DETAIL.DEST) maybeCheckDomainAge(state, tabId, rec, pages, detail.items);
+  if (DNS_CANDIDATE_RULES.has(rule) && detail.kind === TAMPER_DETAIL.DEST) maybeCheckDnsBlock(state, tabId, rec, pages, detail.items);   // 6.1.0
 }
 
 // `withOwn` false (issue 3): leave out the findings whose protection gave its own warning — they never open a window.
@@ -708,6 +795,7 @@ function evaluate(state, tabId, rec, pages) {
   rec.score = scoreOf(rec, true);
   rec.rating = ratingOf(rec.score);
   rec.warnRating = ratingOf(scoreOf(rec, false));
+  if (isArmed(rec) && rec.rating >= TAMPER_RATING.SUSPICIOUS) deepCheck(state, tabId, rec, pages);   // next version
   const exception = isAllowedFor(state, ALLOW_CATEGORY.TAMPER, pages.site);
   _markSink(tabId, isArmed(rec) && !exception ? rec.rating : TAMPER_RATING.LOW);   // the badge: full rating
   if (!isArmed(rec) || rec.warnRating === TAMPER_RATING.LOW) {                // recorded only (counts once armed)

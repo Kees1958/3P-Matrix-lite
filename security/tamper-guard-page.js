@@ -20,6 +20,8 @@
  *   5.1.3: the outgoing-data parts below start only once a password, card number or IBAN is typed (or filled in) on
  *   the armed page — a skimmer has nothing to send before that, and a page without such input gets no fetch wrapper at
  *   all (a site's own failing fetch() is then never filed under this script by the browser).
+ *   • tgFieldReader (next version): the `value` getter of input fields notes which script (by its host) reads a
+ *     typed password, card number or IBAN — see watchFieldReaders. Reading is not sending: a small sign.
  *   • tgPasswordSent / tgCardSent: outer wrappers on fetch, XMLHttpRequest open/send, sendBeacon and WebSocket send
  *     look, BEFORE handing the call on, whether the address or body contains what is in a password field or a card
  *     field right now (raw, URL-encoded or base64). 5.1.2: also the ADDRESS of an image, script, frame or link set by
@@ -97,7 +99,8 @@
         INPUT_HOOKS: 'tgInputHooks', STORAGE_HOOKS: 'tgStorageHooks',
         DATA_EDITED: 'tgDataEdited', PASSWORD_SENT: 'tgPasswordSent', CARD_SENT: 'tgCardSent',
         IBAN_SENT: 'tgIbanSent',                                 // 5.1.3
-        SEED_SENT: 'tgSeedSent'                                  // 5.1.4
+        SEED_SENT: 'tgSeedSent',                                 // 5.1.4
+        FIELD_READER: 'tgFieldReader'                            // next version (deep check item 2)
     });
     const STATIC_TARGETS = Object.freeze({
         tgDataParsing: ['JSON.parse', 'JSON.stringify', 'Response.prototype.json', 'Response.prototype.text'],
@@ -124,6 +127,19 @@
     const MAX_BODY_CHARS = 262144;            // request address + body text inspected (256 KiB)
     const MAX_SECRET_FIELDS = 20;             // password/card fields read per request
     const MIN_PASSWORD_CHARS = 4;             // shorter field contents are not looked for (too common)
+    // Next version (owner 2026-12-08, deep check item 2) — who reads a typed password, card number or IBAN
+    // (watchFieldReaders). Both caps are per page; the getter costs one type check per read once they are used up.
+    const FIELD_READER_LIMITS = Object.freeze({
+        HOSTS_MAX: 8,                         // distinct reading hosts reported (the service worker filters them)
+        TRACES_MAX: 200                       // reads of a secret-holding field traced to their script (stack capture)
+    });
+    const INPUT_VALUE_TARGET = 'HTMLInputElement.prototype.value';   // the one getter watched (a STATIC_TARGETS name)
+    // Next version (deep check item 1) — the bridge asks which window globals exist (names of known-attack signs);
+    // event names = security/tamper-guard-bridge.js. Names only: a property is never read.
+    const TG_GLOBALS_ASK_EVENT = '3pmcf-tg-globals-ask';
+    const TG_GLOBALS_FOUND_EVENT = '3pmcf-tg-globals-found';
+    const GLOBALS_ASKED_MAX = 50;             // names looked up per question (guard)
+    const GLOBAL_NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
     // 5.1.3 — when the outgoing-data check starts: the first of these events on a field holding a secret (armed pages)
     const SECRET_INPUT_EVENTS = Object.freeze(['input', 'change']);
     const RESOURCE_ENTRY_TYPE = 'resource';   // PerformanceObserver: every address the page loads (img, script, css url(), fetch…)
@@ -379,6 +395,10 @@
     let afterLoadTimer = null;
     let outgoingStarted = false;                       // 5.1.3: the outgoing-data check runs (once per page)
     let resourceObserver = null;                       // 5.1.3: released on pagehide
+    const fieldReaders = new SetCtor();                // next version: hosts already reported as field readers
+    let fieldReaderHostsLeft = FIELD_READER_LIMITS.HOSTS_MAX;
+    let fieldReaderTracesLeft = FIELD_READER_LIMITS.TRACES_MAX;
+    let fieldReadersWatched = false;                   // the getter is replaced at most once per page
 
     function holderOf(path) {                            // 'XMLHttpRequest.prototype' → that object, via descriptors only
         const parts = apply(strSplit, path, [PATH_SEPARATOR]);
@@ -1255,6 +1275,65 @@
             return isCardValue(v) || isIbanValue(v) || !!seedWordsOf(v) || seedPhrases().length > 0;   // 5.1.4
         } catch { return false; }
     }
+    // Next version (owner 2026-12-08, deep check item 2) — which script reads a field holding a secret. Installed once
+    // the outgoing-data check starts (an armed page with a typed secret), and only while `value` of input fields is
+    // still the browser's own: the getter becomes ours, calls the original first and returns exactly what it returned
+    // (C53); the setter stays the original. A read of a password (≥ MIN_PASSWORD_CHARS), a card/IBAN field with a
+    // value, or a card number/IBAN typed anywhere is traced to its script (callerOrigin, ≤ TRACES_MAX per page); a
+    // host other than the page's own is reported once (≤ HOSTS_MAX). Unknown, extension and own-host reads are not.
+    // Own code reads values through the saved getters only, so it never shows up here. No value ever leaves.
+    function isSecretInput(el, v) {
+        if (typeof v !== 'string' || !v) return false;
+        if (apply(inputTypeGet, el, []) === 'password') return v.length >= MIN_PASSWORD_CHARS;
+        if (apply(elementMatches, el, [CARD_SELECTOR]) || apply(elementMatches, el, [IBAN_SELECTOR])) return true;
+        return isCardValue(v) || isIbanValue(v);
+    }
+    function noteFieldReader(el, v) {
+        if (fieldReaderTracesLeft <= 0 || fieldReaderHostsLeft <= 0 || !isSecretInput(el, v)) return;
+        fieldReaderTracesLeft--;
+        const from = callerOrigin();
+        if (!from || from === ORIGIN_EXTENSION || from === pageHost() || apply(setHas, fieldReaders, [from])) return;
+        apply(setAdd, fieldReaders, [from]);
+        fieldReaderHostsLeft--;
+        report(RULE.FIELD_READER, 'dest', [from]);
+    }
+    function watchFieldReaders() {
+        if (fieldReadersWatched) return;
+        fieldReadersWatched = true;
+        const base = baseline[INPUT_VALUE_TARGET];
+        if (!base || apply(setHas, reported, [INPUT_VALUE_TARGET])) return;     // already replaced: tgInputHooks says so
+        const holder = base.holder;
+        const desc = getOwnPropertyDescriptor(holder, base.prop);
+        if (!desc || !sameDescriptor(desc, base.desc) || typeof desc.get !== 'function' || !desc.configurable) return;
+        const originalGet = desc.get;
+        defineProperty(holder, base.prop, { __proto__: null, enumerable: desc.enumerable, configurable: true, set: desc.set,
+            get: function() {
+                const v = apply(originalGet, this, []);                       // a wrong receiver throws, as before
+                try { noteFieldReader(this, v); } catch { /* never the page's problem */ }
+                return v;
+            } });
+        base.desc = getOwnPropertyDescriptor(holder, base.prop);          // the accessor is ours: not a static finding
+    }
+    // Next version (deep check item 1): answers the bridge's question at once — which of the asked names are own
+    // properties of this window (descriptor lookup only: no getter runs; ≤ GLOBALS_ASKED_MAX per question). Every
+    // question is answered, so a page asking first cannot use the answer up; a page faking one only rates itself higher.
+    function onGlobalsAsk(e) {
+        if (isInheritedFrame) return;
+        let names;
+        try { names = apply(jsonParse, JSONObj, [apply(eventDetailGet, e, [])]); } catch { return; }
+        if (!ArrayIsArray(names)) return;
+        const found = [];
+        for (let i = 0; i < names.length && i < GLOBALS_ASKED_MAX; i++) {
+            const n = names[i];
+            if (typeof n !== 'string' || !apply(reTest, GLOBAL_NAME_RE, [n])) continue;
+            try { if (getOwnPropertyDescriptor(globalObj, n)) apply(arrPush, found, [n]); } catch { /* not readable */ }
+        }
+        let detail;
+        const quoted = [];
+        for (let i = 0; i < found.length; i++) apply(arrPush, quoted, [quote(found[i])]);
+        try { detail = '[' + apply(arrJoin, quoted, [',']) + ']'; } catch { return; }
+        try { apply(dispatch, globalObj, [new CustomEventCtor(TG_GLOBALS_FOUND_EVENT, { __proto__: null, detail })]); } catch { /* ignore */ }
+    }
     function anySecretOnPage() {
         return fieldValues(PASSWORD_SELECTOR, MAX_SECRET_FIELDS).length > 0 || cardValues().length > 0 || ibanValues().length > 0 ||
                seedPhrases().length > 0;                                                                   // 5.1.4
@@ -1264,6 +1343,7 @@
         outgoingStarted = true;
         for (let i = 0; i < SECRET_INPUT_EVENTS.length; i++) apply(removeListener, globalObj, [SECRET_INPUT_EVENTS[i], onSecretInput, true]);
         try { armOutgoing(); } catch { /* never the page's problem */ }
+        try { watchFieldReaders(); } catch { /* never the page's problem */ }   // next version (deep check item 2)
         startResourceWatch();
         tellChildren(TG_OUTGOING_EVENT);                                  // 5.2.1 (E3)
     }
@@ -1295,6 +1375,7 @@
     snapshot();
     startAddressWatch();                                             // 5.1.2: wraps nothing on an ordinary address
     apply(addListener, globalObj, [TG_ARM_EVENT, arm, true]);
+    apply(addListener, globalObj, [TG_GLOBALS_ASK_EVENT, onGlobalsAsk, true]);   // next version (deep check item 1)
     // 5.2.1 (E3): a blank frame of this window asks; a blank frame itself asks its host window and listens for the start.
     apply(addListener, globalObj, [TG_CHILD_EVENT, onChildHello, true]);
     apply(addListener, globalObj, [TG_OUTGOING_EVENT, () => { if (armed) startOutgoing(); }, true]);

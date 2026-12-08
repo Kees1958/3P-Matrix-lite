@@ -1,5 +1,5 @@
 /* ── ui/download-warning.css — warnRiskyDownloads warning page (DownloadSentinel layout, 3P Matrix theme) ──
-   1. Tokens (risk colours = DownloadSentinel's, so the page reads the same as in DS)
+   1. Tokens (risk colours = DownloadSentinel's, in ui/theme.css since 6.0.0)
    2. Page + banner
    3. Card, boxes, lists
    4. Risk classes + score bar
@@ -10,13 +10,7 @@
 /* 1. Tokens ──────────────────────────────────────────────────────────────── */
 :root {
   --dw-page:         rgb(179, 38, 30);   /* replaced at runtime by the Options colour (state.downloads.warningColor) */
-  --risk-safe:       #34D399;
-  --risk-questionable: #60A5FA;
-  --risk-suspicious: #FBBF24;
-  --risk-malicious:  #EF4444;
-  --risk-unknown:    var(--bright);
-  --track:           #0B0F17;
-  --vt-accent:       #F3BA22;            /* link in the VirusTotal-key hint (DownloadSentinel's yellow) */
+  --risk-unknown:    var(--bright);      /* the other risk colours, the bar track and the VT link: ui/theme.css (6.0.0) */
 }
 
 /* 2. Page + banner ───────────────────────────────────────────────────────── */
@@ -27,11 +21,11 @@ body { min-height: 100vh; display: flex; flex-direction: column; background: var
 
 /* 3. Card, boxes, lists ──────────────────────────────────────────────────── */
 .dw-content { flex: 1; display: flex; align-items: center; justify-content: center; padding: 16px; }
-.dw-card { width: 100%; max-width: 600px; background: var(--bg); border: 1px solid var(--border-2); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35); }
+.dw-card { width: 100%; max-width: 600px; background: var(--bg); border: 1px solid var(--border-2); border-radius: 10px; padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 40px var(--shadow); }
 h1 { margin: 0; font-size: 20px; line-height: 1.25; color: var(--risk-questionable); transition: color 0.3s ease; }
 .dw-subtitle { margin: 0; line-height: 1.5; font-size: 13px; }
 .dw-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
-.dw-label { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--yellow); }
+.dw-label { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--title); }
 .dw-value { color: var(--block); word-break: break-all; font-size: 13px; }
 .dw-prominent { font-family: var(--font); font-size: 14px; font-weight: 700; word-break: normal; }
 .dw-list { margin: 0; padding-left: 18px; color: var(--bright); font-family: var(--mono); font-size: 12px; line-height: 1.5; }

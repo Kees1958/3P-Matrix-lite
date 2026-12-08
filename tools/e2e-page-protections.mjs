@@ -165,6 +165,23 @@ function buildPages(port) {
   "/clickfix-hostile": `<!doctype html><title>verify</title><button id="go">I am human</button>
     <script>${STOP_EVENT(EVENT.CLICKFIX)}
       document.getElementById("go").onclick = () => navigator.clipboard.writeText(${JSON.stringify(CLICKFIX_PAYLOAD)}).catch(() => {});</script>`,
+  // next version (owner 2026-12-07): the copy routes the guard used to miss — the page's own copy listener filling the
+  // clipboard (setData), a selected hidden textarea copied with execCommand('copy'), and a tiny see-through blank frame
+  // given focus (tested in Chrome 158: a hidden frame copies nothing; a focused tiny one copies the command — one made in
+  // the same click needs a short pause first — without it, or at 1 ms now and then, Chrome copies nothing; 50 ms is reliable).
+  "/clickfix-setdata": `<!doctype html><title>verify</title><button id="go">I am human</button>
+    <script>document.addEventListener("copy", (e) => { e.clipboardData.setData("text/plain", ${JSON.stringify(CLICKFIX_PAYLOAD)}); e.preventDefault(); });
+      document.getElementById("go").onclick = () => document.execCommand("copy");</script>`,
+  "/clickfix-textarea": `<!doctype html><title>verify</title><button id="go">I am human</button>
+    <script>document.getElementById("go").onclick = () => { const t = document.createElement("textarea");
+      t.value = ${JSON.stringify(CLICKFIX_PAYLOAD)}; t.style.cssText = "position:fixed;left:-9999px"; document.body.append(t); t.select(); document.execCommand("copy"); };</script>`,
+  "/clickfix-blankframe": `<!doctype html><title>verify</title><button id="go">I am human</button>
+    <script>document.getElementById("go").onclick = () => { const f = document.createElement("iframe"); f.style.cssText = "width:2px;height:2px;opacity:0"; document.body.append(f);
+      const d = f.contentDocument; setTimeout(() => { const t = d.createElement("textarea"); t.value = ${JSON.stringify(CLICKFIX_PAYLOAD)}; d.body.append(t);
+      f.contentWindow.focus(); t.focus(); t.select(); d.execCommand("copy"); }, 50); };</script>`,
+  "/clickfix-blankframe-later": `<!doctype html><title>verify</title><iframe id="f" style="width:2px;height:2px;opacity:0"></iframe><button id="go">I am human</button>
+    <script>document.getElementById("go").onclick = () => { const d = window[0].document; const t = d.createElement("textarea");
+      t.value = ${JSON.stringify(CLICKFIX_PAYLOAD)}; d.body.append(t); window[0].focus(); t.focus(); t.select(); d.execCommand("copy"); };</script>`,
   "/checkout": `<!doctype html><title>checkout</title><script src="${other(FAKE_PIXEL_PATH)}"></script><p>pay`,
   "/checkout-hostile": `<!doctype html><title>checkout</title><script>${STOP_EVENT(EVENT.SKIMMER)}</script>
     <script src="${other(FAKE_PIXEL_PATH)}"></script><p>pay`,
@@ -501,6 +518,10 @@ try {
   for (const [what, path, kind, click] of [
     ["ClickFix", "/clickfix", PS.PAGE_SCAM_KIND.CLICK_FIX, true],
     ["ClickFix, page stops the event", "/clickfix-hostile", PS.PAGE_SCAM_KIND.CLICK_FIX, true],
+    ["ClickFix via the page's own copy listener (setData)", "/clickfix-setdata", PS.PAGE_SCAM_KIND.CLICK_FIX, true],
+    ["ClickFix via a selected textarea and execCommand('copy')", "/clickfix-textarea", PS.PAGE_SCAM_KIND.CLICK_FIX, true],
+    ["ClickFix via a blank same-site frame", "/clickfix-blankframe", PS.PAGE_SCAM_KIND.CLICK_FIX, true],
+    ["ClickFix via a blank same-site frame made earlier (reached as window[0])", "/clickfix-blankframe-later", PS.PAGE_SCAM_KIND.CLICK_FIX, true],
     ["payment skimmer", "/checkout", PS.PAGE_SCAM_KIND.PAYMENT_SKIMMER, false],
     ["payment skimmer, page stops the event", "/checkout-hostile", PS.PAGE_SCAM_KIND.PAYMENT_SKIMMER, false]
   ]) {

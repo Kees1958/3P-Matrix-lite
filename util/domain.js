@@ -4,12 +4,14 @@
 // Suffix List module — no second, hand-rolled suffix table.
 //
 // Public interface:
+//   isValidHost(h)             — lower-case DNS host name check (6.0.0: moved here from data/state-storage.js)
 //   parseHttpUrl(url)          — { url, host, protocol, port, pathname } or null for non-http(s)
 //   registeredDomain(host)     — "www.bbc.co.uk" → "bbc.co.uk" (host itself if unknown); 4.4.5: a
 //                                shared-hosting suffix (data/constants.js SHARED_HOSTING_SUFFIXES) counts as a
 //                                public suffix — "acme-my.sharepoint.com" → "acme-my.sharepoint.com"
 //   chromeSite(host)           — the PSL-only registered domain: what Chrome's own "third party" test uses
 //                                (so rule replay matches DNR; registeredDomain() is for OUR locks/scoring)
+//   hostChain(host) / hostDepth(host) — the host and its parents up to its registered domain (matrix priority)
 //   tldOf(host)                — last label
 //   isIpHost(host)             — IPv4 dotted quad or bracketed/plain IPv6
 //   isPrivateHost(host)        — loopback / private / link-local / *.local etc.
@@ -19,10 +21,13 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { UrlUtils } from "../lib/downloadsentinel/util/UrlUtils.js";
-import { PRIVATE_HOST_SUFFIXES, SHARED_HOSTING_SUFFIXES } from "../data/constants.js";
+import { PRIVATE_HOST_SUFFIXES, SHARED_HOSTING_SUFFIXES, MATRIX_DEPTH_MAX } from "../data/constants.js";
 import { PRIVATE_IPV4_BLOCKS } from "../data/network-data.js";
 
 const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+const HOST_RE = /^(?=.{1,253}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+export function isValidHost(h) { return typeof h === "string" && HOST_RE.test(h); }
 
 export function parseHttpUrl(url) {
   let u;
@@ -61,6 +66,24 @@ export function registeredDomain(host) {
   if (isIpHost(host)) return host;
   return sharedHostingDomain(host) || chromeSite(host);
 }
+
+// 6.0.0 (matrix rules, from 3D Matrix): the host and its parents up to its registered domain — "a.b.example.com" →
+// [a.b.example.com, b.example.com, example.com]; capped at MATRIX_DEPTH_MAX (guard). hostDepth = their number
+// (registered domain = 1): the matrix priority of a rule on that host (core/rule-builder.js).
+export function hostChain(host) {
+  const site = registeredDomain(host);
+  const chain = [];
+  let h = host;
+  while (h && chain.length < MATRIX_DEPTH_MAX) {
+    chain.push(h);
+    if (h === site) break;
+    const i = h.indexOf(".");
+    if (i === -1) break;
+    h = h.slice(i + 1);
+  }
+  return chain;
+}
+export function hostDepth(host) { return hostChain(host).length; }
 
 export function tldOf(host) {
   if (!host || isIpHost(host)) return "";

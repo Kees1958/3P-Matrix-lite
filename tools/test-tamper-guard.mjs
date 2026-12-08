@@ -111,8 +111,10 @@ ok("page script ORIGIN_EXTENSION = TAMPER_ORIGIN_EXTENSION_TOKEN (5.2.0, FP1)",
   ok("page script WORKER_CHANNELS = SECRET_TO_WORKER.sinks (E4)", JSON.stringify(Object.values(constIn(page, "WORKER_CHANNELS"))) ===
      JSON.stringify(R.TAMPER_RULE_BY_ID[R.TAMPER_RULE.SECRET_TO_WORKER].sinks), constIn(page, "WORKER_CHANNELS"));
   const P2 = await load("data/protections.js");
-  ok("only the tamper protection reaches blank frames (inheritedFrames, E3)",
-     P2.PROTECTIONS.filter((p) => p.inheritedFrames).map((p) => p.key).join() === P2.PROTECTION_KEY.WATCH_TAMPER_SENSITIVE);
+  // 6.1.0 (owner 2026-12-07): Scam protection reaches blank frames too (ClickFix from a blank frame).
+  ok("only the tamper and scam protections reach blank frames (inheritedFrames, E3; scam 6.1.0)",
+     P2.PROTECTIONS.filter((p) => p.inheritedFrames).map((p) => p.key).sort().join() ===
+     [P2.PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, P2.PROTECTION_KEY.ENABLE_SCAM_PROTECTION].sort().join());
 }
 ok("bridge MAX_FRAME_HOSTS = TAMPER_FRAME_HOSTS_MAX", numIn(bridge, "MAX_FRAME_HOSTS") === C.TAMPER_FRAME_HOSTS_MAX);
 ok("bridge MAX_SCRIPT_HOSTS = TAMPER_SCRIPT_HOSTS_MAX (5.1.2)", numIn(bridge, "MAX_SCRIPT_HOSTS") === C.TAMPER_SCRIPT_HOSTS_MAX);
@@ -797,6 +799,131 @@ const ownRule = (k) => R.TAMPER_RULE_OF_OWN_WARNING[k];
   const ui = read("ui/protections.js");
   ok("the list's heading (issue 5)", ui.includes(`const TAMPER_LIST_HEAD = "Signs of tampering — points add up to the page's risk rating";`) &&
      /head\.textContent = TAMPER_LIST_HEAD/.test(ui));
+}
+
+{ // 6.1.0 (owner 2026-12-07) — the DNS check of the site a typed secret was sent to: a fake checkDns, no network
+  const DNS_TAB = 77;
+  const blockedHost = "collector.dns-blocked.example";
+  const calls = [];
+  G.clearDnsVerdicts();
+  G.setCheckDnsForTests(async (provider, host) => { calls.push(host); return { status: host === blockedHost ? "blocked" : "allowed" }; });
+  const s = stateAt(C.LEVEL.MILD);
+  G.onHello(s, sender(DNS_TAB, PAY));
+  G.onReport(s, report(T.CARD_SENT, D.DEST, [blockedHost]), sender(DNS_TAB, PAY));
+  ok("6.1.0: the sent-data finding opens at once (the DNS check never delays it)", eventsFor(DNS_TAB).some((e) => e.rule === T.CARD_SENT) &&
+     !eventsFor(DNS_TAB).some((e) => e.rule === T.DNS_BLOCKED_DEST));
+  await new Promise((r) => setTimeout(r, 0));
+  ok("6.1.0: a DNS-blocked receiving site arrives as a later finding", eventsFor(DNS_TAB).some((e) => e.rule === T.DNS_BLOCKED_DEST));
+  const n = calls.length;
+  G.onReport(s, report(T.PASSWORD_SENT, D.DEST, [blockedHost]), sender(DNS_TAB, PAY));
+  ok("6.1.0: a host is checked once per page", calls.length === n);
+  G.onReport(s, report(T.IBAN_SENT, D.DEST, ["clean-receiver.example"]), sender(DNS_TAB, PAY));
+  await new Promise((r) => setTimeout(r, 0));
+  ok("6.1.0: a clean answer adds nothing", eventsFor(DNS_TAB).filter((e) => e.rule === T.DNS_BLOCKED_DEST).length === 1);
+  ok("6.1.0: the DNS rule is service-worker derived, never reported by a page", R.TAMPER_DERIVED_RULES.includes(T.DNS_BLOCKED_DEST) &&
+     !R.TAMPER_PAGE_RULES.includes(T.DNS_BLOCKED_DEST));
+  G.releaseTab(DNS_TAB);
+  G.setCheckDnsForTests(null);
+  G.clearDnsVerdicts();
+}
+
+{ // Next version (owner 2026-12-08, deep check item 2) — another site's script read a typed secret
+  const FR_TAB = 78;
+  const reader = "cdn.field-reader.example";
+  const def = R.TAMPER_RULE_BY_ID[T.FIELD_READER];
+  ok("field reader: a page rule, a destination sign, not context", R.TAMPER_PAGE_RULES.includes(T.FIELD_READER) &&
+     def.layer === R.TAMPER_LAYER.DYNAMIC && !def.context);
+  ok("field reader: never Suspicious alone, even × the payment factor",
+     Math.round(def.points * C.TAMPER_SENSITIVE_FACTOR) < C.TAMPER_RATING_MIN_POINTS[RT.SUSPICIOUS]);
+  const ages = [];
+  G.clearRdapVerdicts();
+  G.setCheckRdapForTests(async (site) => { ages.push(site); return { status: "allowed", ageDays: 3 }; });
+  const s = stateAt(C.LEVEL.HIGH);
+  G.onHello(s, sender(FR_TAB, WATCHED));
+  const before = windows.length;
+  G.onReport(s, report(T.FIELD_READER, D.DEST, ["cdn.news.example"]), sender(FR_TAB, WATCHED));
+  G.onReport(s, report(T.FIELD_READER, D.DEST, ["forter.com"]), sender(FR_TAB, WATCHED));
+  G.onReport(s, report(T.FIELD_READER, D.DEST, [B.BUILTIN_SIGN_IN[0]]), sender(FR_TAB, WATCHED));
+  ok("field reader: own site, fraud-prevention and sign-in providers are no finding", !eventsFor(FR_TAB).some((e) => e.rule === T.FIELD_READER));
+  G.onReport(s, report(T.FIELD_READER, D.DEST, [reader]), sender(FR_TAB, WATCHED));
+  ok("field reader: an unknown host is a finding", eventsFor(FR_TAB).some((e) => e.rule === T.FIELD_READER));
+  ok("field reader: alone it opens no window, even at level High", riskOf(FR_TAB).rating < RT.SUSPICIOUS && windows.length === before, riskOf(FR_TAB));
+  await new Promise((r) => setTimeout(r, 0));
+  ok("field reader: its host gets the domain-age lookup", ages.includes("field-reader.example") &&
+     eventsFor(FR_TAB).some((e) => e.rule === T.YOUNG_DOMAIN), ages);
+  ok("field reader + a newly registered domain: Suspicious or higher", riskOf(FR_TAB).rating >= RT.SUSPICIOUS, riskOf(FR_TAB));
+  G.releaseTab(FR_TAB);
+  const FR_TRUSTED = 9106, trusted = B.BUILTIN_PAYMENT.find((h) => h.split(".").length === 2) || B.BUILTIN_PAYMENT[0];
+  G.onHello(s, sender(FR_TRUSTED, `https://${trusted}/pay`));
+  G.onReport(s, report(T.FIELD_READER, D.DEST, [reader]), sender(FR_TRUSTED, `https://${trusted}/pay`));
+  ok("field reader: no finding on a page of a whitelisted site", !eventsFor(FR_TRUSTED).some((e) => e.rule === T.FIELD_READER));
+  G.releaseTab(FR_TRUSTED);
+  G.setCheckRdapForTests(null);
+  G.clearRdapVerdicts();
+  const pageSrc = read(PAGE_SCRIPT);
+  ok("page script: the field-reader watch starts with the outgoing check, after the type check, capped",
+     /try \{ watchFieldReaders\(\); \}/.test(pageSrc) && /const FIELD_READER_LIMITS = Object\.freeze\(/.test(pageSrc) &&
+     /fieldReaderTracesLeft <= 0 \|\| fieldReaderHostsLeft <= 0 \|\| !isSecretInput\(el, v\)/.test(pageSrc));
+}
+
+{ // Next version (owner 2026-12-08, deep check item 1) — known-attack signs, searched only on a Suspicious page
+  const KA = await load("core/known-attacks.js");
+  const KS = await load("data/known-attack-signs.js");
+  const deepSent = (tabId) => sent.filter((m) => m.tabId === tabId && m.msg.type === M.MSG_TAMPER_DEEP_CHECK);
+  const def = R.TAMPER_RULE_BY_ID[T.KNOWN_ATTACK];
+  ok("deep check: a page rule, keys detail, High on its own", R.TAMPER_PAGE_RULES.includes(T.KNOWN_ATTACK) &&
+     G.ratingOf(def.points) === RT.HIGH && !def.context);
+  ok("deep check: the bridge's message type and token separator are the service worker's",
+     read(BRIDGE_SCRIPT).includes(`const MSG_TAMPER_DEEP_CHECK = '${M.MSG_TAMPER_DEEP_CHECK}';`) &&
+     read(BRIDGE_SCRIPT).includes(`TOKEN_SEPARATOR: '${KA.DEEP_TOKEN_SEPARATOR}'`));
+  // the matcher
+  const optim = KS.KNOWN_ATTACKS.find((a) => a.id === "optimjack");
+  ok("matcher: one host is enough", KA.matchAttacks(["host 1688360.cc"])[0] === optim.name);
+  ok("matcher: one global alone is not", KA.matchAttacks(["global _k7"]).length === 0);
+  ok("matcher: the removed weak signs are gone (_cc, cc_ — cookie consent uses them)", KA.matchAttacks(["global _k7", "global _cc", "storage session:cc_"]).length === 0);
+  ok("matcher: two different globals together are", KA.matchAttacks(["global _k7", "global _qxc"])[0] === optim.name);
+  ok("matcher: the same sign twice counts once", KA.matchAttacks(["global _k7", "global _k7"]).length === 0);
+  ok("matcher: values the request does not hold are ignored", KA.matchAttacks(["host evil.example", "marker x", 3, null]).length === 0);
+  const hidden = btoa("https://1688360.cc/track.js").toLowerCase();
+  const form = KA.deepCheckRequest().markers.find((m) => hidden.includes(m));
+  ok("matcher: a host hidden in base64 is a marker of that host", !!form && KA.matchAttacks([`marker ${form}`])[0] === optim.name);
+  ok("request: every value of every attack is asked for", KS.KNOWN_ATTACKS.every((a) => a.signs.every(([k, v]) =>
+     Object.values(KA.deepCheckRequest()).some((list) => list.includes(v)))));
+  ok("a weak host (weight 1) alone does not match", KA.matchAttacks(["host bsc-testnet-rpc.publicnode.com"]).length === 0);
+  // the trigger: a tamper rating of Suspicious
+  const DT = 9101;
+  const s = stateAt(C.LEVEL.MILD);
+  G.onHello(s, sender(DT, WATCHED));
+  ok("deep check: not on an ordinary watched page", deepSent(DT).length === 0);
+  G.onReport(s, report(T.DATA_EDITED, D.KEYS, ["price"]), sender(DT, WATCHED));        // High: Suspicious or more
+  ok("deep check: starts once the page's rating is Suspicious, to the top frame", deepSent(DT).length === 1 &&
+     Array.isArray(deepSent(DT)[0].msg.request.hosts));
+  G.onReport(s, report(T.DATA_EDITED, D.KEYS, ["balance"]), sender(DT, WATCHED));
+  ok("deep check: once per page", deepSent(DT).length === 1);
+  G.onReport(s, report(T.KNOWN_ATTACK, D.KEYS, ["global _k7", "global _qxc", "host made-up.example"]), sender(DT, WATCHED));
+  const ka = eventsFor(DT).find((e) => e.rule === T.KNOWN_ATTACK);
+  ok("deep check: the answer names the attack (and only that)", !!ka && ka.items.length === 1 && ka.items[0] === optim.name, ka);
+  G.releaseTab(DT);
+  const DT2 = 9102;
+  G.onReport(s, report(T.KNOWN_ATTACK, D.KEYS, ["global _k7"]), sender(DT2, PAY));
+  ok("deep check: a page not watched closely cannot report it", !eventsFor(DT2).some((e) => e.rule === T.KNOWN_ATTACK));
+  G.releaseTab(DT2);
+  // the trigger: the site check rated this site Suspicious (the badge's risk record)
+  const DT3 = 9103, SUSPECT_URL = "https://odd-shop.example/home";
+  G.setSiteRiskSource((tabId) => tabId === DT3 ? { site: "odd-shop.example", severity: C.SEVERITY.SUSPECT } : null);
+  const helloDT3 = G.onHello(s, sender(DT3, SUSPECT_URL));
+  ok("deep check: a site rated Suspicious is armed and searched at hello", helloDT3.arm === true &&
+     deepSent(DT3).length === 1 && armedFor(DT3), { helloDT3, sent: sent.filter((m) => m.tabId === DT3).map((m) => m.msg.type) });
+  const DT4 = 9104;
+  G.setSiteRiskSource((tabId) => tabId === DT4 ? { site: "other-site.example", severity: C.SEVERITY.SUSPECT } : null);
+  G.onHello(s, sender(DT4, SUSPECT_URL));
+  ok("deep check: a verdict about another site does not count", deepSent(DT4).length === 0);
+  const DT5 = 9105, trustedHost = B.BUILTIN_ALL.find((h) => h.split(".").length === 2 && !B.BUILTIN_PAYMENT.includes(h));
+  G.setSiteRiskSource((tabId) => tabId === DT5 ? { site: trustedHost, severity: C.SEVERITY.SUSPECT } : null);
+  G.onHello(s, sender(DT5, `https://${trustedHost}/`));
+  ok("deep check: never on a site on the built-in whitelist", deepSent(DT5).length === 0, trustedHost);
+  G.setSiteRiskSource(null);
+  G.releaseTab(DT3); G.releaseTab(DT4); G.releaseTab(DT5);
 }
 
 // (5.1.3: the never-warn list and its storage are gone — the allow list's "Tamper: site" lines replace them; their

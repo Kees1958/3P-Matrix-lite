@@ -21,6 +21,7 @@
 //   resourceTypes (absent = every type except main_frame), domainType thirdParty,
 //   initiatorDomains / excludedInitiatorDomains, requestDomains /
 //   excludedRequestDomains (domain or any parent, so a TLD entry covers the TLD),
+//   topDomains / excludedTopDomains (6.0.0 matrix rules: the TAB's top-level host — topHost),
 //   regexFilter (case-insensitive), urlFilter with | anchors and * wildcards, requestMethods (next version: the
 //   exfiltration blocks to abused TLDs / suspicious domains — a request without a known method never matches them).
 //   tabIds (session rules), allowAllRequests (main_frame rule that decides on the TAB's host).
@@ -83,6 +84,8 @@ export function compileRules(rules) {
       exInitiators: toSet(c.excludedInitiatorDomains),
       requests: toSet(c.requestDomains),
       exRequests: toSet(c.excludedRequestDomains),
+      tops: toSet(c.topDomains),
+      exTops: toSet(c.excludedTopDomains),
       regex: c.regexFilter ? new RegExp(c.regexFilter, "i") : null,
       urlRe: c.urlFilter ? urlFilterToRegExp(c.urlFilter) : null
     });
@@ -104,6 +107,8 @@ function ruleMatches(rule, req, reqHost, initHost, isThirdParty, topHost) {
   if (rule.exInitiators && domainIn(initHost, rule.exInitiators)) return false;
   if (rule.requests && !domainIn(reqHost, rule.requests)) return false;
   if (rule.exRequests && domainIn(reqHost, rule.exRequests)) return false;
+  if (rule.tops && !domainIn(topHost, rule.tops)) return false;                          // the page the tab shows
+  if (rule.exTops && domainIn(topHost, rule.exTops)) return false;
   if (rule.regex && !rule.regex.test(req.url)) return false;
   if (rule.urlRe && !rule.urlRe.test(req.url)) return false;
   return true;

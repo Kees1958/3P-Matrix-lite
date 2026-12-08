@@ -16,7 +16,7 @@ Load unpacked: `chrome://extensions` → Developer mode → Load unpacked → th
 | 2 | the "On every site" blocks (next version: 11 rows, the same as Safe Surfing Sentinel and 3D Matrix — local network, Web Bundles, plain HTTP, raw IPs/odd ports, abused TLDs and suspicious domains (scripts and frames · WebSocket and WebTransport), data sent to abused TLDs / suspicious domains / messaging bots); built-in whitelist applied | the "On every site" group (e.g. blockAbusedTlds, blockExfilMessagingBots, blockConsentFix, warnSuspiciousSites, warnRiskyDownloads, warnPasswordForms, warnDeviceCodePages, warnPaymentSkimmer, blockFakeSignInWindow) |
 | 3 | 3P scripts + frames blocked except safer regions + built-in whitelist | + the "Outside safer regions" group (blockRiskyDownloads off by default) |
 | 4 | 3P scripts + frames blocked; "cdn" hosts allowed (next version: the built-in whitelist is not applied at 4 or 5) | every group on every site, incl. the "Level 4–5 only" group (3P WebSocket / WebTransport) |
-| 5 | 3P scripts + frames blocked, no exceptions (no whitelist, cdn or Show Matrix allows) | every group on every site |
+| 5 | 3P scripts + frames blocked, no exceptions (no whitelist or cdn allows; 6.0.0: your matrix rules DO overrule it) | every group on every site |
 Tabs (5.1.3): Firewall protection (tab value `browsing`; the only tab with a tick per protection), Download protection,
 Scam protection (one switch, enableScamProtection: the bundled scam scripts), Tamper Protection and the Allow list.
 Tamper Protection (5.1.0, internally "Tamper Guard") is one switch, watchTamperSensitive ("Enable tamper detection",
@@ -33,12 +33,13 @@ Toolbar badge (5.1.3, owner 2026-11-24): the highest problem wins, one symbol �
 tamper rating, "?" suspicious site or Suspicious tamper rating — else Chrome's own count of the requests our rules
 blocked (displayActionCountAsBadgeText: allow rules not counted, other extensions not counted, no listener, no extra
 permission). Per-tab text overrules the count; null hands it back. Chrome clears per-tab badge values on navigation:
-Badge.resetPage forgets what was shown and redraws. The popup's "This page" box shows the site risk, the tamper rating (Details reopens the
-window) and "Firewall blocked N requests on this page" from declarativeNetRequest.getMatchedRules (activeTab).
+Badge.resetPage forgets what was shown and redraws. 6.0.0: the popup's "This page" line (under the site name) shows the worst of
+the site risk, the tamper rating (Details reopens the window) and "Continue once", the rest on hover. The firewall
+count is gone (and with it the activeTab permission): the matrix shows every block.
 Since 4.2.0 no level ever blocks third-party images, video, fonts or stylesheets.
 Default startup level: 2. The safer-regions TLD list only has an effect at level 3
-(data/constants.js `SAFER_REGIONS_LEVELS`); the popup shows its editor only there. Its country codes are
-added with the fixed Continent scope, as in uBlock Stripped Dynamic (`SAFER_REGIONS_AUTO_MODE`; no slider).
+(data/constants.js `SAFER_REGIONS_LEVELS`); the popup shows its editor only there. Its country codes follow the
+safer-region country rules 1–6 (core/tld-engine.js, shared with 3D Matrix and Safe Surfing Sentinel — next version).
 
 ## Hard constraints
 - **HARD CONSTRAINT (C25, 5.0.7) — name a protection by its key, never by its display number.** In code,
@@ -104,9 +105,9 @@ data/
                          removed hosts kept in BUILTIN_REMOVED); also exempts the outside-safer-regions group (blockRiskyDownloads: the page, at level 3).
                          COPIED from Shared_Extension_Utilities (checked and exported as JSON there)
                          on a first-party visit, at levels 2–3 only (next version; was 3–4); its payment hosts
-                         (BUILTIN_PAYMENT) are also exempt from blockPaymentHandlers there
+                         (BUILTIN_PAYMENT) are also exempt from the Scam protection bundle there
   spam-tlds.js           COPIED — HaGeZi abused TLDs
-  scam-host-list.js      COPIED — the suspicious-domains list: the domains of lib/downloadsentinel/util/HostList.default.js
+  scam-host-list.js      COPIED — the suspicious-domains list: every host of the HostList sources, minus the never-block exceptions
   network-data.js        COPIED — high-risk sites, local-network patterns
   active-threat-hosts.js COPIED — GitHub/GitLab malware-delivery hosts and shapes
   messaging-bot-channels.js  COPIED — Telegram/Discord/Slack endpoints (exfil-channels.js adds the rule ids)
@@ -123,10 +124,17 @@ core/
   online-checks.js       stage 2: RDAP domain age + two DoH threat-intel resolvers, two of five (timeouts, cache)
   site-locks.js          lock / unlock / allow list (pure; 5.1.3: "Category: domain" lines — All = locked at level 1,
                          Download = trusted download hosts, Firewall/Scam/Tamper = state.allowCategories)
-  matrix-overrides.js    Show Matrix overrides — set / clear, always global (pure)
-  matrix-windows.js      Show Matrix panel windows — open, focus, close with tab/timeout
-  view-models.js         the data each page receives (popup, Show Matrix, options); 5.1.5: the popup's per-tab
-                         "Active policy" counts come from policy.js protectionCounts(state, level)
+  matrix-model.js        6.0.0 matrix rules (pure, from 3D Matrix): rules in force (saved + temporary), clicks, save /
+                         revert per site, edits to reach a table (My rules); validation in data/matrix-rules.js
+  matrix-view.js         6.0.0 the popup's matrix: recorded hosts × columns, each cell REPLAYED through the rules Chrome
+                         has (rule-matcher.js) — what Chrome does — and through them minus your rules (the level's tint)
+  content-mode.js        6.0.0 CODE | ALL per level: which columns the level and your rules act on
+  temp-store.js          6.0.0 temporary matrix rules in chrome.storage.session (gone with the browser session)
+  rule-text.js           6.0.0 My rules import / export text (one rule per line)
+  recorder.js            6.0.0 per-tab hosts and request counts per column — only after the popup opened on that tab
+                         (owner: no always-on recorder), memory only, 10 minutes after the last popup open
+  view-models.js         the data each page receives (popup with its matrix, My rules, options); the level hover's
+                         summary counts come from policy.js protectionCounts(state, level)
   navigation-guard.js    warnSuspiciousSites: top-level navigation check → warning dialog; "continue once"
   exfil-guard.js         blockExfilMessagingBots/blockExfilWebServices (4.6.0): a blocked exfiltration request opens the warning dialog with its channel
   tamper-guard.js        5.1.0 Tamper Guard decisions: per-tab state machine (standby/enhanced/cooldown), banking/payment
@@ -145,8 +153,6 @@ core/
   badge.js               per-tab symbol (worst of site risk and tamper rating) + colour, level icon; otherwise Chrome's own
                          block count (displayActionCountAsBadgeText — no listener of ours)
   rule-matcher.js        replays DNR matching on our own rules → the exfiltration warning only fires for 3P Matrix's blocks
-  connection-matrix.js   Show Matrix: per-tab observation of third-party connections
-  matrix-disposition.js  Show Matrix: per-row policy decision (script/frame, level mode, whitelist)
   tab-sites.js           per-tab top-level host — stand-in for opaque ("null") initiators
   safer-regions.js, tld-engine.js   safer-regions computation (3P-Matrix-lite engine)
 security/                content scripts (MAIN world) — uBlock Stripped Dynamic 10.2.1; 5.1.3: scam-guard-page.js (MAIN)
@@ -162,10 +168,15 @@ lib/downloadsentinel/    DownloadSentinel 3.5.2 protection/ + util/ modules (4.5
                          its Settings/Storage/MessageTypes are not vendored — settings are passed in from
                          state.downloads). util/DomainAge.js = the domain-age skip rule for site AND download
                          checks; its lists PlatformSuffixes / RdapCctlds are rebuilt by tools/update-domain-age-lists.mjs
-ui/                      popup, warning dialog, options page, download warning page, VirusTotal-key prompt
+ui/                      popup (6.0.0: the matrix, from 3D Matrix), Protections panel (first tab: My rules — my-rules.js),
+                         warning dialog, download warning page, VirusTotal-key prompt, tamper warning window
+  theme.css / theme.js   6.0.0: every colour of every page, light and dark side by side (light-dark()); the popup's
+                         sun · moon switch stores the choice, every page applies it (tools/check-contrast.mjs)
   derived-text.js        every level / protection number / count / threshold a page shows, derived from
                          constants + registry (C39a; HTML uses data-derived placeholders)
-util/domain.js           hostname helpers (one registered-domain function, PSL-based)
+util/domain.js           hostname helpers (one registered-domain function; 6.0.0: Chrome's own public suffix list,
+                         chrome.publicSuffix — lib/downloadsentinel/util/PublicSuffixList.js; Node tests preload
+                         tools/psl-node.mjs)
 ui/status-line.js        the one way pages show an action's outcome ("Saved." / "Not saved: …")
 LICENSE.txt, THIRD_PARTY_LICENSES.md   GPLv3 + third-party notices (4.3.0)
 
@@ -183,20 +194,25 @@ Rules are built per *group*, not per site: group 0 = global level (excludes ever
 site), groups 1–5 = all sites locked at that level. Rule id = 10000 × group + local id
 (`RULE_LOCAL_ID` in constants). The rule count stays the same however many sites are locked.
 
-## Show Matrix (0.2.0; global overrides since 4.1.0; 3P-Matrix-lite layout and model since 4.2.1)
-Popup → Show Matrix opens a panel window for the current tab, reloads the tab and lists every
-third-party domain it contacts (a "cdn" subdomain of a non-cdn domain, or a host that is itself a
-built-in entry, gets its own row). Columns, as in 3P-Matrix-lite 4.0.2: Internal whitelist ·
-Level mode · image · media · stylesheet · SCRIPT · FRAME · fetch/xhr · other · requests.
-SCRIPT / FRAME show the policy's real decision (green allow, red block), replayed through the
-rules Chrome has (core/matrix-disposition.js + core/rule-matcher.js) — not what was observed.
-Level mode = the level's own rules without built-in allows or overrides (grey when something
-else decides). Click a SCRIPT/FRAME square: set the opposite as an override; click again: clear.
-An override always applies on every site, as in uMatrix / 3P-Matrix-lite (matrixRules key
-`MATRIX_SITE_ALL = "*"`). Per-site keys from 0.2.x are merged into the global list on load (4.2.3).
-Overrides outrank every level/security rule; only the L5 code block beats them. Stored in
-state.matrixRules, DNR ids 900000+ (core/connection-matrix.js, core/matrix-disposition.js,
-core/rule-builder.js buildMatrixRules, ui/matrix.*, priority data/constants.js PRIORITY.MATRIX).
+## The matrix (6.0.0 — taken over from 3D Matrix Evolution; replaces Show Matrix)
+Design: project doc `claude/3pm-ui-from-3dm-design.md`. The popup shows the page's third parties (1P | 3P: or its own
+hosts) as rows — one per registered domain, subdomains folded under it — and seven columns (Image/Media, StyleSheet/Font,
+Script, Frame, XHR/Fetch, WebSocket/Transport, Other). Opening the popup starts recording its tab (core/recorder.js);
+a page that loaded before shows the owner's line "Reload to see 3P domains on this page. Careful: …".
+- **Cell colour = what Chrome does**: each cell is replayed through the compiled rules (core/matrix-view.js +
+  core/rule-matcher.js). Dark fill: your rule decides · light tint: the level (or a protection) decides · grey: nobody.
+- **Rules** `{ level, scope, dest, column, action }` (data/matrix-rules.js). A popup click (top half allow, bottom
+  block) makes a TEMPORARY rule for this site at the page's level; Save / Revert per site. Rules for every level (`*`)
+  or Everywhere (`*`) are made on My rules (Protections panel, first tab). Temporary rules live in
+  chrome.storage.session and are applied straight into the DNR rules.
+- **Priority** (DNR, data/constants.js PRIORITY): matrix band MATRIX_BASE 550000 — above Strict (500000), below the
+  level-1 allowAllRequests (600000). So your rules overrule every level, Strict included (behaviour change from 5.x,
+  where Strict beat Show Matrix allows). Inside the band: site before Everywhere, deeper host first, cell before row,
+  one level before every level. Ids 900000+ (tab bands: + group × MATRIX_RULES_MAX).
+- **CODE | ALL** per level (default CODE at every level): what the level and your rules act on — CODE = Script and
+  Frame (the 3P Matrix way), ALL = every column. Protections always act on what they name.
+- **Old data**: schema 6 converts 5.x Show Matrix overrides (stored state and backup files) into rules for every level,
+  Everywhere — they keep working as before.
 
 ## Download protection (warnRiskyDownloads, 4.3.0)
 DownloadSentinel 3.5.2 with all its options: a finished executable/script/archive download is checked (URL +

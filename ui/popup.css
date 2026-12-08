@@ -1,93 +1,184 @@
-/* ── ui/popup.css ──────────────────────────────────────────────────────────── */
-/* Popup size — one place. Height follows the content (Chrome caps a popup at 600px and scrolls
-   the whole popup beyond that); the safer-regions tag box itself never scrolls. 4.2: no forced
-   taller height at level 3 — the expanded panel already exceeds 600px, so it only added blank
-   space when the panel was collapsed. */
-:root { --popup-w: 440px;   /* 4.7.0: one "Protections" button replaced the old "Protections ▼" + "Options" pair; width kept the same (Show Matrix + Protections still want the room) */ --popup-min-h: 420px;
-  --tick-h: 78px;        /* 5.0.4: slider tick = dot + number + level name (was 64px without the name) */ }
-body { width: var(--popup-w); min-height: var(--popup-min-h); }
-.accent-text { color: var(--accent); }
+/* ── ui/popup.css — the toolbar popup's layout (colours: ui/theme.css) — 6.0.0, from 3D Matrix Evolution ─── */
+:root {
+  --theme-gap: 28px;                          /* space between the theme switch and the startup level */
+  --theme-icon: 16px;                         /* sun / moon icons in the theme switch */
+  --theme-btn-pad: 9px;
+  --lock-size: 36px;                          /* lock button, right behind the site name — its old size (owner 2026-12-04) */
+  --lock-icon: 20px;
+  --site-lock-gap: 6px;
+  --mx-left-gap: 10px;                        /* space between the site name and the switches in the matrix bar */
+  /* Matrix bar controls (owner 2026-12-04): the switches have the same size as the buttons (Save, Revert, …) */
+  --bar-ctl-h: 26px;                          /* outer height, border included (box-sizing: border-box) */
+  --bar-ctl-font: 10px;
+  --bar-ctl-weight: 700;
+  --bar-ctl-pad: 10px;                        /* left and right padding of a button / switch segment */
+  --bar-ctl-radius: 5px;
+  --bar-site-font: 13px;                      /* the site name in the matrix bar — owner 2026-12-04: larger, bold (= header site) */
+  --popup-w: 800px;                           /* Chrome's maximum popup width */
+  --scrollbar-w: 16px;                        /* room kept for the popup's vertical scrollbar (scrollbar-gutter) */
+  --table-max-h: 330px;
+  --col-w: 62px; --host-w: 256px; --cell-h: 26px; --tick-h: 62px;
+  --legend-layer: 100;              /* the colour explanation lies above every matrix layer (cells, halves, fold arrows) */
+  --info-dot: 13px;                 /* the info line's small "i" (as Safe Surfing Sentinel) */
+  --page-line-max: 300px;           /* "This page" line under the site: cut with "…", the rest on hover */
+}
+body { font-size: 12px; }          /* the popup is denser than the other pages (common.css: 13px) */
+/* Owner 2026-12-04: no horizontal scrollbar — when the popup grows taller than Chrome allows, its vertical scrollbar
+   takes room; the content is made that much narrower, and the room is always reserved (no jump when it appears). */
+html { scrollbar-gutter: stable; overflow-x: hidden; }
+body { width: calc(var(--popup-w) - var(--scrollbar-w)); }
 
-.hdr { display: flex; align-items: center; justify-content: space-between; padding: 12px var(--pad); border-bottom: 1px solid var(--border); }
+/* Header: brand · site + its lock · theme + startup */
+.hdr { display: flex; align-items: center; gap: 12px; padding: 8px var(--pad); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.brand img { border-radius: 3px; }
 .brand-name { font-size: 13px; font-weight: 600; color: var(--bright); }
-.tagline { font-size: 10px; font-weight: 500; color: var(--muted); }
-.startup { display: flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--bright); }
-.startup select { background: var(--surface); color: var(--bright); border: 2px solid var(--accent); border-radius: var(--radius);
-  font-family: var(--mono); font-weight: 700; font-size: 13px; height: 30px; width: 44px; text-align: center; }
-
-.site-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px var(--pad); border-bottom: 1px solid var(--border); }
-.site-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.site-host { font-size: 14px; font-weight: 700; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.site-zone { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
-.site-zone.in { color: #4ADE80; } .site-zone.out { color: var(--yellow); }
-.lock-btn { width: 44px; height: 44px; border: none; border-radius: var(--radius); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; background: var(--surface); }
+.site-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.site-line { display: flex; align-items: center; gap: var(--site-lock-gap); min-width: 0; }
+.site-host { font-size: 13px; font-weight: 700; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.site-zone { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; color: var(--title); }
+.site-zone.in { color: var(--mint); }
+/* "This page" (owner 2026-12-04): one red / orange line under the site — the worst finding, Details, the rest on hover */
+.site-sub { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.page-line { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; max-width: var(--page-line-max);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.page-line.suspect { color: var(--warn-text); background: var(--warn-tint); }
+.page-line.danger { color: var(--block); background: var(--danger-tint); }
+.page-line.plain { color: var(--muted); background: var(--surface); font-weight: 600; }
+.mini-btn { flex-shrink: 0; background: transparent; color: var(--bright); border: 1px solid var(--dim); border-radius: 4px;
+  font-size: 10px; font-weight: 700; height: 18px; padding: 0 6px; cursor: pointer; }
+.hdr-right { display: flex; align-items: center; gap: 10px; }
+.hdr-select { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--bright); }
+.hdr-select select { background: var(--surface); color: var(--bright); border: 1px solid var(--dim); border-radius: var(--radius); font-weight: 700; height: 28px; }
+#startupSelect { border: 2px solid var(--accent); font-family: var(--mono); width: 42px; }
+.lock-btn { flex-shrink: 0; width: var(--lock-size); height: var(--lock-size); border: 1px solid var(--dim); border-radius: var(--radius); cursor: pointer; display: flex; align-items: center; justify-content: center; background: var(--surface); color: var(--bright); }
+.lock-btn.locked { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.lock-btn svg { stroke: currentColor; width: var(--lock-icon); height: var(--lock-icon); }
 .lock-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
-.slider-zone { padding: 16px var(--pad) 6px; border-bottom: 1px solid var(--border); }
-.level-label { display: flex; align-items: center; gap: 12px; }
-.level-num { font-size: 36px; font-weight: 600; line-height: 1; }
-.level-name-wrap { display: flex; flex-direction: column; gap: 3px; }
-.level-name { font-size: 15px; font-weight: 600; color: var(--bright); }
-.lock-hint { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
-.ticks { position: relative; margin-top: 8px; height: var(--tick-h); }
-.track { position: absolute; left: 22px; right: 22px; top: 20px; height: 4px; border-radius: 2px; background: var(--border); }
-.track-fill { position: absolute; left: 22px; top: 20px; height: 4px; border-radius: 2px; background: var(--accent); }
+/* Level slider */
+.slider-zone { display: flex; align-items: center; gap: 18px; padding: 6px var(--pad); border-bottom: 1px solid var(--border); }
+.level-label { display: flex; align-items: center; gap: 10px; width: 260px; flex-shrink: 0; }
+.level-num { font-size: 30px; font-weight: 600; line-height: 1; }
+.level-name-wrap { display: flex; flex-direction: column; gap: 2px; }
+.level-name { font-size: 14px; font-weight: 600; color: var(--bright); }
+.level-note { font-size: 10px; color: var(--dim); line-height: 1.35; }
+.ticks { position: relative; flex: 1; height: var(--tick-h); }
+.track { position: absolute; left: 22px; right: 22px; top: 18px; height: 4px; border-radius: 2px; background: var(--border); }
+.track-fill { position: absolute; left: 22px; top: 18px; height: 4px; border-radius: 2px; background: var(--accent); }
 .tick-row { position: absolute; inset: 0 0 auto 0; display: flex; justify-content: space-between; }
-.tick { width: 44px; height: var(--tick-h); background: none; border: none; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.tick:disabled { cursor: not-allowed; }
-.tick .dot { width: 18px; height: 18px; margin-top: 13px; border-radius: 50%; border: 2px solid #3A4152; background: var(--bg); }
+.tick { width: 44px; height: var(--tick-h); background: none; border: none; padding: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.tick[aria-disabled="true"] { cursor: not-allowed; }   /* locked site: hover text still shows */
+.tick .dot { width: 16px; height: 16px; margin-top: 12px; border-radius: 50%; border: 2px solid var(--dim); background: var(--bg); }
 .tick .dot.past { background: var(--accent); border-color: var(--accent); }
 .tick .dot.current { border: 3px solid var(--accent); }
-.tick .num { font-family: var(--mono); font-size: 10px; color: var(--muted); }
-.tick .num.current { color: var(--accent); font-weight: 700; }
-/* 5.0.4 — the level's one-word name under its number (LEVEL_INFO.short) */
-.tick .caption { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tick .short { font-family: var(--mono); font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
-.tick .short.current { color: var(--accent); font-weight: 700; }
+.tick .num, .tick .short { font-family: var(--mono); font-size: 9px; color: var(--muted); text-transform: uppercase; }
+.tick .current { color: var(--accent-text); font-weight: 700; }
 
-.policy { padding: 12px var(--pad) 14px; border-bottom: 1px solid var(--border); }
-.policy-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.policy-actions { display: flex; gap: 6px; }
-.action-btn { background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 5px; font-size: 10px; font-weight: 600; letter-spacing: 0.03em; padding: 0 10px; height: 28px; cursor: pointer; }
-.action-btn[aria-expanded="true"] { background: var(--accent); color: var(--bg); }
-.action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
-.bullets { display: flex; flex-direction: column; }
-.bullet { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 12px; line-height: 1.45; color: var(--bright); }
-.bullet .b-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; position: relative; top: -1px; }
-.bullet .b-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-
-.safer-regions { padding: 4px var(--pad) 12px; border-bottom: 1px solid var(--border); }
-/* owner 2026-12-04: the click hint behind the title — normal letters, lighter; cut with … if the popup is too narrow */
-.safe-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.safe-hint { margin-left: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 10px; color: var(--muted); }
-.safe-toggle { width: 100%; background: none; border: none; border-bottom: 1px solid var(--border); color: var(--yellow); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; height: 40px; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
-.safe-body { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; }
-.safe-intro { margin: 0; font-size: 11px; line-height: 1.5; color: var(--bright); }
+/* Safer regions (level 2) */
+.safer-regions { padding: 0 var(--pad) 6px; border-bottom: 1px solid var(--border); }
+.safe-hint { margin-left: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }   /* owner 2026-12-04 */
+.safe-toggle { width: 100%; background: none; border: none; color: var(--title); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; text-align: left; height: 28px; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+.safe-body { display: flex; flex-direction: column; gap: 6px; }
 .add-row { display: flex; gap: 6px; }
 .add-label { flex: 1; display: flex; }
-.tld-input { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0 10px; height: 34px; font-size: 12px; color: var(--bright); }
-.add-btn { border: none; border-radius: var(--radius); padding: 0 14px; height: 34px; font-size: 12px; font-weight: 600; color: var(--bg); background: var(--accent); cursor: pointer; }
-.default-btn { background: transparent; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 10px; height: 34px; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
-/* No max-height / inner scroll: every safer-region TLD is visible at once (0.2.4 — was capped at 110px). */
-.tags { display: flex; flex-wrap: wrap; gap: 4px; }
-.tag { display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 2px 4px 2px 8px; font-family: var(--mono); font-size: 11px; color: var(--bright); }
-.tag button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0 4px; }
-.tag button:hover { color: var(--block); }
+.tld-input { flex: 1; background: var(--surface); border: 1px solid var(--dim); border-radius: var(--radius); padding: 0 8px; height: 28px; color: var(--bright); }
+.add-btn, .default-btn { border-radius: var(--radius); padding: 0 12px; height: 28px; font-weight: 600; cursor: pointer; }
+.add-btn { border: 1px solid var(--accent); color: var(--on-accent); background: var(--accent); }
+.default-btn { background: transparent; border: 1px solid var(--dim); color: var(--muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 70px; overflow: auto; }
+.tag { display: flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 1px 2px 1px 6px; font-family: var(--mono); font-size: 10px; color: var(--bright); }
+.tag button { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 4px; }
 
-.popup-status { padding: 0 var(--pad); }
-.foot { display: flex; justify-content: space-between; align-items: center; padding: 10px var(--pad); font-size: 11px; }
-.foot a { font-weight: 600; }
+/* Matrix toolbar */
+.matrix { padding: 8px var(--pad) 6px; }
+.mx-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.seg-switch { display: flex; border: 1px solid var(--accent); border-radius: var(--radius); overflow: hidden; }   /* content-mode + theme switch */
+.mx-left { display: flex; align-items: center; gap: var(--mx-left-gap); min-width: 0; }
+.click-where { flex-shrink: 0; font-size: var(--bar-site-font); font-weight: 700; color: var(--bright);   /* owner 2026-12-04: the site, larger and bold */ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A column the content mode leaves out (3P-code: everything but Script and Frame): counts only, nothing to click */
+.mx-table .off { --ink: var(--dim); --mark: var(--dim); cursor: default; }
+.mx-table .off.lvl-block { --ink: var(--bright); --mark: var(--bright); }   /* a protection blocks there: normal ink on the tint */
+.seg-btn { background: transparent; color: var(--muted); border: none; padding: 0 12px; height: 26px; font-size: 11px; font-weight: 600; cursor: pointer; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.theme-switch { margin-right: var(--theme-gap); }
+.theme-switch .seg-btn { height: 28px; padding: 0 var(--theme-btn-pad); display: flex; align-items: center; }
+.theme-btn svg { width: var(--theme-icon); height: var(--theme-icon); stroke: currentColor; }
+.mx-actions { display: flex; gap: 6px; }
+.action-btn { background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent);   /* owner 2026-12-03: filled */
+  border-radius: var(--bar-ctl-radius); font-size: var(--bar-ctl-font); font-weight: var(--bar-ctl-weight);
+  padding: 0 var(--bar-ctl-pad); height: var(--bar-ctl-h); cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+/* the 1P | 3P and 3P-code | 3P-all switches: same outer size, text and corners as the buttons next to them */
+.mx-bar .seg-switch { height: var(--bar-ctl-h); border-radius: var(--bar-ctl-radius); flex-shrink: 0; }
+.mx-bar .seg-btn { height: 100%; font-size: var(--bar-ctl-font); font-weight: var(--bar-ctl-weight); padding: 0 var(--bar-ctl-pad); }
+.action-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 
-/* 5.1.3 — "This page" box: site risk, tamper rating, Continue once (colours: the warning pages' own tokens) */
-.page-box { display: flex; flex-direction: column; gap: 6px; padding: 10px var(--pad); border-bottom: 1px solid var(--border); }
-.page-line { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: var(--radius); font-size: 12px; font-weight: 600; }
-.page-line-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
-/* 5.1.3 (owner): text block next to a button — two lines, the second always ONE line ("…" when too long). */
-.page-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.page-one-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.page-why { font-weight: 400; color: var(--muted); }
-.page-line.suspect { color: #FDBA74; background: rgba(194, 65, 12, 0.18); }
-.page-line.danger  { color: var(--block); background: rgba(185, 28, 28, 0.18); }
-.page-plain { color: var(--muted); font-weight: 400; border: 1px solid var(--border); }
+/* Matrix grid */
+.table-scroll { max-height: var(--table-max-h); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.mx-table { border-collapse: separate; border-spacing: 1px; width: 100%; table-layout: fixed; background: var(--bg); }
+.mx-table th, .mx-table td { position: relative; height: var(--cell-h); padding: 0; background: var(--surface); text-align: center; --ink: var(--bright); --mark: var(--bright); }
+.mx-table thead th { position: sticky; top: 0; z-index: 4; height: 34px; font-size: 10px; font-weight: 600; color: var(--ink); line-height: 1.2; }
+.mx-table thead th.host-col { text-align: left; padding-left: 8px; color: var(--title); letter-spacing: 0.06em; text-transform: uppercase; }
+.host-col { width: var(--host-w); }
+.mx-table col.data-col { width: var(--col-w); }
+.lbl { pointer-events: none; position: relative; z-index: 1; display: block; color: var(--ink); }
+td.host-cell { text-align: left; padding-left: 6px; font-family: var(--mono); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td.host-cell.child { padding-left: 26px; font-size: 10px; }
+td.host-cell.ext-blocked { background: var(--tint-external); }   /* owner 2026-12-03: yellow = another extension blocked some of it */
+td.host-cell .lbl { display: inline; }
+.fold { position: relative; z-index: 3; background: none; border: none; color: var(--ink); cursor: pointer; width: 16px; padding: 0; font-size: 10px; }
+.fold-spacer { display: inline-block; width: 16px; }
+.count { font-family: var(--mono); font-size: 10px; }
+.cell-body { pointer-events: none; position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 4px; }
+
+/* Cell look (owner 2026-12-03, 1.0.4: one colour per cell, like uMatrix):
+   dark fill   your rule decides (text and marks switch to --on-status: black on the status fills, uBD rule)
+   light tint  the level decides · plain grey: nobody decides (allowed)
+   dashed      the deciding rule is temporary */
+.lvl-allow { background: var(--tint-allow) !important; }
+.lvl-block { background: var(--tint-block) !important; }
+.fill-allow { background: var(--status-allow) !important; --ink: var(--on-status); --mark: var(--on-status); }
+.fill-block { background: var(--status-block) !important; --ink: var(--on-status); --mark: var(--on-status); }
+
+/* Two click halves on every clickable cell: top = allow, bottom = block */
+.half { position: absolute; left: 0; right: 0; height: 50%; border: none; padding: 0; margin: 0; background: transparent; cursor: pointer; z-index: 2; }
+.half.top { top: 0; } .half.bottom { bottom: 0; }
+.half.top:hover { background: var(--hover-allow); } .half.bottom:hover { background: var(--hover-block); }
+.half:focus-visible { outline: 2px solid var(--mark); outline-offset: -2px; }
+
+/* Temporary: a dashed outline in --mark (--bright, or --on-status on a dark fill). */
+.temp { outline: 1px dashed var(--mark); outline-offset: -3px; }
+.mx-empty { margin: 10px; color: var(--dim); }
+/* Info line under the matrix (owner 2026-12-04, second version): the explanation of the cell looks is a HOVER (also on
+   keyboard focus) that opens ABOVE the line, over the matrix — the popup has no room below it. Two aligned columns.
+   It sits in its own stacking layer (z-index above the matrix's cells, halves and fold arrows). The "i" is Safe Surfing
+   Sentinel's .info-dot (same size and shape). */
+.mx-legend { margin: 6px 2px 0; position: relative; }
+.info-line { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; padding: 0;
+  color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+.info-line { cursor: help; }
+.mx-legend:hover .info-line, .info-line:focus-visible { color: var(--bright); }
+.info-dot { display: inline-flex; align-items: center; justify-content: center; width: var(--info-dot); height: var(--info-dot);
+  border: 1.5px solid currentColor; border-radius: 50%; font: italic 700 9px Georgia, "Times New Roman", serif; flex-shrink: 0; }
+.legend-tip { display: none; position: absolute; left: 0; bottom: calc(100% + 4px); z-index: var(--legend-layer);
+  padding: 8px 10px; background: var(--surface); color: var(--bright); box-shadow: 0 2px 8px var(--shadow);
+  border: 1px solid var(--dim); border-radius: var(--radius); font-size: 11px; width: max-content; }
+.mx-legend:hover .legend-tip, .mx-legend:focus-within .legend-tip { display: block; }
+.legend-grid { display: grid; grid-template-columns: max-content max-content; column-gap: 16px; row-gap: 3px; margin: 0; }
+.legend-grid dt { font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+/* A sample of each look, with the matrix's own classes (lvl-*, fill-*, temp, ext-blocked) — never a typed colour. */
+.legend-swatch { display: inline-block; width: 14px; height: 10px; border-radius: 2px; background: var(--surface);
+  border: 1px solid var(--dim); --mark: var(--bright); }
+.legend-swatch.lvl-none { background: var(--surface) !important; }
+.legend-swatch.ext-blocked { background: var(--tint-external); }
+.legend-grid dd { margin: 0; white-space: nowrap; }
+.popup-status { padding: 0 var(--pad) 8px; }
+
+/* Windows contrast themes: the system colours replace ours. Contrast themes remove red/green, so your rules are
+   redrawn with system colours: allowed = hollow (outlined), blocked = solid (no diagonal — owner 2026-12-03). */
+@media (forced-colors: active) {
+  .fill-allow, .fill-block { forced-color-adjust: none; }
+  .fill-allow { background: Canvas !important; box-shadow: inset 0 0 0 2px CanvasText; --ink: CanvasText; --mark: CanvasText; }
+  .fill-block { background: CanvasText !important; --ink: Canvas; --mark: Canvas; }
+  .temp { outline-color: CanvasText; }
+  .half:focus-visible { outline-color: Highlight; }
+}

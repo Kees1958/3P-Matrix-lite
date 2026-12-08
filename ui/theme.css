@@ -1,0 +1,78 @@
+/* ── ui/theme.css — 3P Matrix: every colour token, light and dark, shared by every page (6.0.0) ──────────────────
+   Owner 2026-12-04: light and dark theme in every extension, every page (warnings included). Mechanism taken over
+   from 3D Matrix Evolution: each colour is ONE token, declared once with its light and dark value side by side
+   (light-dark()). Which one applies follows `color-scheme`: "light dark" on :root = follow the browser/OS (Auto);
+   ui/theme.js puts .light or .dark on <html> to force one — each branch declares its own color-scheme, so native
+   controls (select, input, scrollbars) follow too. No colour is typed in any other stylesheet.
+   Every text/background pair is computed by tools/check-contrast.mjs in both themes (not eyeballed).
+   Load order on every page: theme.css → common.css → the page's own stylesheet. */
+:root { color-scheme: light dark; }
+:root.light { color-scheme: light; }
+:root.dark { color-scheme: dark; }
+
+:root {
+  /* Base — dark values are 3P Matrix's verified palette (4.7.5), light values Safe Surfing Sentinel's / 3D Matrix's. */
+  --bg:       light-dark(#FFFFFF, #0F1117);
+  --surface:  light-dark(#F3F4F6, #181C26);
+  --border:   light-dark(#E2E4E9, #252A38);   /* decorative divider only — never text, never the only cue */
+  --border-2: light-dark(#C9CDD5, #3A4152);   /* card / ghost-button outline (decorative) */
+  --muted:    light-dark(#4B5563, #C0C7D4);   /* body text */
+  --dim:      light-dark(#5B636E, #9CA5B9);   /* de-emphasised text; also meaningful control outlines (≥ 3:1) */
+  --bright:   light-dark(#0F1117, #FFFFFF);   /* strong text, focus ring, marks on tinted cells */
+  --title:    light-dark(#0F1117, #FFD84D);   /* section titles: yellow in dark, black in light (owner: no brown) */
+  --mint:     light-dark(#047857, #6EE7B7);   /* status line, "in safer regions", checkboxes */
+  --error:    light-dark(#B91C1C, #F87171);   /* error status line (text) */
+  --error-tint: color-mix(in srgb, var(--error) 14%, var(--bg));            /* background of a rules row that needs fixing */
+  --allow:    light-dark(#15803D, #16A34A);   /* allow dots (decorative: the line says it) */
+  --block:    light-dark(#B91C1C, #F87171);   /* block text / dots */
+  --link:     light-dark(#1D4ED8, #93C5FD);
+  --warn-text: light-dark(#9A3412, #FDBA74);  /* "Suspicious site" line in the popup */
+  --warn-tint: color-mix(in srgb, #C2410C 18%, var(--bg));
+  --danger-tint: color-mix(in srgb, #B91C1C 12%, var(--bg));
+  --shadow:   light-dark(rgba(15, 17, 23, 0.18), rgba(0, 0, 0, 0.4));
+  --hover-wash: color-mix(in srgb, var(--bright) 4%, transparent);
+  /* Warning windows (4.4.6): ONE button scheme for the site warning, the download warning and the blocked-download
+     notice — colour follows risk: safe green, careful yellow, risky orange. Text on them: --on-choice. */
+  --choice-safe:         light-dark(#22C55E, #4ADE80);   /* Go back */
+  --choice-careful-bg:   light-dark(#FEF3C7, #2A2F3C);   /* Continue once — a quiet fill … */
+  --choice-careful-text: light-dark(#713F12, #FFE14D);   /* … with bold yellow (dark) / brown-yellow (light) text and border */
+  --choice-risky:        light-dark(#F97316, #FF8A1F);   /* Always allow / ignore */
+  --on-choice:           #0F1117;
+  --backdrop:            light-dark(#D1D5DB, #080A0F);   /* behind the warning dialog */
+  --backdrop-veil:       light-dark(rgba(209, 213, 219, 0.78), rgba(8, 10, 15, 0.78));
+  --sev-suspect:         light-dark(#C2410C, #FB923C);   /* warning dialog: border + score text, "needs attention" */
+  --sev-phishing:        light-dark(#B91C1C, #F87171);   /* warning dialog: border + score text, "may trick you" */
+  /* Download warning — DownloadSentinel's risk colours (dark), darker text-safe variants (light) */
+  --risk-safe:         light-dark(#047857, #34D399);
+  --risk-questionable: light-dark(#1D4ED8, #60A5FA);
+  --risk-suspicious:   light-dark(#B45309, #FBBF24);
+  --risk-malicious:    light-dark(#B91C1C, #F87171);   /* dark: lighter than DS's #EF4444 for 4.5:1 + headroom on panels */
+  --track:             light-dark(#E5E7EB, #0B0F17);
+  --vt-accent:         light-dark(#92400E, #F3BA22);     /* link in the VirusTotal-key hint (DownloadSentinel's yellow) */
+  /* Level accent, three roles per level (3D Matrix, owner 2026-12-03/04):
+       --level-N       fill / border / track / slider dot — the level's own colour in both themes
+       --level-N-text  the level colour used AS TEXT (≥ 4.5:1 on --bg and --surface)
+       --on-level-N    text on a --level-N fill
+     The level is always stated in text too (number, name, bold tick label). */
+  --level-1:      light-dark(#166534, #4ADE80);  --level-1-text: light-dark(#166534, #4ADE80);  --on-level-1: light-dark(#FFFFFF, #0F1117);
+  --level-2:      light-dark(#93C5FD, #93C5FD);  --level-2-text: light-dark(#1D4ED8, #93C5FD);  --on-level-2: #0F1117;
+  --level-3:      light-dark(#FACC15, #FACC15);  --level-3-text: light-dark(#0F1117, #FACC15);  --on-level-3: #0F1117;
+  --level-4:      light-dark(#F97316, #FB923C);  --level-4-text: light-dark(#0F1117, #FB923C);  --on-level-4: #0F1117;
+  --level-5:      light-dark(#B91C1C, #F87171);  --level-5-text: light-dark(#B91C1C, #F87171);  --on-level-5: light-dark(#FFFFFF, #0F1117);
+  /* Matrix status — uBD's status colours: your rule as the full fill; the level's verdict as a light tint. */
+  --status-allow: light-dark(#27AE60, #4DDB8A);
+  --status-block: light-dark(#E74C3C, #FF7070);
+  --tint-allow: color-mix(in srgb, var(--status-allow) 35%, var(--surface));   /* level allows */
+  --tint-block: color-mix(in srgb, var(--status-block) 35%, var(--surface));   /* level blocks */
+  --external-mark: #FACC15;                                                        /* yellow: blocked by another extension */
+  --tint-external: color-mix(in srgb, var(--external-mark) 45%, var(--surface));
+  --on-status: #0F1117;                        /* text + marks on a full status fill (uBD: black, both themes) */
+  --hover-allow: color-mix(in srgb, var(--status-allow) 40%, transparent);     /* half-cell hover (transient) */
+  --hover-block: color-mix(in srgb, var(--status-block) 40%, transparent);
+  --accent: var(--level-3); --accent-text: var(--level-3-text); --on-accent: var(--on-level-3);   /* per level below; default = yellow */
+}
+:root[data-level="1"] { --accent: var(--level-1); --accent-text: var(--level-1-text); --on-accent: var(--on-level-1); }
+:root[data-level="2"] { --accent: var(--level-2); --accent-text: var(--level-2-text); --on-accent: var(--on-level-2); }
+:root[data-level="3"] { --accent: var(--level-3); --accent-text: var(--level-3-text); --on-accent: var(--on-level-3); }
+:root[data-level="4"] { --accent: var(--level-4); --accent-text: var(--level-4-text); --on-accent: var(--on-level-4); }
+:root[data-level="5"] { --accent: var(--level-5); --accent-text: var(--level-5-text); --on-accent: var(--on-level-5); }

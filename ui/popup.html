@@ -3,45 +3,47 @@
 <head>
 <meta charset="UTF-8">
 <title>3P Matrix</title>
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
+<!-- 6.0.0 (owner 2026-12-04): 3D Matrix Evolution's popup, nearly 1-to-1 — header (site + lock), level slider, safer-regions
+     bar, matrix. 3P Matrix's own parts: the "This page" line under the site, the Protections button, the summary of the
+     protections as the level's hover text. Show Matrix, the "Active policy" list and the blocked count are gone. -->
 <header class="hdr">
   <div class="brand">
     <img id="levelIcon" src="../icons/icon_1_32.png" alt="" width="22" height="22">
     <span class="mono brand-name">3P<span class="accent-text"> Matrix</span></span>
-    <span class="tagline">content firewall</span>
   </div>
-  <label class="startup">Startup level
-    <select id="startupSelect" aria-label="Startup level">
-      <!-- options built by popup.js from LEVEL_MIN … LEVEL_MAX -->
-    </select>
-  </label>
+  <div class="site-text">
+    <div class="site-line">
+      <span id="siteHost" class="mono site-host">—</span>
+      <button id="lockBtn" class="lock-btn" type="button" aria-label="Lock level for this site"></button>
+    </div>
+    <!-- One line under the site: "This page" (the worst finding, red / orange, with Details; the rest on hover) — or, on
+         a clean page, the safer-regions status as before. -->
+    <div class="site-sub">
+      <span id="pageLine" class="page-line" hidden></span>
+      <button id="tamperDetailsBtn" class="mini-btn" type="button" hidden>Details</button>
+      <span id="siteZone" class="site-zone"></span>
+    </div>
+  </div>
+  <div class="hdr-right">
+    <button id="protectionsBtn" class="action-btn" type="button">Protections</button>
+    <div id="themeSwitch" class="seg-switch theme-switch" role="group" aria-label="Colour theme: light or dark"></div>
+    <label class="hdr-select">Startup
+      <select id="startupSelect" aria-label="Startup level"></select>
+    </label>
+  </div>
 </header>
 
-<div class="site-bar">
-  <div class="site-text">
-    <span id="siteHost" class="mono site-host">—</span>
-    <span id="siteZone" class="site-zone"></span>
-  </div>
-  <button id="lockBtn" class="lock-btn" type="button" aria-label="Lock level for this site"></button>
-</div>
-
-<!-- 5.1.3: "This page" — only what there is to know about the open page (hidden on a clean page). -->
-<section id="pageBox" class="page-box" aria-labelledby="pageBoxH" hidden>
-  <span id="pageBoxH" class="section-title">This page</span>
-  <div id="pageRisk" class="page-line" hidden><span id="pageRiskText"></span><span id="pageRiskWhy" class="page-why"></span></div>
-  <div id="pageTamper" class="page-line page-line-row" hidden><span class="page-text"><span id="pageTamperText"></span><span id="pageTamperWorst" class="page-why page-one-line"></span></span>
-    <button id="tamperDetailsBtn" class="action-btn" type="button">Details</button></div>
-  <div id="pageContinued" class="page-line page-plain" hidden>You chose Continue once on this site in this tab.</div>
-</section>
 <section class="slider-zone" aria-label="Protection level">
   <div class="level-label">
     <div id="levelNum" class="mono level-num accent-text"></div>
     <div class="level-name-wrap">
       <div id="levelName" class="level-name"></div>
-      <div id="lockHint" class="lock-hint" hidden>Locked for this site — click the lock to change</div>
+      <div id="levelNote" class="level-note"></div>
     </div>
   </div>
   <div class="ticks" role="group" aria-label="Protection level">
@@ -51,20 +53,9 @@
   </div>
 </section>
 
-<section class="policy">
-  <div class="policy-head">
-    <span class="section-title">Active policy</span>
-    <div class="policy-actions">
-      <button id="matrixBtn" class="action-btn" type="button" title="See which third parties this page connects to">Show Matrix</button>
-      <button id="protectionsBtn" class="action-btn" type="button" title="Browsing/download protections, online checks, allow list, backup">Protections</button>
-    </div>
-  </div>
-  <div id="bullets" class="bullets"></div>
-</section>
-
 <section id="safeZone" class="safer-regions" hidden>
   <button id="safeToggle" class="safe-toggle mono" type="button" aria-expanded="false">
-    <span class="safe-label"><span id="safeTitle">Safer regions</span><span id="safeHint" class="safe-hint"></span></span><span id="safeArrow" aria-hidden="true">▼</span>
+    <span><span id="safeTitle">Safer regions</span><span id="safeHint" class="safe-hint"></span></span><span id="safeArrow" aria-hidden="true">▼</span>
   </button>
   <div id="safeBody" class="safe-body" hidden>
     <div class="add-row">
@@ -75,16 +66,39 @@
       <button id="tldDefault" class="default-btn" type="button">Default</button>
     </div>
     <div id="tldTags" class="tags"></div>
-    <p class="safe-intro">Sites on these TLDs are trusted: no safer-region restrictions, and at level <span data-derived="safer-regions-levels"></span> their third-party scripts and frames are allowed.</p>
-    <p class="safe-intro">Default: common TLDs plus the country codes of your continent that speak your browser’s languages.</p>
+  </div>
+</section>
+
+<section id="matrix" class="matrix" hidden>
+  <div class="mx-bar">
+    <div class="mx-left">
+      <span id="clickWhere" class="click-where mono"></span>
+      <div id="viewSwitch" class="seg-switch" role="group" aria-label="Which hosts the matrix lists: first or third parties"></div>
+      <div id="modeSwitch" class="seg-switch" role="group" aria-label="What the level and your rules act on"></div>
+    </div>
+    <div class="mx-actions">
+      <button id="saveBtn" class="action-btn" type="button"></button>
+      <button id="revertBtn" class="action-btn" type="button">↺ Revert</button>
+      <button id="reloadBtn" class="action-btn" type="button">Reload page</button>
+      <button id="rulesBtn" class="action-btn" type="button">My rules</button>
+    </div>
+  </div>
+  <div class="table-scroll">
+    <table class="mx-table">
+      <thead id="mxHead"></thead>
+      <tbody id="mxBody"></tbody>
+    </table>
+    <p id="mxEmpty" class="mx-empty" hidden></p>
+  </div>
+  <div id="mxLegend" class="mx-legend">
+    <button id="mxLegendBtn" type="button" class="info-line" aria-describedby="mxLegendTip">
+      <span id="mxLegendText"></span><span class="info-dot" aria-hidden="true">i</span>
+    </button>
+    <div id="mxLegendTip" class="legend-tip" role="tooltip"><dl id="mxLegendRows" class="legend-grid"></dl></div>
   </div>
 </section>
 
 <p id="popupStatus" class="status-line popup-status" role="status" hidden></p>
-
-<footer class="foot">
-  <span id="blockedText"></span>   <!-- 5.1.3: the firewall count, asked from Chrome when the popup opens -->
-</footer>
 
 <script src="popup.js" type="module"></script>
 </body>

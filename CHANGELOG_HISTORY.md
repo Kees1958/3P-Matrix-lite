@@ -12,6 +12,133 @@ analysis documents in this folder.
 
 ---
 
+## 6.1.0 (2026-12-07)
+
+**Field readers — deep check item 2** (owner 2026-12-08, design doc claude/3p-matrix-design-deep-check-on-suspicion.md).
+`security/tamper-guard-page.js watchFieldReaders()`, started from `startOutgoing()` (armed page, a typed secret): while
+`HTMLInputElement.prototype.value` still holds the baseline descriptor, its getter becomes an accessor that calls the
+saved original first and returns its result unchanged (C53); the setter stays the original; the baseline is updated so
+the static comparison does not report our own accessor (a later page replacement still is — tgInputHooks). A read of
+a password (≥ MIN_PASSWORD_CHARS), a card/IBAN-named field with a value, or a card number/IBAN value is traced with
+`callerOrigin()` (≤ FIELD_READER_LIMITS.TRACES_MAX per page; after that the getter costs one type check); a host other
+than the page's own, not '' and not the extension token, is reported once as `tgFieldReader` / `dest`
+(≤ FIELD_READER_LIMITS.HOSTS_MAX). Own code reads values only through the saved getters, so it never shows up.
+Service worker: `dynamicFinding` reuses `lateScriptFinding` (not own site, not BUILTIN_ALL — payment, sign-in and
+fraud-prevention groups included — not a popular site); the rule joins RDAP_CANDIDATE_RULES. Points 15, so even
+× TAMPER_SENSITIVE_FACTOR (23) it stays below Suspicious (30) alone — a site's own bundle on a separate CDN domain is
+the known false-positive source. Known limits: inline scripts and scripts on the page's own host are not attributed
+(same host); textareas (recovery phrases) are not watched; an anonymous/eval frame gives no origin.
+Tests: test-tamper-guard (rule shape, exemptions, no window alone at level High, domain-age follow-up, page-script
+wiring), e2e-tamper-guard (another site's script reads and sends a card number: both signs listed; the page still
+reads its value).
+
+**Known-attack signs — deep check item 1** (owner 2026-12-08, design doc claude/3p-matrix-design-deep-check-on-suspicion.md).
+Table: `data/known-attack-signs.js` — new shared list (Shared_Extension_Utilities aab6dc5, lists 2026.12.08-4, reviewOn
+major; gate tools/check-known-attack-signs.mjs there). Signs `[kind, value, weight?]`: host / path / marker (2),
+endpoint / global / storage / cookie (1); an attack matches at KNOWN_ATTACK_MATCH_MIN (2) from DIFFERENT signs.
+Service worker: `core/known-attacks.js` builds the frozen request once (a host's three base64 alignments are added as
+markers — `base64FormsOf`) and `matchAttacks` names attacks from the page's "<kind> <value>" tokens, ignoring any
+value not in the request (C28). `core/tamper-guard.js deepCheck()` — once per page (`rec.deepChecked`): from
+`evaluate` when an armed page's rating reaches Suspicious, and from `onHello` when the site check's verdict for this
+page's site is Suspicious or Phishing (`setSiteRiskSource(Badge.getRisk)` in background.js). An unwatched page is
+armed first (`ARMED_BY.DEEP_CHECK`) since only watched pages report. Message `MSG_TAMPER_DEEP_CHECK` to frame 0.
+Bridge (`deepSearch`): after load + DEEP.SETTLE_MS (≤ LOAD_WAIT_MAX_MS) — document script/frame addresses and
+performance resource entries (≤ 600), inline and data: script text (≤ 1 MiB, ≤ 256 KiB each, lower case), storage
+keys (≤ 500 per area), cookie names (≤ 100); window globals asked from the MAIN half by event
+(`TG_GLOBALS_ASK_EVENT` → `TG_GLOBALS_FOUND_EVENT`, descriptor lookup only, ≤ 50 names). Reported as `tgKnownAttack`
+(KEYS); 60 points. Released on pagehide. Known limits: frames are not searched; obfuscated code that builds a host
+from pieces is not found; a page can hide its own signs by faking the globals answer (but not addresses or storage).
+Tests: test-tamper-guard (matcher, base64 forms, request coverage, both triggers, once per page, unwatched pages),
+e2e-tamper-guard (two window globals; base64-hidden attacker address — both name OPTIMJACK).
+
+**Form-data DNS check (owner 2026-12-07, design doc claude/3p-matrix-design-form-data-dns-check.md, built with its
+proposed defaults).** New derived tamper rule `tgDnsBlockedDest` (DYNAMIC, 60 points, label "Receiver blocked by DNS
+check" — TAMPER_LABEL_MAX_CHARS). core/tamper-guard.js `maybeCheckDnsBlock`, called from `decide()` for
+PASSWORD/CARD/IBAN/SEED_SENT only: the same shape as the domain-age check (T3) — once per host per page
+(rec.dnsChecked, TAMPER_DNS_LOOKUPS_MAX_PER_PAGE), once per session and DNS choice (_dnsVerdicts, TAMPER_DNS_CACHE_CAP),
+result applied as a later finding, dropped when the page changed. `checkDns()` exported from core/online-checks.js and
+reused as-is with state.dns (first, second); BLOCKED from either provider counts, ALLOWED/UNAVAILABLE add nothing.
+The password-form warning page (warnPasswordForms) is not changed (open question 2 of the design).
+Lists 2026.12.08 (comment-only release of data/builtin-domains.js).
+
+**Protections vs newest Chrome (owner 2026-12-07).** Checked against Chrome 158: kept what Chrome only asks or warns
+for (local network, keyboard lock, camera/mic …, protocol handlers). Removed "Block sites from registering a fake
+payment handler": `registration.paymentManager` offers only `userHint` and `enableDelegations` in Chrome 158 (the
+`instruments` registration is gone since M111), so the block stopped nothing. "Block 3P requests sent over plain
+HTTP" narrowed to 3P scripts and frames (RT.CODE): Chrome blocks/upgrades the rest on HTTPS pages and asks before
+public HTTP sites from Chrome 154 (`minimum_chrome_version` 154). Web Bundles stay: `HTMLScriptElement.supports
+("webbundle")` is still true in Chrome 158.
+
+**Browser-locker "Go back".** LEAVE.NEW_TAB → LEAVE.SITE. Tested: `chrome.tabs.goBack` follows Chrome's
+history-manipulation intervention (entries added without activation are skipped) when called from the trap page
+itself; from the warning page the first step lands on the trap's last entry, the second skips the rest (2 steps for
+a 5-entry trap, 6 when the user had clicked). page-scam-guard and exfil-guard now open no warning while
+`isLeaving(tabId)` (a page passed on the way could otherwise pull the tab back).
+
+**ClickFix.** Reproduced in Chrome 158 against
+6.0.0: (1) the page's own copy listener calling `setData` — our window capture listener ran first and saw an empty
+clipboard; (2) a hidden textarea, `select()`, `execCommand('copy')` — the default copy carries no clipboardData;
+(3) a tiny focused blank frame (a hidden one copies nothing; one made in the same click needs ≥ 1 ms, 50 ms reliable).
+Fix: `DataTransfer.prototype.setData` / `DataTransferItemList.prototype.add` wrapped; the capture listener (copy and
+cut) reads the selection — page selection, focused field through open shadow roots, else the first field with a
+selection (MAX_FIELDS_SCANNED); `inheritedFrames` on enableScamProtection (matchOriginAsFallback), plus hooks on
+first access through contentWindow/contentDocument and `window.open` — the injection alone lost 1 race in 4.
+Normalisation before matching (NFKC, invisible/blank look-alikes, curly quotes, odd dashes, ^ and ` escapes; FileFix
+padding still judged on the raw text). New STRONG patterns (%COMSPEC%, for /f exec, WebDAV/raw-IP UNC, /dev/tcp,
+[char] codes, -f reordering, cmd substrings, $env indexing, GetConsoleWindow+ShowWindow, Add/Set-MpPreference
+exclusions, FromBase64String+IEX) and the verification-comment lure; `net use` WEAK. A blocked copy leaves the
+clipboard as it was (tested). e2e-page-protections: 4 new cases.
+
+**Site check: three signals.** `SketchyUrlCheck` (shared DS library — DownloadSentinel still to follow) item 8 domain
+shape (DOMAIN_SHAPE 45 → −16, small signal, once), item 9 file from a WordPress system folder (downloads, 45), and
+`hackedWordPressPage(pathname)` used by core/site-scorer.js (SCORE.HACKED_WORDPRESS_PAGE −45 = SITE_DIALOG_FROM[MILD]).
+New core/redirect-chain.js: hops from webRequest main_frame (same requestId = server redirect) and client redirects
+(commit qualifier `client_redirect`), registered sites only, built-in whitelist not counted, memory only, MAX_HOPS 25;
+at REDIRECT_CHAIN.MIN_SITES (4) background.js re-runs checkNavigation at commit with `{ redirectSites }` →
+"RedirectChain" (SCORE.REDIRECT_CHAIN −16). CombinationScoring FAMILY_MAP: HackedWordPress and RedirectChain →
+DELIVERY. Verified in real Chrome (server and script chains, via a test copy with an exaggerated weight).
+
+**Consumers checked:** site check (navigation-guard → site-scorer), download check (BrowserProtection →
+SketchyUrlCheck items 8–9), online stage (online-checks recombines local.entries — new entries carried), tamper
+destination checks (unchanged), Safe Surfing Sentinel (same changes, its own release), 3D Matrix (repo not reachable
+from this session — not changed), DownloadSentinel (shared library changed here first — port pending).
+
+**tools 6.1.0:** new `test-redirect-chain.mjs` (+ suite step redirect-chain); test-site-scorer: hacked-WordPress and
+domain-shape cases; test-every-site-rules: plain HTTP = scripts and frames only; test-tab-band: raw-IP probe instead
+of plain HTTP; e2e-page-protections: setData, selected textarea, blank frame (new and existing) ClickFix cases; test-tamper-guard:
+the form-data DNS check (fake checkDns: later finding, once per page, clean adds nothing, derived rule).
+
+---
+
+## 6.0.0 (2026-12-04)
+
+**tools 6.0.0:** new `test-matrix-rules.mjs` (matrix rules as Chrome applies them + the popup matrix model),
+`e2e-popup.mjs` (the new popup and My rules in real Chromium, screenshots with `--shot`), `check-contrast.mjs` (every
+colour pair in both themes, from 3D Matrix) and `psl-node.mjs` (Chrome's public suffix API for the Node steps — the
+complete check preloads it with `node --import`); test data `test-data/PublicSuffixList.default.js` (synced, never
+shipped). Updated: tab-band, matrix-migration, compiled-rules, e2e-flows, e2e-embedded-frames (blocked requests
+counted from the page — activeTab is gone), dns-block-styles (pinned to the schema-5 migration), perf-guards.
+Release: ONE zip, `3P-Matrix-6.0.0-extension.zip` (folder `3P-Matrix/`), docs and tools on GitHub only.
+
+- **Interface from 3D Matrix Evolution** (owner 2026-12-04, design: Extensions project doc `claude/3pm-ui-from-3dm-design.md`).
+  Why: Show Matrix (a separate window, global script/frame overrides) could not express per-site or per-level choices,
+  and the popup's "Active policy" list repeated what the protections page says. How: 3D Matrix's rule model
+  `{level, scope, dest, column, action}` and popup were taken over nearly 1-to-1; 3P Matrix keeps its own rule engine,
+  so a cell's colour is a REPLAY of the compiled DNR rules (core/matrix-view.js + rule-matcher.js) rather than 3D
+  Matrix's separate evaluator — the many 3P Matrix protections, tab bands and locks are then always reflected.
+  Priority band MATRIX_BASE 550000 puts your rules above Strict (500000): a deliberate behaviour change.
+  Limitations: temporary rules are applied straight into the dynamic rules (no session band), so for a few seconds
+  after a browser start they still act until the first apply; the recorder runs only after the popup opened, so the
+  first look at a loaded page needs a reload (owner's choice, the popup says so).
+- **Schema 6**: Show Matrix overrides → every-level Everywhere rules (state and 5.x backups). COMPAT-REMOVE ≥ 6.2.
+- **Themes**: ui/theme.css holds every colour with its light and dark value; all pages follow the popup's choice.
+- **Browser-locker race** (found as the flaky C47 test): fullscreenElement is cleared before fullscreenchange fires,
+  so a page re-requesting fullscreen in between was allowed. The guard now reads the real state at request time and
+  marks "entered" when its own request succeeds.
+- **Newest Chrome only** (owner 2026-12-04, C60): chrome.publicSuffix replaces the 192 KB bundled list; minimum
+  Chrome 153; activeTab removed with the blocked count.
+- **Lists 2026.12.04-4**: the major-release owner review (abused-TLD scores, risky platforms).
+
 ## 5.3.0 (2026-12-04)
 
 **tools 5.3.0:** list builders moved to Shared_Extension_Utilities; `sync-shared-lists.mjs` (+ suite step shared-lists); test-every-site-rules, e2e-every-site-exfil, test-vt-key-backup, test-download-gesture added; test-wasm-wrappers removed; test-perf-guards has its own list reader. Release: ONE zip, `3P-Matrix-5.3.0-extension.zip` (folder `3P-Matrix/`), docs and tools on GitHub only (FAMILY_RULES).

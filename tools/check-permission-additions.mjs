@@ -24,7 +24,11 @@ const PERMISSION_KEYS = Object.freeze(["permissions", "host_permissions", "optio
 // Example shape: { "permissions:offscreen": "5.1.0 — VirusTotal hashing of large files needs an offscreen document" }
 const APPROVED_ADDITIONS = Object.freeze({
   // No install warning (Chrome's permission list), so existing users are not disabled on update (C36 satisfied).
-  "permissions:activeTab": "5.1.3 — the popup's firewall count: chrome.declarativeNetRequest.getMatchedRules for the tab the user clicked the icon on, instead of a background listener on every failed request"
+  "permissions:activeTab": "5.1.3 — the popup's firewall count: chrome.declarativeNetRequest.getMatchedRules for the tab the user clicked the icon on, instead of a background listener on every failed request (6.0.0: the count is gone, the permission removed)",
+  // 6.0.0 (owner 2026-12-04, design claude/3pm-ui-from-3dm-design.md "Newest Chrome only"; the explicit question went
+  // unanswered, so this is the design's stated assumption): Chrome's own public suffix list instead of a 192 KB copy.
+  // Tested in Chrome 158: no install warning, so the extension is not disabled on update.
+  "permissions:publicSuffix": "6.0.0 — Chrome's built-in public suffix list (chrome.publicSuffix, Chrome 153) replaces the bundled 192 KB list"
 });
 
 function arg(name) { const i = process.argv.indexOf(`--${name}`); return i === -1 ? null : process.argv[i + 1]; }

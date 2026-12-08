@@ -64,6 +64,19 @@ const CASES = Object.freeze([
   ["https://github.com/user/repo/issues/42",                            "NONE"],     // ordinary browsing, bare github.com
   ["https://gitlab.com/user/repo/-/raw/main/payload.zip",                "SUSPECT"],  // GitLab raw + ext
   ["https://gitlab.com/user/repo/-/blob/main/README.md",                 "NONE"],     // GitLab, ordinary page, no raw path
+
+  // Next version (owner 2026-12-07) — hacked-WordPress pages (strong) and domain shape (small, never alone).
+  ["https://bakery-example.com/wp-content/uploads/2024/secure/",          "SUSPECT"],  // a kit folder in uploads
+  ["https://bakery-example.com/wp-includes/js/login.php",                 "SUSPECT"],
+  ["https://bakery-example.com/wp-content/plugins/akismet/verify.html",   "SUSPECT"],
+  ["https://bakery-example.com/wp-admin/office365.html",                  "SUSPECT"],
+  ["https://bakery-example.com/.well-known/pki-validation/login/",        "SUSPECT"],
+  ["https://bakery-example.com/wp-content/uploads/2024/05/photo.jpg",     "NONE"],     // a picture is not a page
+  ["https://bakery-example.com/wp-admin/edit.php",                       "NONE"],     // the real admin
+  ["https://bakery-example.com/.well-known/change-password",             "NONE"],     // Chrome's change-password button
+  ["https://bakery-example.com/blog/2024/05/new-bread/",                 "NONE"],
+  ["https://my-very-long-name-with-many-hyphens.example.com/",           "NONE"],     // shape alone never warns
+  ["https://a_b.example.com/",                                           "NONE"],
 ]);
 
 // [url, dialog per level Mild/Medium/High/Strict ("D" = dialog, "-" = none), exception expected?]
@@ -76,6 +89,7 @@ const LEVEL_CASES = Object.freeze([
   ["https://paypal-login.vercel.app/",           "DDDD", true],
   ["https://login.duckdns.org/",                 "DDDD", false],   // score alone is enough
   ["https://www.paypal.com/",                    "----", false],
+  ["https://bakery-example.com/wp-content/uploads/kit/", "DDDD", false],   // next version: hacked-WordPress page, every level
 ]);
 const DIALOG_MARK = "D";
 

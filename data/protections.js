@@ -209,7 +209,6 @@ export const PROTECTION_TAB_NUMBERED = Object.freeze([PROTECTION_TAB.BROWSING]);
 export const WHITELIST_EXEMPT = Object.freeze({ REQUEST: "request", PAGE: "page", NONE: "none" });
 
 export const PROTECTION_KEY = Object.freeze({
-  BLOCK_PAYMENT_HANDLERS:  "blockPaymentHandlers",
   BLOCK_WEB_BUNDLES:       "blockWebBundles",
   BLOCK_DIALOG_SPAM:       "blockDialogSpam",
   BLOCK_LOCAL_NETWORK:     "blockLocalNetwork",
@@ -269,7 +268,7 @@ export const PROTECTION_KEY = Object.freeze({
 // specific. The level-3 block is the last block; "Warn when opening a site that looks suspicious" is the very last row
 // so people notice it. A Scam row missing here is listed after these (guard in ui/protections.js renderScamRules).
 export const SCAM_LIST_ORDER = Object.freeze([
-  PROTECTION_KEY.BLOCK_NOTIFICATION_PROMPTS, PROTECTION_KEY.BLOCK_PROTOCOL_HANDLERS, PROTECTION_KEY.BLOCK_PAYMENT_HANDLERS,
+  PROTECTION_KEY.BLOCK_NOTIFICATION_PROMPTS, PROTECTION_KEY.BLOCK_PROTOCOL_HANDLERS,
   PROTECTION_KEY.BLOCK_DIALOG_SPAM, PROTECTION_KEY.BLOCK_CLICK_FIX, PROTECTION_KEY.BLOCK_CONSENT_FIX,
   PROTECTION_KEY.BLOCK_SHARED_CODES, PROTECTION_KEY.BLOCK_REDIRECTS_DIALOGS,
   PROTECTION_KEY.WARN_XSS_LINKS, PROTECTION_KEY.WARN_DEVICE_CODE_PAGES, PROTECTION_KEY.WARN_SUSPICIOUS_SITES,
@@ -294,6 +293,10 @@ export const PROTECTION_GROUPS = Object.freeze([
 ]);
 
 export const PROTECTIONS = Object.freeze([
+  // Next version (owner 2026-12-07): block3pHttp narrowed to third-party SCRIPTS AND FRAMES over plain HTTP
+  // ("Block 3P scripts and frames sent over plain, unencrypted HTTP"). Chrome itself blocks or upgrades other
+  // plain-HTTP requests on HTTPS pages and, from Chrome 154, asks before opening a public site without HTTPS; code
+  // and frames still load on a plain-HTTP page the user chose to open. Same key and number, saved ticks carry over.
   // Next version (owner 2026-12-04) — the "on every site" rows, each its own switch: first what a page loads, then the
   // data it sends out (exfiltrating), each from generic to specific (local network first, Web Bundles second: every
   // site, first party too); names, descriptions and order the same as Safe Surfing Sentinel and 3D Matrix. `whitelist`:
@@ -302,7 +305,7 @@ export const PROTECTIONS = Object.freeze([
   // abused-TLD/suspicious-domain exfiltration blocks also open the site warning, like the messaging-bot block.
   { key: PROTECTION_KEY.BLOCK_LOCAL_NETWORK, num: 1, label: "Block pages from reaching your local network", description: "Stops web pages from probing or connecting to devices on your local network.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.NONE },
   { key: PROTECTION_KEY.BLOCK_WEB_BUNDLES, num: 2, label: "Block Web Bundles (bundled resources that hide code)", description: "Blocks Web Bundle (.wbn) files on every site, also from the site itself — a packaging format that can hide malicious code from inspection.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
-  { key: PROTECTION_KEY.BLOCK_3P_HTTP, num: 3, label: "Block 3P requests sent over plain, unencrypted HTTP", description: "Blocks third-party requests sent over plain, unencrypted HTTP instead of HTTPS.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
+  { key: PROTECTION_KEY.BLOCK_3P_HTTP, num: 3, label: "Block 3P scripts and frames sent over plain, unencrypted HTTP", description: "Blocks third-party scripts and frames sent over plain, unencrypted HTTP instead of HTTPS. Chrome itself blocks or upgrades other plain-HTTP requests on secure pages.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
   { key: PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, num: 4, label: "Block 3P requests to raw IPs or odd ports", description: "Blocks third-party requests to raw IP addresses or sent over an unusual explicit port — rare for legitimate services.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
   { key: PROTECTION_KEY.BLOCK_ABUSED_TLDS, num: 5, label: "Block 3P scripts and frames from abused TLDs", description: "Blocks third-party scripts and frames from top-level domains disproportionately used for abuse.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
   { key: PROTECTION_KEY.BLOCK_ABUSED_TLDS_LIVE, num: 6, label: "Block 3P WebSocket and WebTransport from abused TLDs", description: "Blocks third-party WebSocket and WebTransport connections to top-level domains disproportionately used for abuse.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
@@ -311,7 +314,6 @@ export const PROTECTIONS = Object.freeze([
   { key: PROTECTION_KEY.BLOCK_EXFIL_ABUSED_TLDS, num: 9, label: "Block exfiltrating (phishing) data to abused TLDs", description: "Blocks a page sending data (form posts in frames, uploads, beacons) to another site on a top-level domain disproportionately used for abuse.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
   { key: PROTECTION_KEY.BLOCK_EXFIL_SUSPICIOUS_DOMAINS, num: 10, label: "Block exfiltrating (phishing) data to suspicious domains", description: "Blocks a page sending data (form posts in frames, uploads, beacons) to another site on the suspicious-domains list: free hosting and dynamic-DNS services abused for phishing, and known suspicious sites.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.REQUEST },
   { key: PROTECTION_KEY.BLOCK_EXFIL_MESSAGING_BOTS, num: 11, label: "Block exfiltrating (phishing) data to messaging bots", description: "Blocks a page sending your data to Telegram, Discord or similar bot endpoints — a common phishing channel.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.DNR], whitelist: WHITELIST_EXEMPT.PAGE },
-  { key: PROTECTION_KEY.BLOCK_PAYMENT_HANDLERS,  label: "Block sites from registering a fake payment handler", description: "Stops a page from secretly registering as a payment handler that could intercept or alter your payments.",   fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   { key: PROTECTION_KEY.BLOCK_PROTOCOL_HANDLERS, label: "Block sites from registering custom protocol handlers", description: "Stops sites from registering themselves as the handler for links like mailto: or crypto-wallet URIs.", fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   // 4.6.0: + sec-browser-locker.js (keyboard lock, fullscreen re-entry, "Leave site?" trap, history trap). Key kept (contract).
   // 5.1.5: the first support-scam sign (dialog loop, keyboard lock, fullscreen re-entry) sends the tab to the red warning
@@ -325,7 +327,7 @@ export const PROTECTIONS = Object.freeze([
   // 4.7.1: ISOLATED world only (security/consentfix-paste-guard.js); the warning goes through core/page-scam-guard.js.
   // 5.1.2 (user decision): next to blockClickFix — both are "paste this" scams.
   { key: PROTECTION_KEY.BLOCK_CONSENT_FIX,       label: "Block pasting a sign-in address into a website", description: "Blocks ConsentFix scams that trick you into pasting your own sign-in address into a fake consent box.",      fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
-  { key: PROTECTION_KEY.WARN_SUSPICIOUS_SITES, label: "Warn when opening a site that looks suspicious", description: "Warns before you continue onto a site that scores as suspicious: a lookalike domain or brand impersonation.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.NAVIGATION], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
+  { key: PROTECTION_KEY.WARN_SUSPICIOUS_SITES, label: "Warn when opening a site that looks suspicious", description: "Warns before you continue onto a site that scores as suspicious: a lookalike domain or brand impersonation, a page inside the system folders of a (hacked) WordPress site, or several smaller signs together — such as an odd domain name or a long chain of redirects through other sites.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.NAVIGATION], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   // 4.7.0: the site that SENT the user decides the level (core/device-code-guard.js); amber warning page.
   { key: PROTECTION_KEY.WARN_DEVICE_CODE_PAGES,  label: "Warn when a site sends you to enter a sign-in code", description: "Warns before you enter a device sign-in code — a technique abused for account-hijacking phishing.",   fromLevel: LEVEL.MILD,   scope: SCOPE.EVERY_SITE,        mechanism: [MECH.NAVIGATION], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   // 5.1.2 (user decision): reflected XSS from a link — another website (the request's `initiator`, as warnDeviceCodePages)
@@ -372,8 +374,14 @@ export const PROTECTIONS = Object.freeze([
   // protocol handlers) and security/scam-guard-bridge.js (ISOLATED: ClickFix bridge, ConsentFix, never-share codes).
   // The rows under it are not switchable; the navigation warnings and the frames header follow the switch too.
   // trustedExempt BUILTIN_PAYMENT: the payment hosts' first-party exemption of the former blockPaymentHandlers (levels
-  // 3–4) now applies to the whole bundle there.
-  { key: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, label: "Enable scam protection", description: "Stops tricks aimed at you: dangerous links, fake browser lock-ups, paste-this-command scams and requests for your one-time codes.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], scripts: ["security/scam-guard-page.js"], macScripts: ["security/scam-guard-mac.js"], isolatedScripts: ["security/scam-guard-bridge.js"], trustedExempt: BUILTIN_PAYMENT, tab: PROTECTION_TAB.SCAM },
+  // 3–4) now applies to the whole bundle there. Next version (owner 2026-12-07): blockPaymentHandlers itself is removed
+  // (Chrome 158 no longer lets a page register a payment handler: registration.paymentManager has only userHint and
+  // enableDelegations left, installing happens only inside Chrome's own payment sheet). The exemption stays for its
+  // own sake: no scam checks on a known payment provider's own pages (fewer false alarms in payment flows).
+  // inheritedFrames (next version, owner 2026-12-07): the bundle also runs in blank same-site frames (about:blank,
+  // srcdoc) — a page could otherwise copy a ClickFix command, or loop dialogs, from a blank frame it made itself
+  // (tested in Chrome 158: a textarea selected and copied inside such a frame got through).
+  { key: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, label: "Enable scam protection", description: "Stops tricks aimed at you: dangerous links, fake browser lock-ups, paste-this-command scams and requests for your one-time codes.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], scripts: ["security/scam-guard-page.js"], macScripts: ["security/scam-guard-mac.js"], isolatedScripts: ["security/scam-guard-bridge.js"], inheritedFrames: true, trustedExempt: BUILTIN_PAYMENT, tab: PROTECTION_TAB.SCAM },
   { key: PROTECTION_KEY.BLOCK_SHARED_CODES, label: "Block pasting a one-time or recovery code into a message", description: "Stops you pasting a one-time sign-in code, 2FA code or recovery code into a chat, mail or other message box — the \u201csomeone on the phone asks for your code\u201d scam.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, switchable: false },
   { key: PROTECTION_KEY.WATCH_TAMPER_SENSITIVE,  label: "Enable tamper detection", description: "Warns, with a risk rating, when something changes how a page works or sends your password, card number or IBAN elsewhere. The ticks below choose which pages are watched closely. Also covers the password-form, payment-skimmer and fake sign-in-window warnings.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT, MECH.TAMPER], scripts: ["security/tamper-guard-page.js"], isolatedScripts: ["security/tamper-guard-bridge.js"], inheritedFrames: true, tab: PROTECTION_TAB.TAMPER },
   // 5.1.3 — when tamper detection watches a page closely (core/tamper-guard.js ARMED_BY). Each its own tick, all

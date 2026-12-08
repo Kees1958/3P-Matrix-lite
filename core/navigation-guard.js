@@ -70,7 +70,7 @@ export async function isAllowedOnce(tabId, site) {
   return !!sites && sites.includes(site);
 }
 
-export async function checkNavigation(details, state, warn = true) {
+export async function checkNavigation(details, state, warn = true, context = {}) {   // context: scoreLocal()'s (next version)
   if (details.frameId !== 0 || details.tabId < 0 || isLeaving(details.tabId)) return;
   const p = parseHttpUrl(details.url);
   if (!p) return;
@@ -87,7 +87,7 @@ export async function checkNavigation(details, state, warn = true) {
   const once = _allowedOnce.map.get(details.tabId);
   if (once && once.includes(site)) return;                          // keep the risk colour, no dialog
 
-  const local = scoreLocal(details.url);
+  const local = scoreLocal(details.url, context);
   if (!local) { setRisk(details.tabId, site, SEVERITY.NONE); return; }
   setRisk(details.tabId, site, local.severity);                // badge colour: severity, whatever the dialog decision
   if (!warn || !dialogDecision(local, level).warn) return;      // 4.4.1: staged by level, exceptions always open it

@@ -17,16 +17,21 @@ import { EXFIL_CHANNEL_BY_ID } from "../data/exfil-channels.js";
 import { PAGE_SCAM_REASON_BY_ID, RUN_PLACE_BY_OS, UNKNOWN_REFERRER_TEXT, LOOK, ALLOW_FROM, ALWAYS_LABEL } from "../data/page-scam-reasons.js";
 import { fillDerivedText } from "./derived-text.js";
 import { showError, releaseStatus } from "./status-line.js";
+import { applyCachedTheme } from "./theme.js";
+
+applyCachedTheme();                       // 6.0.0: light / dark as chosen in the popup (first paint)
 
 // ── Severity presentation (single table) ─────────────────────────────────────
 // Look per severity = the level look it mirrors (data/constants.js LEVEL_INFO: orange brick wall
 // for "suspicious", red for "phishing") — no colour or icon name typed here (finding 14).
 const SUSPECT_LOOK  = LEVEL_INFO[LEVEL.HIGH - 1];
 const PHISHING_LOOK = LEVEL_INFO[LEVEL.STRICT - 1];
-const PHISHING_COLOR = "var(--block)";        // ui/common.css token (readable red on the dark dialog)
+// 6.0.0: theme tokens (ui/theme.css), readable in the light and the dark theme; the icons still follow LEVEL_INFO.
+const SUSPECT_COLOR  = "var(--sev-suspect)";
+const PHISHING_COLOR = "var(--sev-phishing)";
 const SEVERITY_VIEW = Object.freeze({
   [SEVERITY.SUSPECT]: {
-    color: SUSPECT_LOOK.color, icon: SUSPECT_LOOK.icon,
+    color: SUSPECT_COLOR, icon: SUSPECT_LOOK.icon,
     title: "This site needs your attention",
     intro: "The address shows signs that are common on malware and phishing sites. Don’t provide sensitive information or install something without double checking."
   },
@@ -37,7 +42,7 @@ const SEVERITY_VIEW = Object.freeze({
   }
 });
 // 4.7.0 — the "attention" look for a page-scam reason that is not itself phishing (deviceCode: the page is real).
-const ATTENTION_COLOR = SUSPECT_LOOK.color;
+const ATTENTION_COLOR = SUSPECT_COLOR;
 
 function $(id) { return document.getElementById(id); }
 const params = new URLSearchParams(location.search);

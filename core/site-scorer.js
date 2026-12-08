@@ -5,7 +5,8 @@
 // the three imitation checks are one: LookalikeDomainCheck, project doc DESIGN_lookalike_check.md).
 //
 // Public interface:
-//   scoreLocal(url)          — { site, host, score, severity, signals[], entries[] } or null
+//   scoreLocal(url, context) — { site, host, score, severity, signals[], entries[] } or null
+//                              (context.redirectSites — next version: sites in the redirect chain that led here)
 //                              (null = not scorable: non-http(s), private/local host)
 //   combine(entries)         — { score, severity } via DownloadSentinel CombinationScoring
 //   severityOf(score)        — SEVERITY.*
@@ -20,7 +21,7 @@
 // visit — downloading from it is, and that stays fully scored by the download check (warnRiskyDownloads).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { SCORE, SEVERITY, USUAL_PORTS, SITE_DIALOG_FROM } from "../data/constants.js";
+import { SCORE, SEVERITY, USUAL_PORTS, SITE_DIALOG_FROM, REDIRECT_CHAIN } from "../data/constants.js";
 import { SPAM_TLDS, SPAM_TLD_EXCEPTIONS } from "../data/spam-tlds.js";
 import { matchActiveThreatDelivery, activeThreatLabel, ACTIVE_THREAT_SIGNAL_SOURCE, ACTIVE_THREAT_NOTE_SIGNAL_SOURCE, PLATFORM_SIGNAL_SOURCE } from "../data/active-threat-hosts.js";
 import { parseHttpUrl, registeredDomain, tldOf, isIpHost, isPrivateHost, isInDomainList } from "../util/domain.js";
@@ -103,7 +104,7 @@ export function dialogDecision(local, level) {
   return WarnPolicy.siteDecision({ score: local.score, threshold, entries: local.entries });
 }
 
-export function scoreLocal(url) {
+export function scoreLocal(url, context = {}) {      // context.redirectSites: next version, core/redirect-chain.js
   const p = parseHttpUrl(url);
   if (!p || isPrivateHost(p.host)) return null;
   const host = p.host;
@@ -164,6 +165,20 @@ export function scoreLocal(url) {
         source: "LookalikeDomain"
       });
     }
+  }
+
+  // Next version (owner 2026-12-07): a page opened from a WordPress system folder — the typical home of a phishing kit
+  // on a hacked site. Path-based, so judged per address (scoreLocal is not cached per site).
+  const wpFolder = SketchyUrlCheck.hackedWordPressPage(p.pathname);
+  if (wpFolder) {
+    entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedWordPress",
+                   label: `Page opened from a WordPress system folder (${wpFolder}) — typical of a phishing kit on a hacked site` });
+  }
+
+  // Next version (owner 2026-12-07): reached through a redirect chain across many different sites (a score signal only).
+  if (Number.isInteger(context.redirectSites) && context.redirectSites >= REDIRECT_CHAIN.MIN_SITES) {
+    entries.push({ score: SCORE.REDIRECT_CHAIN, source: "RedirectChain",
+                   label: `Reached through redirects across ${context.redirectSites} different sites` });
   }
 
   if (p.port && !USUAL_PORTS.includes(Number(p.port))) {

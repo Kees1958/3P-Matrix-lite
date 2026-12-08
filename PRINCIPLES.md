@@ -4,8 +4,8 @@ Since 2026-12-04 the programming principles of all Kees1958 extensions live in o
 **[Shared_Extension_Utilities/principles](https://github.com/Kees1958/Shared_Extension_Utilities/tree/main/principles)**
 
 - `FAMILY_RULES.md`: the owner's standing rules for every extension. Read first; it wins where a manual differs.
-- `Xplainer_Programming_principles_audit.md`: the full manual for 3P Matrix (it was in this repository until
-  2026-12-04), with the PDF `3P-Matrix-Programming-Principles-v24.pdf`.
+- `PROGRAMMING_PRINCIPLES.md`: the one full manual for every extension (merged 2026-12-04 from the 3PM-family and
+  uBD manuals; 3P Matrix's numbers kept — Appendix A lists the few that changed, e.g. the old A10 is now A11).
 
 ## 3P Matrix's own rules
 - UI look and texts: [`STYLE_GUIDE.md`](STYLE_GUIDE.md).

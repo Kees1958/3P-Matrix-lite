@@ -23,7 +23,7 @@
 //                  minus sites in safer regions locked at level 3, minus built-in-whitelist
 //                  sites locked at level 3 or 4
 // 4.2: the same built-in exemption also applies to an EVERY_SITE protection that names its own
-// trustedExempt host list (blockPaymentHandlers: payment hosts), at the same levels (3–4, never 2 or 5).
+// trustedExempt host list (enableScamProtection: payment hosts), at the same levels (3–4, never 2 or 5).
 // Safer regions only count at SAFER_REGIONS_LEVELS (level 3); levels 4–5 run every
 // protection on every site except the built-in whitelist (3, 4 only). Every script: MAIN
 // world, all frames, document_start, persisted across sessions. 5.2.1 (E3): a protection with `inheritedFrames` also
@@ -64,7 +64,7 @@ function builtinExemptAt(level) { return BUILTIN_EXEMPT_LEVELS.includes(level); 
 
 // Host list exempt from protection p on a first-party visit (at BUILTIN_EXEMPT_LEVELS), or null.
 //   OUTSIDE_SAFER_REGIONS protections → the whole built-in whitelist (0.2.4)
-//   EVERY_SITE protection with trustedExempt → that list (4.2: blockPaymentHandlers → payment hosts)
+//   EVERY_SITE protection with trustedExempt → that list (enableScamProtection → payment hosts; 4.2–next version: blockPaymentHandlers)
 function trustedHostsFor(p) {
   if (p.scope === SCOPE.OUTSIDE_SAFER_REGIONS) return BUILTIN_ALL;
   return p.trustedExempt && p.trustedExempt.length ? p.trustedExempt : null;

@@ -150,7 +150,8 @@ function inZone(tz, fn) {                                           // guard: fa
 const P = C.DNS_PROVIDER, NEW = { first: C.DEFAULT_DNS_FIRST, second: C.DEFAULT_DNS_SECOND };
 const frRule = (await load("lib/downloadsentinel/util/AppConstants.js")).APP.DNS_REGION_DEFAULTS.find((x) => x.region === "FR");
 const same = (a, b) => a.first === b.first && a.second === b.second;
-const OLD_SCHEMA = C.STATE_SCHEMA_VERSION - 1;
+const DNS_MIGRATION_SCHEMA = 5;                 // the migration this test is about (4.5.8) — 6.0.0 added schema 6 after it
+const OLD_SCHEMA = DNS_MIGRATION_SCHEMA - 1;
 const migrated = (tz, dns, schema = OLD_SCHEMA) => inZone(tz, () => normalizeState({ schema, dns }).dns);
 
 ok("default pair is Control D first, DNS4EU second", NEW.first === P.CONTROLD.id && NEW.second === P.DNS4EU.id, NEW);

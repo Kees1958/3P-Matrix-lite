@@ -196,7 +196,7 @@ function hasRpzSoa(provider, mnames) {
   return mnames.some((m) => m === suffix || m.endsWith(LABEL_SEPARATOR + suffix));
 }
 
-async function checkDns(providerId, host) {
+export async function checkDns(providerId, host) {   // 6.1.0: exported — core/tamper-guard.js reuses this as-is
   const provider = Object.values(DNS_PROVIDER).find((p) => p.id === providerId);
   if (!provider || providerId === DNS_NONE) return { status: CHECK_STATUS.SKIPPED };
   const base = { provider: provider.id, label: provider.label };
