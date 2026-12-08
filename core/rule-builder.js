@@ -8,12 +8,11 @@
 //   buildSessionRules(state, tabsByLevel, highRiskTabIds, opts) — 4.4.5 tab band: Rule[] for
 //     chrome.declarativeNetRequest.updateSessionRules. Per level 2–5 that has tabs: a reset allow
 //     (cancels the session-level rules in those tabs) + the SAME protection / header / level /
-//     Show Matrix rules, scoped by tabId instead of initiator, all at TAB_BAND_BASE + priority.
+//     matrix rules (those of the band's level), scoped by tabId instead of initiator, all at TAB_BAND_BASE + priority.
 //     4.7.0: + a SECOND band for highRiskTabIds (tabs scored phishing this session) — only
 //     alsoHighRisk protections, at HIGH_RISK_TAB_BASE + priority (data/protections.js, core/policy.js).
-//   isLevelMechanismRule(rule)     — true for every rule EXCEPT the built-in whitelist allows and
-//                                    Show Matrix overrides: what the level's own mechanism decides
-//                                    (Show Matrix "Level mode" column, core/matrix-disposition.js)
+//   buildMatrixRules(state, rules, group?) — 6.0.0: your matrix rules (rules in force) as DNR rules (see below)
+//   matrixPriority(rule)           — a matrix rule's priority (also used by tests)
 //
 // Rules are built per rule GROUP (core/policy.js ruleGroups): the global group
 // excludes every locked site; each locked group covers only its own sites.
@@ -23,20 +22,22 @@
 // allowed, nested frames included, whatever the session level is.
 //
 // Priority model (data/constants.js PRIORITY, higher wins):
-//   L5 code block  >  Show Matrix  >  security blocks (2,4,6,7)  >  L3 safer-regions allow
+//   matrix rules (6.0.0)  >  L5 block  >  security blocks (2,4,6,7)  >  L3 safer-regions allow
 //   >  abused-TLD block (11)  >  built-in / CDN allow  >  L3/L4 level block
-// 4.2: every level (3, 4, 5) targets third-party scripts + frames only (RT.CODE) — never
-// images, video, fonts or stylesheets.
+// 4.2: every level (3, 4, 5) targets third-party scripts + frames only (RT.CODE) — 6.0.0: unless the level's content
+// mode is ALL (popup CODE | ALL), then every third-party type.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
   LEVEL, GROUP_ID_STRIDE, RULE_LOCAL_ID as ID, PRIORITY, RT, PP_VALUE, SANDBOX_CSP_VALUE, CSP_NO_WS_VALUE,
   CDN_HOST_REGEX, CDN_URL_FILTER_FALLBACK, HTTP_URL_FILTER, IP_LITERAL_REGEX, NON_STANDARD_PORT_REGEX, BYETHOST_REGEX, BUILTIN_EXEMPT_LEVELS,
   EXFIL_METHODS,
-  MATRIX_RULE_ID_BASE, MATRIX_RULES_MAX, MATRIX_SCOPE, MATRIX_SCOPE_RESOURCE_TYPE, MATRIX_ACTION, MATRIX_SITE_ALL,
-  TAB_BAND_RULES_MAX, LOG_PREFIX
+  MATRIX_RULE_ID_BASE, MATRIX_RULES_MAX, MATRIX_ACTION, ANY_DEST, ANY_COLUMN, ANY_LEVEL, SCOPE_GLOBAL, RULE_LEVELS,
+  CONTENT_MODE, COLUMN, TAB_BAND_RULES_MAX, LOG_PREFIX
 } from "../data/constants.js";
-import { ruleGroups, tabBandGroups, highRiskTabGroups, isProtectionActive, isProtectionEnabled, saferRegionsApply, GROUP_KIND, allowSitesOf } from "./policy.js";
+import { ruleGroups, tabBandGroups, highRiskTabGroups, isProtectionActive, isProtectionEnabled, saferRegionsApply, GROUP_KIND, allowSitesOf, effectiveLevel } from "./policy.js";
+import { ruleResourceTypes, typesWithout, modeOfLevel } from "./content-mode.js";
+import { registeredDomain, hostDepth } from "../util/domain.js";
 import { ALLOW_CATEGORY } from "../data/allow-categories.js";
 import { PROTECTION_KEY, PROTECTION_BY_KEY, WHITELIST_EXEMPT } from "../data/protections.js";
 import { SCAM_HOST_DOMAINS } from "../data/scam-host-list.js";
@@ -183,8 +184,8 @@ function protectionRules(state, group, safeTlds) {
     // about this specific request, so it no longer earns an outright block here.
     rules.push(rule(group, ID.SUSP_HOSTING_REGEX, PRIORITY.SECURITY_BLOCK, BLOCK, cond(tp, { regexFilter: BYETHOST_REGEX, isUrlFilterCaseSensitive: false, resourceTypes: [...RT.CODE_AND_LIVE] })));
   }
-  if (on(PROTECTION_KEY.BLOCK_3P_HTTP)) {                                               // 7
-    rules.push(rule(group, ID.HTTP_3P, PRIORITY.SECURITY_BLOCK, BLOCK, cond(sub, whitelistPart(PROTECTION_KEY.BLOCK_3P_HTTP, L), { urlFilter: HTTP_URL_FILTER, domainType: "thirdParty", resourceTypes: [...RT.ALL_SUB] })));
+  if (on(PROTECTION_KEY.BLOCK_3P_HTTP)) {   // next version (owner 2026-12-07): 3P scripts and frames only — Chrome itself blocks or upgrades the rest
+    rules.push(rule(group, ID.HTTP_3P, PRIORITY.SECURITY_BLOCK, BLOCK, cond(sub, whitelistPart(PROTECTION_KEY.BLOCK_3P_HTTP, L), { urlFilter: HTTP_URL_FILTER, domainType: "thirdParty", resourceTypes: [...RT.CODE] })));
   }
   // Abused TLDs and suspicious domains (next version, owner 2026-12-04 — the same in Safe Surfing Sentinel and 3D Matrix):
   // two rows per list, each its own switch — scripts and frames · WebSocket and WebTransport — at EVERY level from 2
@@ -345,75 +346,136 @@ function headerRules(state, group, safeTlds) {
 }
 
 // ── Level (third-party) rules ────────────────────────────────────────────────
-function builtinAllowRules(group) {
+// 6.0.0: the built-in whitelist covers what the level blocks in its content mode (CODE: scripts + frames, ALL: every
+// type); "script only" hosts: everything but frames, "frame only": everything but scripts.
+function builtinAllowRules(group, mode) {
   const sub = subScope(group);
   const tp = { domainType: "thirdParty" };
   const out = [];
-  if (BUILTIN_BOTH.length)        out.push(rule(group, ID.BUILTIN_ALLOW_BOTH,   PRIORITY.BUILTIN_ALLOW, ALLOW, cond(sub, tp, { requestDomains: [...BUILTIN_BOTH],        resourceTypes: [...RT.CODE] })));
-  if (BUILTIN_SCRIPT_ONLY.length) out.push(rule(group, ID.BUILTIN_ALLOW_SCRIPT, PRIORITY.BUILTIN_ALLOW, ALLOW, cond(sub, tp, { requestDomains: [...BUILTIN_SCRIPT_ONLY], resourceTypes: ["script"] })));
-  if (BUILTIN_FRAME_ONLY.length)  out.push(rule(group, ID.BUILTIN_ALLOW_FRAME,  PRIORITY.BUILTIN_ALLOW, ALLOW, cond(sub, tp, { requestDomains: [...BUILTIN_FRAME_ONLY],  resourceTypes: ["sub_frame"] })));
+  if (BUILTIN_BOTH.length)        out.push(rule(group, ID.BUILTIN_ALLOW_BOTH,   PRIORITY.BUILTIN_ALLOW, ALLOW, cond(sub, tp, { requestDomains: [...BUILTIN_BOTH],        resourceTypes: ruleResourceTypes(mode, ANY_COLUMN) })));
+  if (BUILTIN_SCRIPT_ONLY.length) out.push(rule(group, ID.BUILTIN_ALLOW_SCRIPT, PRIORITY.BUILTIN_ALLOW, ALLOW, cond(sub, tp, { requestDomains: [...BUILTIN_SCRIPT_ONLY], resourceTypes: typesWithout(mode, COLUMN.FRAME) })));
+  if (BUILTIN_FRAME_ONLY.length)  out.push(rule(group, ID.BUILTIN_ALLOW_FRAME,  PRIORITY.BUILTIN_ALLOW, ALLOW, cond(sub, tp, { requestDomains: [...BUILTIN_FRAME_ONLY],  resourceTypes: typesWithout(mode, COLUMN.SCRIPT) })));
   return out;
 }
 
-function levelRules(group, safeTlds, opts) {
+// 6.0.0: what a level blocks follows its content mode (state.contentModes, the popup's CODE | ALL — owner default CODE:
+// third-party scripts + frames, as before); its exemptions (safer regions, cdn hosts, whitelist) cover the same types.
+function levelRules(group, safeTlds, opts, mode) {
+  const types = ruleResourceTypes(mode, ANY_COLUMN);
   const L = group.level;
   const sub = subScope(group);
   const tp = { domainType: "thirdParty" };
   const rules = [];
   if (L < LEVEL.MILD) return rules;
 
-  if (L === LEVEL.STRICT) {                                              // L5: scripts + frames, no exceptions
-    rules.push(rule(group, ID.L5_BLOCK_CODE, PRIORITY.STRICT_BLOCK, BLOCK, cond(sub, tp, { resourceTypes: [...RT.CODE] })));
+  if (L === LEVEL.STRICT) {                                              // L5: no exceptions
+    rules.push(rule(group, ID.L5_BLOCK_CODE, PRIORITY.STRICT_BLOCK, BLOCK, cond(sub, tp, { resourceTypes: [...types] })));
     return rules;
   }
   // (L2+ abused-TLD block = blockAbusedTlds, built in protectionRules.)
 
   if (L === LEVEL.SMART) {
-    rules.push(rule(group, ID.L3_BLOCK_CODE, PRIORITY.LEVEL_BLOCK, BLOCK, cond(sub, tp, { resourceTypes: [...RT.CODE] })));
+    rules.push(rule(group, ID.L3_BLOCK_CODE, PRIORITY.LEVEL_BLOCK, BLOCK, cond(sub, tp, { resourceTypes: [...types] })));
     if (saferRegionsApply(L) && safeTlds.length) {
-      rules.push(rule(group, ID.SAFEZONE_ALLOW, PRIORITY.SAFEZONE_ALLOW, ALLOW, cond(sub, tp, { requestDomains: safeTlds, resourceTypes: [...RT.CODE] })));
+      rules.push(rule(group, ID.SAFEZONE_ALLOW, PRIORITY.SAFEZONE_ALLOW, ALLOW, cond(sub, tp, { requestDomains: safeTlds, resourceTypes: [...types] })));
     }
-    if (BUILTIN_EXEMPT_LEVELS.includes(L)) rules.push(...builtinAllowRules(group));   // whitelist: levels 2–3 only (owner 2026-12-04)
+    if (BUILTIN_EXEMPT_LEVELS.includes(L)) rules.push(...builtinAllowRules(group, mode));   // whitelist: levels 2–3 only (owner 2026-12-04)
   }
 
   if (L === LEVEL.HIGH) {
-    rules.push(rule(group, ID.L4_BLOCK_CODE, PRIORITY.LEVEL_BLOCK, BLOCK, cond(sub, tp, { resourceTypes: [...RT.CODE] })));
+    rules.push(rule(group, ID.L4_BLOCK_CODE, PRIORITY.LEVEL_BLOCK, BLOCK, cond(sub, tp, { resourceTypes: [...types] })));
     const cdnMatch = opts.cdnRegexSupported
       ? { regexFilter: CDN_HOST_REGEX, isUrlFilterCaseSensitive: false }
       : { urlFilter: CDN_URL_FILTER_FALLBACK };
-    rules.push(rule(group, ID.CDN_ALLOW, PRIORITY.CDN_ALLOW, ALLOW, cond(sub, tp, cdnMatch, { resourceTypes: [...RT.CODE] })));
-    if (BUILTIN_EXEMPT_LEVELS.includes(L)) rules.push(...builtinAllowRules(group));   // whitelist: levels 2–3 only (owner 2026-12-04)
+    rules.push(rule(group, ID.CDN_ALLOW, PRIORITY.CDN_ALLOW, ALLOW, cond(sub, tp, cdnMatch, { resourceTypes: [...types] })));
+    if (BUILTIN_EXEMPT_LEVELS.includes(L)) rules.push(...builtinAllowRules(group, mode));   // whitelist: levels 2–3 only (owner 2026-12-04)
   }
   return rules;
 }
 
-// ── Show Matrix overrides (always global — every site) ───────────────────────
-// Script → resource type "script" from `domain`; Frame → "sub_frame" (4.2: two independent
-// columns; disjoint types, so they never compete and share one priority). No initiatorDomains
-// filter: an override applies on every first-party site (uMatrix / 3P-Matrix-lite model).
-// PRIORITY.MATRIX outranks every level/security rule; only the L5 code block (higher) beats
-// it, which is how "no matrix allows at level 5" is enforced.
-// group = the tab-band group when the overrides must also hold inside a banded tab (4.4.5): the
-// reset allow of the band outranks the global Show Matrix rules, so the band carries its own copy
-// (tabIds scope, TAB_BAND_BASE priority, ids in the group's own sub-band — session ids are their own space).
-export function buildMatrixRules(state, group = null) {
-  const rules = [];
-  const overrides = state.matrixRules[MATRIX_SITE_ALL] || {};
+// ── Matrix rules (6.0.0, from 3D Matrix core/rule-builder.js) ─────────────────
+// rules = the rules in force (state.matrixRules overlaid with the temporary changes — core/apply-manager.js). One DNR
+// rule per rule and content mode:
+//   dest host     → requestDomains [dest] (its subdomains inherit; deeper rules win by priority)
+//   dest ANY_DEST → domainType thirdParty (column header: every third party)
+//   site scope    → topDomains [site] (the TAB's top page — frames inside the page follow its rules)
+//   global scope  → excludedTopDomains [the dest's own site]: a global rule never touches a site's own content
+//   level 2–5     → only on the pages that have that level now (pagesAtLevels); ANY_LEVEL: every page at levels 2–5
+//   resourceTypes → the column's types as the page level's content mode allows (a rule on a column the mode leaves
+//                   out is not given to Chrome for those pages)
+// group = a tab-band group (4.4.5): its reset allow outranks every dynamic rule in those tabs, so the band carries its
+// own copy of the matrix rules that count at the band's level (tabIds scope, TAB_BAND_BASE priority, own id range).
+export function matrixPriority(r) {
+  const depth = r.dest === ANY_DEST ? 0 : hostDepth(r.dest);                  // capped at MATRIX_DEPTH_MAX (util/domain.js)
+  return PRIORITY.MATRIX_BASE
+    + (r.scope === SCOPE_GLOBAL ? 0 : PRIORITY.MATRIX_SITE_SCOPE_STEP)
+    + depth * PRIORITY.MATRIX_DEPTH_STEP
+    + (r.column === ANY_COLUMN ? 0 : PRIORITY.MATRIX_COLUMN_BONUS)
+    + (r.level === ANY_LEVEL ? 0 : PRIORITY.MATRIX_LEVEL_BONUS);
+}
+
+function ruleLevelsOf(r) { return (r.level === ANY_LEVEL ? RULE_LEVELS : [r.level]).filter((l) => RULE_LEVELS.includes(l)); }
+
+// Where a rule may act when it counts at `levels`: the pages whose effective level is one of them. Returns the extra
+// page condition, or null when no page has such a level right now (the rule is then left out until one does).
+function pagesAtLevels(scope, levels, state) {
+  if (scope !== SCOPE_GLOBAL) return levels.includes(effectiveLevel(state, scope)) ? {} : null;
+  if (levels.includes(state.level)) {
+    const lockedElsewhere = state.siteLocksOrder.filter((site) => !levels.includes(state.siteLocks[site]));
+    return lockedElsewhere.length ? { excludedTopDomains: lockedElsewhere } : {};
+  }
+  const lockedAt = state.siteLocksOrder.filter((site) => levels.includes(state.siteLocks[site]));
+  return lockedAt.length ? { topDomains: lockedAt } : null;
+}
+
+// One entry per content mode among the rule's levels: { types, pages }.
+function placementsOf(r, state) {
+  const levels = ruleLevelsOf(r);
+  const out = [];
+  for (const mode of Object.values(CONTENT_MODE)) {
+    const atMode = levels.filter((l) => modeOfLevel(state, l) === mode);
+    const types = atMode.length ? ruleResourceTypes(mode, r.column) : null;
+    const pages = types ? pagesAtLevels(r.scope, atMode, state) : null;
+    if (pages) out.push({ types, pages });
+  }
+  return out;
+}
+
+function matrixCondition(r, pages, types) {
+  const c = { resourceTypes: [...types] };
+  if (r.dest === ANY_DEST) c.domainType = "thirdParty";
+  else c.requestDomains = [r.dest];
+  if (r.scope !== SCOPE_GLOBAL) c.topDomains = [r.scope];
+  else if (pages.topDomains) c.topDomains = [...pages.topDomains];
+  const excluded = [...(pages.excludedTopDomains || [])];
+  if (r.scope === SCOPE_GLOBAL && r.dest !== ANY_DEST) excluded.push(registeredDomain(r.dest));
+  if (excluded.length) c.excludedTopDomains = [...new Set(excluded)];
+  return c;
+}
+
+function matrixRule(id, r, condition, priorityBase) {
+  return { id, priority: priorityBase + matrixPriority(r), action: r.action === MATRIX_ACTION.ALLOW ? ALLOW : BLOCK, condition };
+}
+
+export function buildMatrixRules(state, rules = state.matrixRules, group = null) {
+  const out = [];
   const idBase = MATRIX_RULE_ID_BASE + (group ? group.index * MATRIX_RULES_MAX : 0);
-  const priority = (group ? group.priorityBase : 0) + PRIORITY.MATRIX;
-  let n = 0;
-  for (const [domain, entry] of Object.entries(overrides)) {
-    for (const scope of Object.values(MATRIX_SCOPE)) {
-      const action = entry[scope];
-      if (action !== MATRIX_ACTION.BLOCK && action !== MATRIX_ACTION.ALLOW) continue;
-      if (n >= MATRIX_RULES_MAX) return rules;                      // guard: never overflow the band
-      const condition = { requestDomains: [domain], domainType: "thirdParty", resourceTypes: [MATRIX_SCOPE_RESOURCE_TYPE[scope]] };
-      if (group) condition.tabIds = group.tabIds;
-      rules.push({ id: idBase + n, priority, action: { type: action }, condition });
-      n++;
+  for (const r of rules) {
+    if (out.length >= MATRIX_RULES_MAX) break;                                   // guard: never overflow the band
+    if (group) {                                                                 // tab band: the band level's rules
+      if (!ruleLevelsOf(r).includes(group.level)) continue;
+      const types = ruleResourceTypes(modeOfLevel(state, group.level), r.column);
+      if (!types) continue;
+      const condition = { ...matrixCondition(r, {}, types), tabIds: group.tabIds };
+      out.push(matrixRule(idBase + out.length, r, condition, group.priorityBase));
+      continue;
+    }
+    for (const { types, pages } of placementsOf(r, state)) {
+      if (out.length >= MATRIX_RULES_MAX) break;                                 // guard
+      out.push(matrixRule(idBase + out.length, r, matrixCondition(r, pages, types), 0));
     }
   }
-  return rules;
+  return out;
 }
 
 // ── Level 1 lock: allowAllRequests (4.4.5) ───────────────────────────────────
@@ -433,7 +495,7 @@ export function buildDynamicRules(state, opts = {}) {
     if (group.level < LEVEL.MILD) { rules.push(...allowAllRules(group)); continue; }   // L1 = no block rules; a locked L1 site is allowed outright
     rules.push(...protectionRules(state, group, safeTlds));
     rules.push(...headerRules(state, group, safeTlds));
-    rules.push(...levelRules(group, safeTlds, opts));
+    rules.push(...levelRules(group, safeTlds, opts, modeOfLevel(state, group.level)));
   }
   rules.push(...buildMatrixRules(state));
   return rules;
@@ -450,12 +512,12 @@ export function buildSessionRules(state, tabsByLevel, highRiskTabIds = [], opts 
     rules.push(rule(group, ID.TAB_RESET, 0, ALLOW, { tabIds: group.tabIds, resourceTypes: [...RT.ALL_SUB] }));
     rules.push(...protectionRules(state, group, safeTlds));
     rules.push(...headerRules(state, group, safeTlds));
-    rules.push(...levelRules(group, safeTlds, opts));
-    rules.push(...buildMatrixRules(state, group));
+    rules.push(...levelRules(group, safeTlds, opts, modeOfLevel(state, group.level)));
+    rules.push(...buildMatrixRules(state, state.matrixRules, group));
   }
   // 4.7.0 — the high-risk band: ONLY alsoHighRisk protections (onFor()'s highRiskOnly override), no
   // reset-allow (nothing here switches the tab's level, it only adds to whatever already applies),
-  // no level/third-party rules, no Show Matrix (unrelated to this escalation).
+  // no level/third-party rules, no matrix rules (unrelated to this escalation).
   for (const group of highRiskTabGroups(highRiskTabIds)) {
     rules.push(...protectionRules(state, group, safeTlds));
     rules.push(...headerRules(state, group, safeTlds));
@@ -465,11 +527,6 @@ export function buildSessionRules(state, tabsByLevel, highRiskTabIds = [], opts 
     return [];
   }
   return rules;
-}
-
-const BUILTIN_ALLOW_LOCAL_IDS = new Set([ID.BUILTIN_ALLOW_SCRIPT, ID.BUILTIN_ALLOW_FRAME, ID.BUILTIN_ALLOW_BOTH]);
-export function isLevelMechanismRule(r) {
-  return r.id < MATRIX_RULE_ID_BASE && !BUILTIN_ALLOW_LOCAL_IDS.has(r.id % GROUP_ID_STRIDE);
 }
 
 export function collectRegexes(rules) {

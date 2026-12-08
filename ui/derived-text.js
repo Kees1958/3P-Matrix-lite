@@ -53,6 +53,8 @@ export function levelRange() {
 // THE table of derived values pages may show. Key = data-derived attribute value.
 const DERIVED_TEXT = Object.freeze({
   "level-allow-all":        () => String(LEVEL.ALLOW_ALL),
+  "level-strict":           () => String(LEVEL.STRICT),                       // 6.0.0: My rules help
+  "rule-levels":            () => `${LEVEL.MILD}–${LEVEL.STRICT}`,              // 6.0.0: the levels a rule can count at
   "safer-regions-levels":   () => SAFER_REGIONS_LEVELS.join(LIST_SEPARATOR),
   "score-suspect-at":       () => formatScore(SCORE.SUSPECT_AT),
   // 4.4.1: "−45 at level 2, −30 at level 3, …" — the site dialog line per protection level (SITE_DIALOG_FROM)

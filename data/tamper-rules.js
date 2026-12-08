@@ -78,7 +78,10 @@ export const TAMPER_RULE = Object.freeze({
   LATE_SCRIPT:        "tgLateScript",             // 5.2.0 (T2) — a new script host added after a credential form exists
   YOUNG_DOMAIN:       "tgYoungDomain",            // 5.2.0 (T3) — a finding's destination/script host is a very new domain (RDAP)
   RECENT_DOMAIN:      "tgRecentDomain",           // 5.2.0 (T3) — …a moderately new one
-  SECRET_TO_WORKER:   "tgSecretToWorker"          // 5.2.1 (E4) — a typed secret handed to a worker or message channel
+  SECRET_TO_WORKER:   "tgSecretToWorker",         // 5.2.1 (E4) — a typed secret handed to a worker or message channel
+  DNS_BLOCKED_DEST:   "tgDnsBlockedDest",         // 6.1.0 — the site a typed secret went to is blocked by the user's DNS check
+  FIELD_READER:       "tgFieldReader",            // next version — a script of another site read a typed password/card/IBAN
+  KNOWN_ATTACK:       "tgKnownAttack"             // next version — the deep check found signs of a known attack
 });
 
 // What a report's `detail` carries (validated by core/tamper-guard.js; never a value the user typed).
@@ -227,6 +230,15 @@ export const TAMPER_RULES = Object.freeze([
   { id: TAMPER_RULE.RECENT_DOMAIN, layer: TAMPER_LAYER.DYNAMIC, points: 20,
     label: "Recently registered domain", detailHead: "The domain:",
     description: "A host this page sent data to, or loaded an unfamiliar script from, was registered only a few months ago (RDAP) — a weaker version of the same sign." },
+  // 6.1.0 (owner 2026-12-07, design doc claude/3p-matrix-design-form-data-dns-check.md) — derived by the service worker
+  // (core/tamper-guard.js maybeCheckDnsBlock), never reported by a page: once a finding says a typed password, card
+  // number, IBAN or recovery phrase was sent to another site, that host is checked ONCE against the user's own DNS
+  // check (checkDns(), core/online-checks.js — reused as-is, the same providers as the site check). A block arrives as
+  // an ordinary later finding (same path as the domain age); "clean" or "unavailable" adds nothing. 60: High on its
+  // own, Critical together with the sent-data finding it always follows.
+  { id: TAMPER_RULE.DNS_BLOCKED_DEST, layer: TAMPER_LAYER.DYNAMIC, points: 60,
+    label: "Receiver blocked by DNS check", detailHead: "The domain:",
+    description: "The site this page sent your password, card number, IBAN or recovery phrase to is blocked by the security DNS service you chose in Options — it is known for phishing or malware." },
   // 5.2.1 (E4, design doc "Exfiltration channels") — the closer watching saw a typed password, card number, IBAN or
   // recovery phrase handed to code it cannot watch: a Web Worker, a MessagePort (also a SharedWorker's port) or a
   // BroadcastChannel (security/tamper-guard-page.js, postMessage wrappers). Nothing has left the browser yet and some
@@ -236,6 +248,26 @@ export const TAMPER_RULES = Object.freeze([
     label: "Data handed to background code", detailHead: "Handed to:",
     description: "A password, card number, IBAN or recovery phrase you typed was passed to code running in the background (a worker or message channel), where it can be sent on without being seen — a way skimmers hide what they send.",
     sinks: ["Worker", "MessagePort", "BroadcastChannel"] },
+  // Next version (owner 2026-12-08, design doc claude/3p-matrix-design-deep-check-on-suspicion.md item 2) — on a page
+  // already watched closely and holding a typed secret, the page script's `value` getter of input fields notes WHICH
+  // script reads a password, card-number or IBAN field (stack-based, callerOrigin); the service worker keeps only
+  // hosts that are not this site, not on the built-in list (payment, sign-in and fraud-prevention providers among
+  // them) and not a popular site — the late-script filter, reused. Reading is not sending, and honest form helpers
+  // read too: 15, so it stays below Suspicious alone even × TAMPER_SENSITIVE_FACTOR on a payment page (23 < 30); it adds
+  // up with a sent-data, suspicious-script, late-script or domain-age finding, and its host gets the domain-age lookup.
+  { id: TAMPER_RULE.FIELD_READER, layer: TAMPER_LAYER.DYNAMIC, points: 15,
+    label: "Another site reads what you type", detailHead: "Read by:",
+    description: "Another site's script read your password, card number or IBAN." },
+  // Next version (owner 2026-12-08, design doc claude/3p-matrix-design-deep-check-on-suspicion.md item 1) — the DEEP
+  // CHECK: only on a page already rated Suspicious (the site check's verdict for this page, or this page's own tamper
+  // rating), the page is searched ONCE for the signs of known attacks (data/known-attack-signs.js, copied from
+  // Shared_Extension_Utilities): script/request hosts and paths, texts in inline scripts (also base64-hidden hosts),
+  // page globals, storage keys, cookie names (security/tamper-guard-bridge.js deepCheck; core/known-attacks.js
+  // matches). The page sends back only values it was asked for; the service worker names the matching attacks. A
+  // match needs one strong sign or two weaker ones. 60: High on its own — a known attack's own fingerprint.
+  { id: TAMPER_RULE.KNOWN_ATTACK, layer: TAMPER_LAYER.DYNAMIC, points: 60,
+    label: "Signs of a known attack", detailHead: "Matches:",
+    description: "This suspicious page carries the traces of a known attack." },
   // 5.1.3 (issue 3, user decision 2026-11-24) — the protections under the tamper switch with a warning of their OWN.
   // They keep that warning (in-page for the password form, the red warning page for the other two) and are ALSO
   // recorded as a finding of TAMPER_OWN_WARNING_POINTS, so the page's risk rating, the popup's "This page" box and
@@ -269,9 +301,10 @@ export const TAMPER_RULE_OF_TARGET = Object.freeze(Object.fromEntries(
 export const TAMPER_RULE_OF_OWN_WARNING = Object.freeze(Object.fromEntries(
   TAMPER_RULES.filter((r) => r.ownWarning).map((r) => [r.ownWarning, r.id])));
 // Rules the service worker derives itself — a page can never report them through the generic onReport path
-// (5.1.3: + the own-warning rules; 5.2.0: + the domain-age findings, T3).
+// (5.1.3: + the own-warning rules; 5.2.0: + the domain-age findings, T3; 6.1.0: + the DNS-blocked destination).
 export const TAMPER_DERIVED_RULES = Object.freeze([TAMPER_RULE.MANY_HOOKS, TAMPER_RULE.SECOND_CARD_FORM,
                                                    TAMPER_RULE.YOUNG_DOMAIN, TAMPER_RULE.RECENT_DOMAIN,
+                                                   TAMPER_RULE.DNS_BLOCKED_DEST,          // 6.1.0
                                                    ...Object.values(TAMPER_RULE_OF_OWN_WARNING)]);
 // 5.2.0 (FP2) — the context rules (see `context` above).
 export const TAMPER_CONTEXT_RULES = Object.freeze(TAMPER_RULES.filter((r) => r.context).map((r) => r.id));

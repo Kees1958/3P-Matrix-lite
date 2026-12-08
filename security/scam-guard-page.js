@@ -5,7 +5,8 @@
  * frame instead of seven. Each part below is the former separate scriptlet in its own closure (they share
  * no variables), in the order they used to run:
  *   browser-locker scams (dialogs — alert, confirm and prompt in one closure since 5.2.1 —, browser-locker) · ClickFix · notification prompts without a click ·
- *   fake payment handlers · custom protocol handlers.
+ *   custom protocol handlers. (Next version: the fake-payment-handler part is removed — Chrome no longer lets a page
+ *   register one, see data/protections.js ENABLE_SCAM_PROTECTION.)
  * 5.1.5: the first support-scam sign (dialog loop — 5.1.9: 3 dialogs within 1 s —, keyboard lock, fullscreen re-entry) is reported (LOCKER_SIGN_EVENT →
  * the bridge → the red warning page); "Leave site?" is blocked only after such a sign (typing detector removed). The
  * macOS Script Editor link check moved to security/scam-guard-mac.js, registered on a Mac only.
@@ -155,7 +156,7 @@
  *   3. "Leave site?" — 5.1.5 (owner, 2026-11-24): allowed as normal UNTIL the page shows a support-scam sign (an
  *      endless dialog loop from the dialog parts above, a keyboard lock, forcing fullscreen again); from that moment
  *      the prompt is blocked and LOCKER_SIGN_EVENT tells security/scam-guard-bridge.js, which has the service worker
- *      send the tab to the red warning page (its button opens a new tab). The prompt must be off FIRST: Chrome lets a
+ *      send the tab to the red warning page (its "Go back" walks back past this site — core/leave-site.js). The prompt must be off FIRST: Chrome lets a
  *      page's "Leave site?" stop the extension's own redirect or tab close (tested 2026-11-24). Covers
  *      event.preventDefault() (hooked on BeforeUnloadEvent only — every other event's preventDefault is untouched),
  *      event.returnValue = … and window.onbeforeunload = () => "…". The 5.1.3 typing detector is gone.
@@ -191,6 +192,7 @@
     const logInfo = console.info.bind(console);
     const { apply, getOwnPropertyDescriptor, defineProperty, getPrototypeOf } = Reflect;
     const PromiseReject = Promise.reject.bind(Promise);
+    const promiseThen = Promise.prototype.then;
     const DOMExceptionCtor = DOMException;
     const addListener = EventTarget.prototype.addEventListener;
     const stopImmediate = Event.prototype.stopImmediatePropagation;
@@ -242,11 +244,18 @@
     // 5.0.8 (C47): on WINDOW, capture, registered at document_start — before any page script. On `document` (until
     // 5.0.7) a page's own window-capture listener could stop fullscreenchange first: "the user left fullscreen" was
     // never seen and the page could force fullscreen again (proven in tools/e2e-page-protections.mjs).
-    apply(addListener, window, ['fullscreenchange', function() {
+    // 6.0.0 (the flaky C47 test was a real race): Chrome clears document.fullscreenElement first and fires
+    // fullscreenchange a moment later — a page that asks again in between was not refused. The state is now also read
+    // at the moment of every request, and "was in fullscreen" is also set when our own request succeeds, so the
+    // decision never depends on the event having arrived.
+    function syncFullscreen() {
         const nowFs = !!apply(fsElementGet, doc, []);
         if (wasFullscreen && !nowFs) leftFullscreen = true;
         wasFullscreen = nowFs;
-    }, true]);
+    }
+    function markEntered() { wasFullscreen = true; }
+    function ignoreFailure() { /* the page gets the same rejection */ }
+    apply(addListener, window, ['fullscreenchange', syncFullscreen, true]);
     // A video player: the <video> itself, or a player element (never the whole page) holding a video with a
     // source. A scam page cannot pass by wrapping the page in fullscreen: html/body never count.
     function isVideoPlayer(el) {
@@ -262,12 +271,15 @@
         if (typeof orig !== 'function') continue;
         const promiseApi = name === 'requestFullscreen';             // the webkit variants return nothing
         Element.prototype[name] = new Proxy(orig, { __proto__: null, apply: function(target, self, args) {
+            syncFullscreen();                                               // 6.0.0: never wait for the event
             if (leftFullscreen && !isVideoPlayer(self)) {
                 scamSign();                                                 // 5.1.5
                 const err = refused('fullscreen re-entry');
                 return promiseApi ? PromiseReject(err) : undefined;
             }
-            return apply(target, self, args);
+            const result = apply(target, self, args);
+            if (promiseApi && result) { try { apply(promiseThen, result, [markEntered, ignoreFailure]); } catch { /* not a promise */ } }
+            return result;
         } });
     }
 
@@ -383,8 +395,20 @@
    The clipboard is left as it was (user decision 2026-11-06): the page's
    command is simply not copied.
 
+   Next version (owner 2026-12-07, routes found by our own testing and
+   confirmed in Chrome 158): besides navigator.clipboard.writeText/write, the
+   page's own copy listener (DataTransfer.setData, DataTransferItemList.add —
+   wrapped, so the order of listeners no longer matters) and the default copy
+   of a SELECTED text (a hidden textarea selected, then execCommand('copy'))
+   are checked; blank same-site frames get this script too
+   (data/protections.js inheritedFrames on enableScamProtection). The text is
+   NORMALISED before matching (NFKC, invisible characters removed, curly
+   quotes and odd dashes made plain, cmd ^ and PowerShell ` escapes dropped),
+   so "p^o^w^e^r^s^h^e^l^l" or a zero-width space no longer hides a command.
+
    Reads nothing from the clipboard: this only inspects the string the PAGE
-   passes to a clipboard write. No clipboardRead/clipboardWrite permission is
+   passes to a clipboard write, or the text the user's copy would take from
+   the page's own selection. No clipboardRead/clipboardWrite permission is
    needed (those govern the EXTENSION touching the clipboard).
 
    Hardened per C35 (Xplainer programming principles): every builtin it relies
@@ -423,6 +447,23 @@
         const dispatch = EventTarget.prototype.dispatchEvent;
         const CustomEventCtor = CustomEvent;
         const doc = document;
+        // Next version — normalising, the setData/add wrappers and reading a selected form field (C35: captured here).
+        const strNormalize = String.prototype.normalize;
+        const getOwnDesc = Object.getOwnPropertyDescriptor;
+        function getterOf(proto, name) { const d = proto ? getOwnDesc(proto, name) : undefined; return d && d.get ? d.get : null; }
+        const activeElementGet = getterOf(Document.prototype, 'activeElement');
+        const shadowRootGet = getterOf(Element.prototype, 'shadowRoot');
+        const shadowActiveGet = typeof ShadowRoot === 'function' ? getterOf(ShadowRoot.prototype, 'activeElement') : null;
+        const localNameGet = getterOf(Element.prototype, 'localName');
+        const FIELD = Object.freeze({
+            textarea: Object.freeze({ value: getterOf(HTMLTextAreaElement.prototype, 'value'),
+                start: getterOf(HTMLTextAreaElement.prototype, 'selectionStart'), end: getterOf(HTMLTextAreaElement.prototype, 'selectionEnd') }),
+            input: Object.freeze({ value: getterOf(HTMLInputElement.prototype, 'value'),
+                start: getterOf(HTMLInputElement.prototype, 'selectionStart'), end: getterOf(HTMLInputElement.prototype, 'selectionEnd') }),
+        });
+        const querySelectorAll = Document.prototype.querySelectorAll;
+        const nodeListLengthGet = getterOf(NodeList.prototype, 'length');
+        const nodeListItem = NodeList.prototype.item;
 
         // ── CONFIG ───────────────────────────────────────────────────────
         // Only the start of the text is inspected: a ClickFix payload is a
@@ -433,6 +474,21 @@
         // Page text read for INSTRUCTION_PHRASES (weak level only): bounded so
         // a huge page cannot make the one read expensive.
         const MAX_PAGE_TEXT_CHARS = 200000;
+        // Next version — a copy of the selection: how deep to follow open shadow roots to the focused field, how many
+        // form fields to look at for a selection, and how far nested shadow roots are followed.
+        const MAX_SHADOW_DEPTH = 20;
+        const MAX_FIELDS_SCANNED = 500;
+        const FIELD_SELECTOR = 'textarea, input';
+        const TEXT_FORMAT_PREFIX = 'text';                      // setData('text'), 'text/plain', 'text/html' …
+        const TEXT_CALL_ARGS = 2;                               // setData(format, text) / add(text, type)
+        // Normalising (next version): characters that hide a command from a pattern, removed or made plain.
+        const NORMALIZE_FORM = 'NFKC';
+        const INVISIBLE_CHARS = /[\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g;
+        const BLANK_LOOKALIKES = /[\u115f\u1160\u2800\u3164\uffa0]/g;     // Hangul fillers, braille blank: shown as a space
+        const SINGLE_QUOTES = /[\u2018-\u201b\u2032\u2035]/g;
+        const DOUBLE_QUOTES = /[\u201c-\u201f\u2033\u2036]/g;
+        const ODD_DASHES = /[\u2010-\u2015\u2212\ufe58\ufe63]/g;
+        const SHELL_ESCAPES = /[\^`]/g;                        // cmd caret and PowerShell backtick escapes
         // Cheap first pass: if none of these appears, no pattern runs at all
         // (FileFix padding is the exception: checked whenever the text has it).
         // Windows, macOS and Linux execution vectors seen in real campaigns.
@@ -442,6 +498,9 @@
             'wget', 'iex', 'invoke-expression', 'invoke-webrequest', 'irm ',
             'finger', 'cmd', 'osascript', 'base64', 'xattr', 'chmod', 'nohup',
             'python', 'bash', 'sh -c',
+            // next version
+            'comspec', 'for /f', '\\\\', 'net use', '/dev/tcp', '/dev/udp', '[char]', ':~', '$env:', 'add-type',
+            'getconsolewindow', 'mppreference', 'frombase64string', '-f ',
         ];
         // STRONG — each requires an execution/obfuscation COMBINATION, never a
         // bare tool name. Always blocked.
@@ -479,7 +538,30 @@
             /\b(?:curl|wget)\b[^\n]{0,200}?\bnohup\b[^\n]{0,200}?>\s*\/dev\/null/i,
             // python one-liner downloading and executing
             /\bpython[0-9.]*\s+-c\b[^\n]{0,240}?urllib[^\n]{0,240}?\bexec\b/i,
+            // Next version (owner 2026-12-07) — each a shape only malware uses:
+            // cmd started through %COMSPEC%, and cmd "for /f" running the output of another command
+            /%comspec%\s+\/[ckr]\b/i,
+            /\bfor\s+\/f\b[^\n]{0,200}?\bin\s*\([^)]*\)\s*do\s+(?:@?call\s+)?@?%%?~?[a-z]\b/i,
+            // a program fetched from a WebDAV share or a raw-IP network path (\\host@SSL\…, \\1.2.3.4\…)
+            /\\\\[a-z0-9.-]+@(?:ssl|\d+)(?:@\d+)?\\/i,
+            /\\\\\d{1,3}(?:\.\d{1,3}){3}(?:@\d+)?\\/,
+            // reverse shell over bash's /dev/tcp
+            /\/dev\/(?:tcp|udp)\/[^\s/]+\/\d+/i,
+            // PowerShell commands built so no word is readable: character codes, -f reordering, slices of variables
+            /(?:\[char\]\s*(?:0x[0-9a-f]+|\d+)[^\n]{0,40}?){3}/i,
+            /["'](?:\{\d+\}){2,}["']\s*-f\s/i,
+            /%[a-z0-9_]+:~-?\d+(?:,-?\d+)?%[^\n]{0,80}?%[a-z0-9_]+:~-?\d+(?:,-?\d+)?%/i,
+            /\$env:[a-z0-9_]+\s*\[\s*-?\d+[^\n]{0,80}?\$env:[a-z0-9_]+\s*\[/i,
+            // PowerShell hiding its own console window, or switching off Defender scanning
+            /\bgetconsolewindow\b[^\n]{0,400}?\bshowwindow(?:async)?\b/i,
+            /\b(?:add|set)-mppreference\b[^\n]{0,120}?-(?:exclusion|disable)/i,
+            // decoded base64 run straight away
+            /\bfrombase64string\b[^\n]{0,240}?\b(?:iex|invoke-expression|\[scriptblock\]::create|reflection\.assembly\]::load)/i,
+            /\b(?:iex|invoke-expression)\b[^\n]{0,240}?\bfrombase64string\b/i,
         ];
+        // Next version — the "verification" lure: a command with a URL, network path or program file, followed on the
+        // same line by a comment (#, rem, ::) that talks about robots, captchas or verifying. Always blocked.
+        const LURE_PATTERN = /(?:https?:\/\/|\\\\|\.(?:exe|hta|ps1|bat|cmd|vbs|vbe|js|jse|wsf|msi|dll|lnk|scr)\b)[^\n]*?(?:#|\brem\s|::)[^\n]{0,300}?(?:not a robot|captcha|human|verif|cloudflare|ray id|turnstile|check(?:ing)? (?:your )?browser)/i;
         // FileFix (4.7.0): a long run of spaces on one line pushes the command
         // out of the visible part of the address bar. Strong when the text also
         // holds an execution marker or a '#' (the comment that hides the rest).
@@ -496,6 +578,8 @@
             // macOS quarantine flag removed (unsigned open-source apps document it)
             /\bxattr\s+-[a-z]*[cd][a-z]*\b[^\n]{0,60}?com\.apple\.quarantine/i,
             /\bxattr\s+-[a-z]*c[a-z]*\s/i,
+            // a network drive mapped by a pasted command (next version; admins also document it)
+            /(?:^|[\s;&|])net\s+use\s+(?:[a-z]:|\*|\\\\)/i,
             // download, make executable, run
             /\b(?:curl|wget)\b[^\n]{0,200}?\bchmod\s+(?:\+x|[0-7]{3,4})\b[^\n]{0,120}?(?:&&|;)\s*(?:\.\/|\/tmp\/|\$TMPDIR|~\/)/i,
         ];
@@ -585,10 +669,25 @@
             return false;
         }
 
+        // Next version — the text as a shell would read it: compatibility forms folded (NFKC: full-width letters),
+        // invisible characters removed, look-alike blanks made spaces, curly quotes and odd dashes made plain, and the
+        // escape characters cmd (^) and PowerShell (`) ignore dropped.
+        function normalized(text) {
+            let t = text;
+            try { t = reflectApply(strNormalize, t, [ NORMALIZE_FORM ]); } catch { /* keep the text as it is */ }
+            t = reflectApply(strReplace, t, [ INVISIBLE_CHARS, '' ]);
+            t = reflectApply(strReplace, t, [ BLANK_LOOKALIKES, ' ' ]);
+            t = reflectApply(strReplace, t, [ SINGLE_QUOTES, "'" ]);
+            t = reflectApply(strReplace, t, [ DOUBLE_QUOTES, '"' ]);
+            t = reflectApply(strReplace, t, [ ODD_DASHES, '-' ]);
+            return reflectApply(strReplace, t, [ SHELL_ESCAPES, '' ]);
+        }
+
         // → the matched text when the write must be blocked, else null.
         function looksLikeClickFix(text) {
             if ( typeof text !== 'string' || text === '' ) { return null; }
-            const head = reflectApply(strSlice, text, [ 0, MAX_INSPECTED_CHARS ]);
+            const rawHead = reflectApply(strSlice, text, [ 0, MAX_INSPECTED_CHARS ]);
+            const head = normalized(rawHead);
             const lowerHead = lower(head);
             let cheapHit = false;
             for ( const marker of CHEAP_MARKERS ) {
@@ -596,10 +695,13 @@
             }
             // One line only: an address-bar payload is a single line, while code
             // copied from a documentation site (aligned comments) has several.
-            if ( !reflectApply(strIncludes, head, [ NEWLINE ]) && reflectApply(regexTest, FILEFIX_PADDING, [ head ]) &&
+            // (Padding is judged on the RAW text: normalising removes the zero-width spaces it may be made of.)
+            if ( !reflectApply(strIncludes, rawHead, [ NEWLINE ]) && reflectApply(regexTest, FILEFIX_PADDING, [ rawHead ]) &&
                  (cheapHit || reflectApply(strIncludes, head, [ FILEFIX_COMMENT ])) ) {
                 return 'FileFix padding';
             }
+            const lure = reflectApply(regexExec, LURE_PATTERN, [ head ]);
+            if ( lure !== null ) { return lure[0] + ' (command disguised as a verification step)'; }
             if ( cheapHit === false ) { return null; }
             const strong = firstMatch(STRONG_PATTERNS, head);
             if ( strong !== null ) { return strong; }
@@ -618,76 +720,185 @@
         }
 
 
-        // ── 1. navigator.clipboard.writeText() ───────────────────────────
-        const clipboard = navigator.clipboard;
-        if ( clipboard && typeof clipboard.writeText === 'function' ) {
-            clipboard.writeText = new Proxy(clipboard.writeText, {
-                __proto__: null,
-                apply(target, thisArg, args) {
-                    const text = toStr(args[0]);
-                    const matched = looksLikeClickFix(text);
-                    if ( matched !== null ) {
-                        blocked(matched, 'writeText');
-                        // Resolve, not reject: a rejection is a signal the
-                        // page can branch on to try another route.
-                        return Promise.resolve();
-                    }
-                    if ( looksLikeWalletSwap(text) !== null ) {
-                        walletBlocked();
-                        return Promise.resolve();
-                    }
-                    return reflectApply(target, thisArg, args);
-                },
-            });
-        }
+        // ── The clipboard routes, hooked per window (next version) ───────
+        // hookRealm(win) installs the checks in one window: this page's, and — next version (owner 2026-12-07) — a
+        // blank same-site frame the page reaches through contentWindow / contentDocument, or a window it opens with
+        // window.open. Such frames also get this whole script (matchOriginAsFallback, data/protections.js
+        // inheritedFrames), but tested in Chrome 158 that injection races a frame made and used within a few ms: it
+        // lost 1 run in 4. Hooking on first access from the page closes that race; hookedRealms keeps it to once per
+        // window. Builtins are the ones captured above (Web API functions work on a same-origin window of another
+        // realm). Cross-origin windows throw on access and are skipped (Chrome injects this script into them itself).
+        const hookedRealms = new WeakSet();
+        const weakHas = WeakSet.prototype.has;
+        const weakAdd = WeakSet.prototype.add;
+        const addListener = EventTarget.prototype.addEventListener;
+        const windowNavigatorGet = getterOf(Window.prototype, 'navigator') || getterOf(window, 'navigator');
+        const navigatorClipboardGet = getterOf(Navigator.prototype, 'clipboard');
+        const defaultViewGet = getterOf(Document.prototype, 'defaultView');
 
-        // ── 2. navigator.clipboard.write() (ClipboardItem) ───────────────
-        // Text is inside a Blob here, so it cannot be inspected without
-        // awaiting it. The payload still has to be text/plain to be
-        // pasteable into a shell, so a text/plain item is read and checked.
-        if ( clipboard && typeof clipboard.write === 'function' ) {
-            clipboard.write = new Proxy(clipboard.write, {
-                __proto__: null,
-                async apply(target, thisArg, args) {
-                    try {
-                        const items = args[0];
-                        for ( const item of (items ?? []) ) {
-                            if ( item?.types?.includes('text/plain') !== true ) { continue; }
-                            const text = await (await item.getType('text/plain')).text();
-                            const matched = looksLikeClickFix(text);
-                            if ( matched !== null ) { blocked(matched, 'write'); return; }
-                            if ( looksLikeWalletSwap(text) !== null ) { walletBlocked(); return; }
-                        }
-                    } catch {
-                        // Unreadable item: fall through and let it proceed
-                        // rather than breaking a legitimate write.
-                    }
-                    return reflectApply(target, thisArg, args);
-                },
-            });
-        }
-
-        // ── 3. The copy event (setData) ──────────────────────────────────
-        // document.execCommand('copy') and programmatic copy events route
-        // through here. Registered on window in the capture phase, before
-        // any page listener, so the page cannot stop it first.
-        window.addEventListener('copy', ev => {
-            const dt = ev.clipboardData;
-            if ( dt === null || typeof dt?.getData !== 'function' ) { return; }
-            const text = dt.getData('text/plain');
+        function blockedText(text, via) {
             const matched = looksLikeClickFix(text);
-            if ( matched !== null ) {
-                blocked(matched, 'copy event');
-                ev.preventDefault();
-                ev.stopImmediatePropagation();
-                return;
+            if ( matched !== null ) { blocked(matched, via); return true; }
+            if ( looksLikeWalletSwap(text) !== null ) { walletBlocked(); return true; }
+            return false;
+        }
+        function isTextFormat(format) {
+            return reflectApply(strSlice, lower(toStr(format)), [ 0, TEXT_FORMAT_PREFIX.length ]) === TEXT_FORMAT_PREFIX;
+        }
+        // The selected part of a form field, '' when none (or the field type has no selection).
+        function fieldSelection(el) {
+            try {
+                const name = reflectApply(localNameGet, el, []);
+                const f = name === 'textarea' ? FIELD.textarea : name === 'input' ? FIELD.input : null;
+                if ( f === null ) { return ''; }
+                const start = reflectApply(f.start, el, []);
+                const end = reflectApply(f.end, el, []);
+                if ( start === null || end === null || start === end ) { return ''; }
+                return reflectApply(strSlice, toStr(reflectApply(f.value, el, [])), [ start, end ]);
+            } catch { return ''; }
+        }
+        // What a copy without a listener takes from window `win`: the text selection, the focused field's selection
+        // (through open shadow roots) and — when that is empty — the first other field holding a selection.
+        function selectedTexts(win, winDoc) {
+            const texts = [];
+            try { texts.push(toStr(reflectApply(selectionToString, reflectApply(windowGetSelection, win, []), []))); } catch { /* none */ }
+            try {
+                let active = reflectApply(activeElementGet, winDoc, []);
+                for ( let depth = 0; active && shadowActiveGet !== null && depth < MAX_SHADOW_DEPTH; depth++ ) {
+                    const root = reflectApply(shadowRootGet, active, []);
+                    const inner = root ? reflectApply(shadowActiveGet, root, []) : null;
+                    if ( !inner ) { break; }
+                    active = inner;
+                }
+                const focused = active ? fieldSelection(active) : '';
+                if ( focused !== '' ) { texts.push(focused); return texts; }
+                const fields = reflectApply(querySelectorAll, winDoc, [ FIELD_SELECTOR ]);
+                const n = reflectApply(nodeListLengthGet, fields, []);
+                for ( let i = 0; i < n && i < MAX_FIELDS_SCANNED; i++ ) {
+                    const sel = fieldSelection(reflectApply(nodeListItem, fields, [ i ]));
+                    if ( sel !== '' ) { texts.push(sel); break; }
+                }
+            } catch { /* nothing more to read */ }
+            return texts;
+        }
+
+        function hookRealm(win) {
+            let winDoc;
+            try {
+                if ( win === null || win === undefined || reflectApply(weakHas, hookedRealms, [ win ]) ) { return; }
+                winDoc = win.document;          // [LegacyUnforgeable]: a page cannot redefine it; throws for a cross-origin window
+                reflectApply(weakAdd, hookedRealms, [ win ]);
+            } catch { return; }
+
+            // ── 1. navigator.clipboard.writeText() ───────────────────────
+            let clipboard = null;
+            try { clipboard = reflectApply(navigatorClipboardGet, reflectApply(windowNavigatorGet, win, []), []); } catch { /* none */ }
+            if ( clipboard && typeof clipboard.writeText === 'function' ) {
+                clipboard.writeText = new Proxy(clipboard.writeText, {
+                    __proto__: null,
+                    apply(target, thisArg, args) {
+                        // Resolve, not reject: a rejection is a signal the page can branch on to try another route.
+                        if ( blockedText(toStr(args[0]), 'writeText') ) { return Promise.resolve(); }
+                        return reflectApply(target, thisArg, args);
+                    },
+                });
             }
-            if ( looksLikeWalletSwap(text) !== null ) {
-                walletBlocked();
-                ev.preventDefault();
-                ev.stopImmediatePropagation();
+
+            // ── 2. navigator.clipboard.write() (ClipboardItem) ───────────
+            // Text is inside a Blob here, so it cannot be inspected without awaiting it. The payload still has to be
+            // text/plain to be pasteable into a shell, so a text/plain item is read and checked.
+            if ( clipboard && typeof clipboard.write === 'function' ) {
+                clipboard.write = new Proxy(clipboard.write, {
+                    __proto__: null,
+                    async apply(target, thisArg, args) {
+                        try {
+                            for ( const item of (args[0] ?? []) ) {
+                                if ( item?.types?.includes('text/plain') !== true ) { continue; }
+                                const text = await (await item.getType('text/plain')).text();
+                                if ( blockedText(text, 'write') ) { return; }
+                            }
+                        } catch {
+                            // Unreadable item: fall through and let it proceed rather than breaking a legitimate write.
+                        }
+                        return reflectApply(target, thisArg, args);
+                    },
+                });
             }
-        }, true);
+
+            // ── 3. The copy event ────────────────────────────────────────
+            // Next version (owner 2026-12-07): three routes, each checked where it happens.
+            //  a) The page's own copy (or drag) listener fills the clipboard with DataTransfer.setData or
+            //     DataTransferItemList.add — wrapped, so it no longer matters in which order listeners run (the
+            //     capture listener below runs FIRST, when the page has not written anything yet). A blocked call
+            //     writes nothing.
+            //  b) No listener: the copy takes the SELECTION — the page's text selection, or the selected part of a
+            //     form field (a hidden textarea, selected, then execCommand('copy')). Checked in the capture
+            //     listener; a blocked copy is cancelled, so nothing is copied.
+            //  c) Data already in the event (a synthetic event the page dispatches): checked as before.
+            const DT = win.DataTransfer;
+            if ( typeof DT === 'function' && typeof DT.prototype.setData === 'function' ) {
+                DT.prototype.setData = new Proxy(DT.prototype.setData, {
+                    __proto__: null,
+                    apply(target, thisArg, args) {
+                        if ( args.length >= TEXT_CALL_ARGS && isTextFormat(args[0]) && blockedText(toStr(args[1]), 'setData') ) { return undefined; }
+                        return reflectApply(target, thisArg, args);
+                    },
+                });
+            }
+            const DTIL = win.DataTransferItemList;
+            if ( typeof DTIL === 'function' && typeof DTIL.prototype.add === 'function' ) {
+                DTIL.prototype.add = new Proxy(DTIL.prototype.add, {
+                    __proto__: null,
+                    apply(target, thisArg, args) {
+                        // add(string, type) only — add(File) carries no text to paste into a shell.
+                        if ( args.length >= TEXT_CALL_ARGS && typeof args[0] === 'string' && isTextFormat(args[1]) &&
+                             blockedText(args[0], 'DataTransferItemList.add') ) { return null; }
+                        return reflectApply(target, thisArg, args);
+                    },
+                });
+            }
+            function onCopy(ev) {
+                const dt = ev.clipboardData;
+                const written = dt !== null && typeof dt?.getData === 'function' ? dt.getData('text/plain') : '';
+                const texts = written !== '' ? [ written ] : selectedTexts(win, winDoc);
+                for ( const text of texts ) {
+                    if ( text !== '' && blockedText(text, 'copy event') ) {
+                        ev.preventDefault();
+                        ev.stopImmediatePropagation();
+                        return;
+                    }
+                }
+            }
+            // Registered on the window in the capture phase, before any page listener, so the page cannot stop it first.
+            reflectApply(addListener, win, [ 'copy', onCopy, true ]);
+            reflectApply(addListener, win, [ 'cut', onCopy, true ]);
+        }
+        hookRealm(window);
+
+        // A blank frame the page reaches right after making it, and a window it opens: hooked on first access.
+        for ( const name of [ 'HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement' ] ) {
+            const proto = window[name]?.prototype;
+            for ( const prop of [ 'contentWindow', 'contentDocument' ] ) {
+                const d = proto ? getOwnDesc(proto, prop) : undefined;
+                if ( !d || typeof d.get !== 'function' ) { continue; }
+                const isDoc = prop === 'contentDocument';
+                Object.defineProperty(proto, prop, { __proto__: null, configurable: d.configurable, enumerable: d.enumerable, set: d.set,
+                    get: new Proxy(d.get, { __proto__: null, apply(target, thisArg, args) {
+                        const v = reflectApply(target, thisArg, args);
+                        if ( v !== null && v !== undefined ) {
+                            try { hookRealm(isDoc ? reflectApply(defaultViewGet, v, []) : v); } catch { /* cross-origin or gone */ }
+                        }
+                        return v;
+                    } }) });
+            }
+        }
+        if ( typeof window.open === 'function' ) {
+            window.open = new Proxy(window.open, { __proto__: null, apply(target, thisArg, args) {
+                const w = reflectApply(target, thisArg, args);
+                hookRealm(w);
+                return w;
+            } });
+        }
 
         // ── 4. macOS Script Editor links: 5.1.5 (owner) moved to security/scam-guard-mac.js, registered on macOS
         //       only (data/protections.js macScripts) — no click listener on other systems.
@@ -748,67 +959,6 @@
             logInfo(LOG_PREFIX + ' blocked a push subscription without a click');
             return PromiseReject(new DOMExceptionCtor('push subscription without a click blocked by 3P Matrix', NOT_ALLOWED));
         } });
-    }
-})();
-
-// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
-// ── part: sec-payment-handlers.js (until 5.1.2 a separate file) ──
-// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
-/*
- * sec-payment-handlers.js — Security scriptlet: blockPaymentHandlers toggle
- *
- * Blocks a website from installing itself as a payment handler: the
- * `registration.paymentManager` API (PaymentManager / PaymentInstruments) of a
- * service worker registration is removed, so a page that feature-detects it
- * sees "not supported". Paying through PaymentRequest (Google Pay, Apple Pay,
- * card forms) is NOT touched — only the installing side is.
- *
- * Plain on/off ("Safe privacy and security enhancements" group, default on):
- * no Worry-free relationship and no tier — same shape as sec-pings.js. A
- * scriptlet, not a header rule, so the toolbar badge count stays accurate
- * (an all-sites modifyHeaders rule would count on the badge like a real block).
- *
- * Registered by: js/core/compiled-filters.js (SECURITY_SCRIPTLETS)
- * Injected by:   js/core/scripting-manager.js (registerSecurityContentScripts)
- * World:         MAIN, all frames, document_start
- */
-'use strict';
-(function(){
-    'use strict';
-    // ── Settings (one place) ── copy of data/constants.js LOG_PREFIX: MAIN-world scripts cannot
-    // import it. Kept equal by tools/check-shipped-terms.mjs (fails on any difference).
-    const LOG_PREFIX = '[3PMCF]';
-
-    // ── Captured builtins (C35) ──────────────────────────────────────────────
-    // Taken at injection (document_start, before any page script). Proxy
-    // handlers use `__proto__: null` so a page cannot intercept the trap
-    // lookup through Object.prototype.
-    const getOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
-    const defineProperty = Object.defineProperty;
-    const deleteProperty = Reflect.deleteProperty;
-    const logInfo = console.info.bind(console);
-
-    const registrationProto = window.ServiceWorkerRegistration?.prototype;
-    if ( registrationProto === undefined ) { return; }
-    const descriptor = getOwnPropertyDescriptor(registrationProto, 'paymentManager');
-    if ( descriptor === undefined ) { return; }
-
-    // Preferred: delete the property, so `'paymentManager' in registration`
-    // is false and feature detection fails cleanly.
-    if ( deleteProperty(registrationProto, 'paymentManager') ) {
-        logInfo(LOG_PREFIX + ' removed registration.paymentManager (payment handler install blocked)');
-        return;
-    }
-    // Fallback (non-configurable property): a getter that returns nothing.
-    if ( typeof descriptor.get === 'function' ) {
-        defineProperty(registrationProto, 'paymentManager', {
-            configurable: descriptor.configurable,
-            enumerable: descriptor.enumerable,
-            get: new Proxy(descriptor.get, { __proto__: null, apply: function() {
-                logInfo(LOG_PREFIX + ' blocked registration.paymentManager read');
-                return undefined;
-            } }),
-        });
     }
 })();
 

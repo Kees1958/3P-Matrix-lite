@@ -2,7 +2,7 @@
 // ── tools/test-tab-band.mjs ──────────────────────────────────────────────────────
 // Unit test (4.4.5) for site locks reaching EMBEDDED frames: the level-1 allowAllRequests rule, the
 // tab band (session rules scoped by tabId), their replay in core/rule-matcher.js (badge counter and
-// Show Matrix), the tab bookkeeping (core/tab-locks.js) and the shared-hosting registered domain.
+// the popup matrix, 6.0.0), the tab bookkeeping (core/tab-locks.js) and the shared-hosting registered domain.
 // Scenario = the bug that started it: hogeschooltio-my.sharepoint.com locked, its Word Online page
 // embeds word-edit.officeapps.live.com, whose requests have THAT frame as initiator.
 // Every value comes from the extension's own constants — no priority, id or level is typed here.
@@ -27,7 +27,7 @@ const load = (rel) => import(pathToFileURL(resolve(ext, rel)).href);
 let _tabs = [];
 globalThis.chrome = { tabs: { query: async () => _tabs }, runtime: { getURL: (p) => p, getManifest: () => ({ version: "0" }) } };
 
-let C, S, RB, RM, TL, D, MD;
+let C, S, RB, RM, TL, D, MV;
 try {
   C = await load("data/constants.js");
   S = await load("data/state-storage.js");
@@ -35,7 +35,7 @@ try {
   RM = await load("core/rule-matcher.js");
   TL = await load("core/tab-locks.js");
   D = await load("util/domain.js");
-  MD = await load("core/matrix-disposition.js");
+  MV = await load("core/matrix-view.js");
 } catch (e) { didNotRun(`cannot import extension modules: ${e.message}`); }
 
 let failed = 0;
@@ -52,7 +52,7 @@ const REQS = Object.freeze({
   telemetry:   { url: "https://browser.pipe.aria.microsoft.com/x.js", type: "script",    initiator: "https://" + FRAME_HOST },
   backToSite:  { url: `https://${TOP}/_api/x.js`,                     type: "script",    initiator: "https://" + FRAME_HOST },
   loginFrame:  { url: "https://login.microsoftonline.com/x",          type: "sub_frame", initiator: "https://" + FRAME_HOST },
-  plainHttp:   { url: "http://tracker.example/x.png",                 type: "image",     initiator: "https://" + FRAME_HOST }
+  rawIp:       { url: "https://203.0.113.5/x.png",                    type: "image",     initiator: "https://" + FRAME_HOST }   // next version: was plain HTTP (block3pHttp removed)
 });
 
 // A request from an unrelated site to a host on no allow list at any level (judged by the session level only).
@@ -116,7 +116,7 @@ for (const lock of C.TAB_BAND_LEVELS) {
   for (const session of [C.LEVEL.ALLOW_ALL, C.LEVEL.MILD, C.LEVEL.HIGH, C.LEVEL.STRICT]) {
     const s = stateWith(session, lock);
     await bandTab(s, TAB);
-    const blocked = Object.entries(REQS).filter(([k, r]) => k !== "plainHttp" && outcome(s, r, TAB) === "block").map(([k]) => k);
+    const blocked = Object.entries(REQS).filter(([k, r]) => k !== "rawIp" && outcome(s, r, TAB) === "block").map(([k]) => k);
     const want = lock === C.LEVEL.SMART ? blocked : expectedBlocks(lock);   // L3 depends on safer regions/built-in: compared below instead
     eq(`lock ${lock}, session ${session}: embedded frame treated at the LOCK's level`, blocked, want);
   }
@@ -137,7 +137,7 @@ for (const lock of C.TAB_BAND_LEVELS) {
   await bandTab(s, TAB);
   ok("band is scoped to its tab: the same frame in ANOTHER tab keeps the session level",
      outcome(s, REQS.telemetry, OTHER_TAB, "other.example") === "block");
-  ok("high-priority security block (plain-HTTP 3P) still applies inside a level-2 band", outcome(s, { ...REQS.plainHttp, type: "script", url: "http://tracker.example/x.js" }, TAB) === "block");
+  ok("high-priority security block (3P raw IP) still applies inside a level-2 band", outcome(s, { ...REQS.rawIp, type: "script", url: "https://203.0.113.5/x.js" }, TAB) === "block");
 }
 
 // ── band rules: shape and guards ──────────────────────────────────────────────
@@ -153,34 +153,37 @@ for (const lock of C.TAB_BAND_LEVELS) {
   eq("session rule ids are unique", new Set(rules.map((r) => r.id)).size, rules.length);
   ok("no main-frame header rule in the band (headers never appended twice)", !rules.some((r) => r.action.type === "modifyHeaders" && r.condition.resourceTypes.includes("main_frame")));
   eq("no banded tab → no session rules", RB.buildSessionRules(s, new Map(), [], OPTS), []);
-  // Show Matrix overrides must also hold inside the band (the reset allow would otherwise cancel them).
+  // Your matrix rules must also hold inside the band (the reset allow would otherwise cancel them). 6.0.0: rules for
+  // every level, Everywhere — what an old Show Matrix override became.
+  const everywhere = (dest, column, action) => ({ level: C.ANY_LEVEL, scope: C.SCOPE_GLOBAL, dest, column, action });
   const m = stateWith(C.LEVEL.STRICT, C.LEVEL.HIGH);
-  m.matrixRules = { [C.MATRIX_SITE_ALL]: { "login.microsoftonline.com": { frame: C.MATRIX_ACTION.BLOCK } } };
+  m.matrixRules = [everywhere("login.microsoftonline.com", C.COLUMN.FRAME, C.MATRIX_ACTION.BLOCK)];
   await bandTab(m, TAB);
-  eq("Show Matrix block override applies inside the band", outcome(m, REQS.loginFrame, TAB), "block");
-  m.matrixRules = { [C.MATRIX_SITE_ALL]: { "browser.pipe.aria.microsoft.com": { script: C.MATRIX_ACTION.ALLOW } } };
-  eq("Show Matrix allow override applies inside the band", outcome(m, REQS.telemetry, TAB), "allow");
+  eq("your block rule applies inside the band", outcome(m, REQS.loginFrame, TAB), "block");
+  m.matrixRules = [everywhere("browser.pipe.aria.microsoft.com", C.COLUMN.SCRIPT, C.MATRIX_ACTION.ALLOW)];
+  eq("your allow rule applies inside the band", outcome(m, REQS.telemetry, TAB), "allow");
   // Guard: too many rules → none (a half band would be worse than none).
   const many = stateWith(C.LEVEL.STRICT, C.LEVEL.HIGH);
-  const overrides = {};
-  for (let i = 0; i < C.MATRIX_RULES_MAX; i++) overrides[`d${i}.example`] = { script: C.MATRIX_ACTION.BLOCK, frame: C.MATRIX_ACTION.BLOCK };
-  many.matrixRules = { [C.MATRIX_SITE_ALL]: overrides };
+  many.matrixRules = [];
+  for (let i = 0; i < C.MATRIX_RULES_MAX; i++) many.matrixRules.push(everywhere(`d${i}.example`, C.ANY_COLUMN, C.MATRIX_ACTION.BLOCK));
   const tabs4 = new Map(C.TAB_BAND_LEVELS.map((l) => [l, [TAB]]));
   const warn = console.warn; console.warn = () => {};
   eq("rule-count guard: over the limit → no session rules", RB.buildSessionRules(many, tabs4, [], OPTS), []);
   console.warn = warn;
 }
 
-// ── Show Matrix replay follows the band ───────────────────────────────────────
+// ── The popup matrix's replay follows the band (6.0.0, core/matrix-view.js) ───
 {
   const s = stateWith(C.LEVEL.STRICT, C.LEVEL.MILD);
   await bandTab(s, TAB);
   const rules = [...RB.buildDynamicRules(s, OPTS), ...RB.buildSessionRules(s, TL.tabsByLevel(), [], OPTS)];
-  const input = { entries: [{ domain: "unlisted-3p.example", types: ["script"], sampleUrls: { script: UNLISTED.url }, count: 1 }], overrides: {}, level: C.LEVEL.MILD, host: TOP,
-                  compiled: RM.compileRules(rules), compiledMode: RM.compileRules(rules.filter(RB.isLevelMechanismRule)) };
-  eq("Show Matrix: banded tab at level 2 shows allow", MD.buildMatrixRows({ ...input, tabId: TAB })[0].script.effective, "allow");
-  eq("Show Matrix: same rules, an unlocked site in another tab → session level (5) block",
-     MD.buildMatrixRows({ ...input, host: "other.example", level: C.LEVEL.STRICT, tabId: OTHER_TAB })[0].script.effective, "block");
+  const recordedOn = (pageHost) => ({ recording: true, pageHost,
+    hosts: [{ host: "unlisted-3p.example", counts: { script: 1 }, blocked: {}, samples: { script: UNLISTED.url } }] });
+  const cell = (pageHost, level, tabId) => MV.buildMatrix({ state: s, edits: [], level, pageHost, tabId, recorded: recordedOn(pageHost),
+    view: C.MATRIX_VIEW.THIRD, compiled: RM.compileRules(rules), compiledLevel: RM.compileRules(rules.filter((r) => r.id < C.MATRIX_RULE_ID_BASE)) })
+    .rows[0].cells[C.COLUMN.SCRIPT].action;
+  eq("matrix: banded tab at level 2 shows allow", cell(TOP, C.LEVEL.MILD, TAB), "allow");
+  eq("matrix: same rules, an unlocked site in another tab → session level (5) block", cell("other.example", C.LEVEL.STRICT, OTHER_TAB), "block");
 }
 
 // ── tab bookkeeping (core/tab-locks.js) ───────────────────────────────────────

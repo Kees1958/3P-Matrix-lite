@@ -1,8 +1,9 @@
 // ── data/builtin-domains.js ───────────────────────────────────────────────────
-// Built-in whitelist: third-party scripts/frames from these hosts are allowed at levels 3 and 4 (never at
-// level 5). Also: a first-party visit to one of them is exempt from blockHighRiskEval and the outside-safer-regions group (levels 3–4),
+// Built-in whitelist: third-party scripts/frames from these hosts are allowed at levels 2 and 3 (never at
+// levels 4 and 5 — owner 2026-12-04). Also: a first-party visit to one of them is exempt from the outside-safer-regions group,
 // from warnSuspiciousSites, from warnRiskyDownloads when it is the page a download came
-// from, and payment hosts may register a payment handler (blockPaymentHandlers). Consumers: core/rule-builder.js,
+// from, and payment hosts are exempt from Scam protection on their own pages (enableScamProtection; until 3P Matrix
+// 6.1.0 / Safe Surfing Sentinel 2.2.0: blockPaymentHandlers, now removed). Consumers: core/rule-builder.js,
 // core/script-builder.js, core/navigation-guard.js, core/download-settings.js, core/connection-matrix.js,
 // core/matrix-disposition.js (Show Matrix "Internal whitelist" tooltip), data/protections.js, ui/popup.js.
 //
@@ -587,7 +588,7 @@ function hostsOf(type) { return Object.freeze(BUILTIN_ENTRIES.filter((e) => e.ty
 export const BUILTIN_BOTH = hostsOf(TYPE.BOTH);                 // script AND frame allowed
 export const BUILTIN_SCRIPT_ONLY = hostsOf(TYPE.SCRIPT);
 export const BUILTIN_FRAME_ONLY = hostsOf(TYPE.FRAME);
-// 4.2: payment hosts only (any type) — blockPaymentHandlers's trustedExempt list.
+// 4.2: payment hosts only (any type) — the Scam protection bundle's trustedExempt list (was blockPaymentHandlers's).
 export const BUILTIN_PAYMENT = Object.freeze(PAYMENT.map(([host]) => host).sort());
 // 4.6.0: sign-in services — a password form on another site may legitimately send to them (warnPasswordForms).
 export const BUILTIN_SIGN_IN = Object.freeze(SIGN_IN.map(([host]) => host).sort());

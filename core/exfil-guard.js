@@ -19,12 +19,13 @@ import { GROUP_ID_STRIDE, LOG_PREFIX } from "../data/constants.js";
 import { exfilChannelForRule } from "../data/exfil-channels.js";
 import { isAllowedOnce, warningUrlFor } from "./navigation-guard.js";
 import { parseHttpUrl, registeredDomain } from "../util/domain.js";
+import { isLeaving } from "./leave-site.js";
 
 const _opening = new Set();                       // tabIds whose warning is being opened (released in finally)
 
 export async function onBlockedRequest(tabId, ruleId) {
   const channel = exfilChannelForRule(ruleId, GROUP_ID_STRIDE);
-  if (!channel || _opening.has(tabId)) return;
+  if (!channel || _opening.has(tabId) || isLeaving(tabId)) return;   // next version: not while "Go back" walks past the site (the block stays)
   _opening.add(tabId);
   try {
     const tab = await chrome.tabs.get(tabId);

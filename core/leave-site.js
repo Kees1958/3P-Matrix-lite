@@ -6,8 +6,13 @@
 // Public interface:
 //   leaveSite(tabId, site) — Promise: steps back one history entry at a time until the tab shows a page of another
 //                            website; no earlier website (or a step fails / does not commit in time) → new-tab page.
-//   isLeaving(tabId)       — true while leaveSite() walks this tab (core/navigation-guard.js skips its check then,
-//                            so passing a suspicious page of the same site does not reopen the warning)
+//   isLeaving(tabId)       — true while leaveSite() walks this tab (core/navigation-guard.js, core/page-scam-guard.js
+//                            and core/exfil-guard.js open no warning then, so passing a page of the same site on the
+//                            way back does not reopen the warning)
+//
+// Next version (owner 2026-12-07): also the browser-locker warning's "Go back". chrome.tabs.goBack follows Chrome's
+// history-manipulation intervention: entries a page added without a click are skipped (tested Chrome 158), so a
+// page that filled the history with itself is passed in one or two steps.
 //
 // No history is kept (user requirement): nothing about visited sites is recorded or stored. The walk only reads
 // the tab's CURRENT address after each step, and forgets it at once.

@@ -8,11 +8,16 @@
 //   applySessionRules(state) — Promise<number> — only the tab-band session rules (a tab was banded,
 //                           unbanded or closed: core/tab-locks.js has the new assignment)
 //   getCompiledRules()    — Promise<compiled rules> for core/rule-matcher.js (our own
-//                           blocks only — badge counter, exfiltration warning, Show Matrix): dynamic +
+//                           blocks only — badge counter, exfiltration warning, the popup matrix): dynamic +
 //                           session rules together; rebuilt after every apply, and after a service-worker
 //                           restart the half not yet applied in this SW life is loaded from Chrome
-//   getCompiledModeRules() — Promise<compiled rules> without built-in allows / Show Matrix
-//                           overrides (Show Matrix "Level mode"), same lifecycle
+//   getCompiledLevelRules() — Promise<compiled rules> without your matrix rules: what the level (and its protections,
+//                           exemptions, whitelist) decides on its own — the popup matrix's soft colour; same lifecycle
+//
+// 6.0.0 — temporary matrix changes (core/temp-store.js) are applied as rules too: every apply builds from the rules in
+// force (state.matrixRules overlaid with the temporary changes). They live in chrome.storage.session, so after a browser
+// restart the first apply (background.js start-up) rebuilds without them. Known limit: until that first apply Chrome
+// still has the last session's set (seconds at browser start).
 //
 // Guards:
 //   - Serialized: a new apply waits for the running one; only the LATEST
@@ -37,7 +42,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { LOG_PREFIX, CDN_HOST_REGEX, SCRIPT_ID_PREFIX } from "../data/constants.js";
-import { buildDynamicRules, buildSessionRules, collectRegexes, isLevelMechanismRule } from "./rule-builder.js";
+import { buildDynamicRules, buildSessionRules, collectRegexes } from "./rule-builder.js";
+import { effectiveRules } from "./matrix-model.js";
+import { loadEdits } from "./temp-store.js";
+import { MATRIX_RULE_ID_BASE } from "../data/constants.js";
 import * as TabLocks from "./tab-locks.js";
 import * as Badge from "./badge.js";       // 4.7.0 — allHighRisk(): tabs scored phishing this session (alsoHighRisk band)
 import { buildScriptRegistrations } from "./script-builder.js";
@@ -45,8 +53,8 @@ import { compileRules } from "./rule-matcher.js";
 
 // ── Compiled copies of the rules currently in Chrome (guarded: replaced wholesale) ──
 //   _compiled      every rule — the real decision (badge attribution, exfiltration warning, Show Matrix Script/Frame)
-//   _compiledMode  the same rules minus built-in allows and Show Matrix overrides (4.2.1:
-//                  Show Matrix "Level mode" column) — derived from the SAME array, never rebuilt
+//   _compiledMode  the same rules minus your matrix rules (6.0.0: the popup matrix's "the level decides" colour) —
+//                  derived from the SAME array, never rebuilt
 // 5.0.3 guard — never compile HALF a rule set. Each half is null until it is known in this SW life
 // (applied by us, or read from Chrome). Bug fixed: after an idle SW restart the start-up session
 // apply compiled "session rules + an EMPTY dynamic set" as if complete, so the lazy load never ran:
@@ -60,11 +68,14 @@ let _sessionRules = null;      // session rules (4.4.5 tab band) Chrome has, or 
 
 function clearCompiled() { _compiled = null; _compiledMode = null; }
 
+// Every rule except your matrix rules (dynamic band and the tab bands' copies — their ids start at MATRIX_RULE_ID_BASE).
+function isLevelRule(r) { return r.id < MATRIX_RULE_ID_BASE; }
+
 function recompile() {
   if (!_dynamicRules || !_sessionRules) { clearCompiled(); return; }   // half known: the next reader loads the rest
   const all = _dynamicRules.concat(_sessionRules);
   _compiled = compileRules(all);
-  _compiledMode = compileRules(all.filter(isLevelMechanismRule));
+  _compiledMode = compileRules(all.filter(isLevelRule));
 }
 
 // Reads from Chrome only the half (or halves) still unknown; a half applied while the read was in
@@ -91,7 +102,7 @@ export function getCompiledRules() {
   return loadCompiled().then(() => _compiled || []);
 }
 
-export function getCompiledModeRules() {
+export function getCompiledLevelRules() {
   return loadCompiled().then(() => _compiledMode || []);
 }
 
@@ -294,16 +305,23 @@ function makeCoalescer(run) {
   return apply;
 }
 
-export const applySessionRules = makeCoalescer(async (state) => {
-  try { return await applySession(state); }
+export const applySessionRules = makeCoalescer(async (savedState) => {
+  try { return await applySession(await withRulesInForce(savedState)); }
   catch (e) { console.error(LOG_PREFIX, "applySession failed:", e); return 0; }
 });
 
-async function _runOnce(state) {
+// The state the builders see: the rules in force = saved rules overlaid with the temporary changes (6.0.0).
+async function withRulesInForce(state) {
+  const edits = await loadEdits();
+  return edits.length ? { ...state, matrixRules: effectiveRules(state.matrixRules, edits) } : state;
+}
+
+async function _runOnce(savedState) {
+  const state = await withRulesInForce(savedState);
   const result = { ruleCount: 0, scriptCount: 0 };
   try { result.ruleCount = await applyRules(state); }
   catch (e) { console.error(LOG_PREFIX, "applyRules failed:", e); }
-  await applySessionRules(state);                     // never throws (see above)
+  await applySessionRules(savedState);                // never throws (see above); merges the temporary changes itself
   try { result.scriptCount = await applyScripts(state); }
   catch (e) { console.error(LOG_PREFIX, "applyScripts failed:", e); }
   return result;

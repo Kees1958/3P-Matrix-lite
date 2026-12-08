@@ -3,22 +3,27 @@
 // ReferenceError instead of a silently unhandled message.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// popup → SW
-export const MSG_GET_POPUP_STATE   = "GET_POPUP_STATE";    // { tabId } → view model for the popup
+// popup → SW (every popup message carries { tabId } — the tab the popup shows — and gets the popup model back)
+export const MSG_GET_POPUP_STATE   = "GET_POPUP_STATE";    // { tabId, view } → popup model (6.0.0: starts recording the tab)
 export const MSG_SET_LEVEL         = "SET_LEVEL";          // { level, tabId } — global session level
 export const MSG_SET_STARTUP_LEVEL = "SET_STARTUP_LEVEL";  // { level }
 export const MSG_TOGGLE_LOCK       = "TOGGLE_LOCK";        // { site, level, tabId } — lock/unlock a site
 export const MSG_SET_PROTECTION    = "SET_PROTECTION";     // { key, enabled }
 export const MSG_SET_SAFE_ZONE     = "SET_SAFE_ZONE";      // { addTld?, removeTld?, restoreDefault? }
-
-// popup / matrix panel → SW (Show Matrix)
-export const MSG_COUNT_FIREWALL_BLOCKS = "COUNT_FIREWALL_BLOCKS"; // { ruleIds[] } — 5.1.3: the popup's matched rules (getMatchedRules) → number of firewall blocks
 export const MSG_SHOW_TAMPER_DETAILS = "SHOW_TAMPER_DETAILS";     // { tabId } — 5.1.3: the popup's "Details": open the page's tamper window again
-export const MSG_OPEN_MATRIX       = "OPEN_MATRIX";        // { tabId, url } — start observing, open the panel window, reload the tab
-export const MSG_STOP_MATRIX       = "STOP_MATRIX";        // { tabId }
-export const MSG_GET_MATRIX_DATA   = "GET_MATRIX_DATA";    // { tabId } → rows + overrides + level
-export const MSG_SET_MATRIX_RULE   = "SET_MATRIX_RULE";    // { tabId, domain, scope, action|null }
 export const MSG_RELOAD_TAB        = "RELOAD_TAB";         // { tabId }
+
+// popup / Protections page → SW — 6.0.0 matrix and My rules (taken over from 3D Matrix Evolution)
+export const MSG_SET_THEME         = "SET_THEME";          // { theme } → { theme }
+export const MSG_SET_CONTENT_MODE  = "SET_CONTENT_MODE";   // { tabId, view, mode } — CODE | ALL for the page's level
+export const MSG_MATRIX_CLICK      = "MATRIX_CLICK";       // { tabId, view, dest, column, action } — this site, the page's level
+export const MSG_MATRIX_SAVE       = "MATRIX_SAVE";        // { tabId, view } — this site's temporary changes made permanent
+export const MSG_MATRIX_REVERT     = "MATRIX_REVERT";      // { tabId, view } — this site's temporary changes dropped
+export const MSG_RULES_GET         = "RULES_GET";          // {} → My rules model
+export const MSG_RULES_SET_TEMP    = "RULES_SET_TEMP";     // { rows } — the edited table (refused whole on any error)
+export const MSG_RULES_PARSE       = "RULES_PARSE";        // { text } — an import file read into rows (nothing applied)
+export const MSG_RULES_COMMIT      = "RULES_COMMIT";       // {} — every temporary change made permanent
+export const MSG_RULES_REVERT      = "RULES_REVERT";       // {} — every temporary change dropped
 
 // warning page → SW
 export const MSG_EVALUATE_SITE     = "EVALUATE_SITE";      // { url } → full (stage 1 + 2) result
@@ -44,6 +49,7 @@ export const MSG_TAMPER_SIGNALS       = "TAMPER_SIGNALS";        // { card, card
 export const MSG_TAMPER_REPORT        = "TAMPER_REPORT";         // { rule, detail } — a finding (data/tamper-rules.js) → { arm }
 // SW → content script (chrome.tabs.sendMessage, every frame of the tab): start the closer watching.
 export const MSG_TAMPER_ARM           = "TAMPER_ARM";            // {}
+export const MSG_TAMPER_DEEP_CHECK    = "TAMPER_DEEP_CHECK";     // { request } — next version: service worker → top frame's bridge: search for known-attack signs
 // Tamper Guard warning window / Protections page → SW:
 export const MSG_GET_TAMPER_WARNING   = "GET_TAMPER_WARNING";    // {} → warning model for the sender's ?w= (C28)
 export const MSG_TAMPER_WARNING_CHANGED = "TAMPER_WARNING_CHANGED"; // { id } — service worker → warning window: fetch the model again (5.1.3)

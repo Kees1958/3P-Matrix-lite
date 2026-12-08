@@ -1,6 +1,6 @@
 Privacy Policy for 3P Matrix — content firewall
 
-Last Updated: November 2026 (version 5.1.4)
+Last Updated: December 2026 (version 6.0.0)
 
 Introduction
 
@@ -23,7 +23,7 @@ How the protections work (all on your device)
 
 Blocking: third-party scripts, frames and requests are blocked or allowed by Chrome's built-in Declarative Net Request engine, according to the level you chose. The extension does not read the content of any request.
 
-Blocked-request count (since 5.1.3): the extension no longer watches or counts blocked requests in the background. Chrome itself counts the requests the extension's rules blocked on a page and shows that number on the toolbar icon; the extension does not see it. When you open the popup, it asks Chrome for that count once (Chrome's activeTab permission, granted only by your click on the icon); the number is shown and not kept. The background only notices a blocked request to the known data-theft channels (messaging bots and similar), to open that warning.
+Blocked-request count: the extension does not count blocked requests in the background. Chrome itself counts the requests the extension's rules blocked on a page and shows that number on the toolbar icon; the extension does not see it. (Since 6.0.0 the popup no longer asks Chrome for this count.) The background only notices a blocked request to the known data-theft channels (messaging bots and similar), to open that warning.
 
 Page protections: small scripts bundled with the extension run inside web pages to stop known scams (fake payment and protocol handlers, browser-locker tricks, ClickFix and ConsentFix clipboard scams, fake sign-in windows, payment-skimmer overlays, obfuscated code) and to warn when a password form sends to another site. They look at what the page does — for example the address a form sends to, or the text a page tries to put on your clipboard — and decide on the spot. They do not read or send the values you type.
 
@@ -33,7 +33,7 @@ Tamper Protection (since 5.1.0): bundled page scripts check whether a page's bui
 
 XSS link warning (since 5.1.2): when another website opens a page whose address contains script code, the extension compares the address with a few fixed patterns in its background, on your device, and may show a warning. The address is not stored or sent anywhere. When data a site receives is changed by another script, only the names of the changed fields are shown — never their values. What tamper protection finds is kept in memory for open tabs only and cleared when the tab closes.
 
-Show Matrix: when you open Show Matrix for a tab, the extension lists the third-party sites that tab connects to. This list is kept in memory and stops after a few minutes or when you close the panel.
+The matrix in the popup (since 6.0.0, replaces Show Matrix): when you open the popup on a tab, the extension starts listing the sites that tab connects to (host names, how many requests of each type, and the first address seen per host and type — kept only to check it against your rules; no content is read). The list is kept in memory only, for that tab, and stops 10 minutes after you last opened the popup on it, or when you close the tab. Nothing is recorded for tabs you never opened the popup on.
 
 What leaves your device (only these, only for the purpose stated)
 
@@ -49,12 +49,13 @@ Your protection level and startup level
 Protections you switched off
 Sites you locked to a level, and your allow list (since 5.1.3 one list with a category per line: All, Download, Firewall, Scam or Tamper)
 Your safer-regions (top-level domain) choices
-Your Show Matrix overrides
+Your matrix rules ("My rules"), and the CODE | ALL choice per level
+Your light / dark theme choice
 Your DNS check choices
 Your download-protection settings, including your VirusTotal API key if you entered one
 The result of the last browser update check
 
-For the current browser session only (cleared when the browser closes): the site shown in each open tab with its risk symbol and tamper rating, the sites you chose "Continue once" for in a tab, and downloads that are waiting for your decision.
+For the current browser session only (cleared when the browser closes): the site shown in each open tab with its risk symbol and tamper rating, the sites you chose "Continue once" for in a tab, downloads that are waiting for your decision, and matrix rules you have not saved yet (temporary rules).
 
 None of this is sent anywhere. "Save settings" writes it to a file only when you ask; that file contains your VirusTotal API key, so keep it private.
 
@@ -63,8 +64,8 @@ Permissions
 declarativeNetRequest: blocking and allowing requests inside the browser.
 storage: your settings, as listed above.
 webNavigation, tabs: knowing which site a tab shows, to apply your level and show warnings.
-webRequest: noticing the start of a new page in a tab (its address, for the site check and the warnings) and a blocked request to a known data-theft channel (no content is read). Since 5.1.3 no longer used to count blocked requests.
-activeTab (since 5.1.3): when you click the toolbar icon, the popup may ask Chrome how many requests 3P Matrix blocked on that page.
+webRequest: noticing the start of a new page in a tab (its address, for the site check and the warnings), a blocked request to a known data-theft channel, and (since 6.0.0) the host names a tab connects to while its popup matrix is recording (no content is read).
+publicSuffix (since 6.0.0): Chrome's own list of domain endings (such as .co.uk or github.io), to tell which site a host name belongs to. It is a lookup inside the browser; nothing is sent. (The activeTab permission is no longer used since 6.0.0.)
 scripting: registering the bundled page scripts described above, and (since 5.1.3) the one-time "was there a click?" question to the tab that started a download; no remote code.
 downloads: checking downloads and holding risky ones until you decide.
 alarms: the daily browser update check and cleaning up finished download checks.
