@@ -127,6 +127,13 @@
     const MAX_BODY_CHARS = 262144;            // request address + body text inspected (256 KiB)
     const MAX_SECRET_FIELDS = 20;             // password/card fields read per request
     const MIN_PASSWORD_CHARS = 4;             // shorter field contents are not looked for (too common)
+    // Next version (owner 2026-12-08) — a FAKE password field: a text field whose typing CSS shows as dots
+    // (-webkit-text-security), so it looks like a password field but is not one. It counts as a password field.
+    // Noted when such a field gets focus (one style read per focus — no page scan); ≤ MASKED_FIELDS_MAX per page.
+    const TEXT_SECURITY_PROPERTY = '-webkit-text-security';
+    const TEXT_SECURITY_OFF = 'none';
+    const MASKED_CANDIDATE_TYPES = Object.freeze(['text', 'tel', 'number']);   // what a disguised field is built from
+    const MASKED_FIELDS_MAX = 20;
     // Next version (owner 2026-12-08, deep check item 2) — who reads a typed password, card number or IBAN
     // (watchFieldReaders). Both caps are per page; the getter costs one type check per read once they are used up.
     const FIELD_READER_LIMITS = Object.freeze({
@@ -343,6 +350,8 @@
     const removeListener = EventTarget.prototype.removeEventListener;
     const elementMatches = Element.prototype.matches;
     const inputTypeGet = getOwnPropertyDescriptor(HTMLInputElement.prototype, 'type').get;
+    const getStyle = window.getComputedStyle;                  // next version: fake password fields (C35)
+    const styleValueGet = CSSStyleDeclaration.prototype.getPropertyValue;
     const HTMLInputCtor = HTMLInputElement;
     const eventTargetGet = getOwnPropertyDescriptor(Event.prototype, 'target').get;
     const locationHashGet = locationGetter('hash');
@@ -395,6 +404,8 @@
     let afterLoadTimer = null;
     let outgoingStarted = false;                       // 5.1.3: the outgoing-data check runs (once per page)
     let resourceObserver = null;                       // 5.1.3: released on pagehide
+    const maskedFields = new WeakSetCtor();            // next version: fake password fields seen (focus)
+    const maskedList = [];                             // …the same, in order, for reading their values (≤ MASKED_FIELDS_MAX)
     const fieldReaders = new SetCtor();                // next version: hosts already reported as field readers
     let fieldReaderHostsLeft = FIELD_READER_LIMITS.HOSTS_MAX;
     let fieldReaderTracesLeft = FIELD_READER_LIMITS.TRACES_MAX;
@@ -715,6 +726,29 @@
         }
         return out;
     }
+    function isPasswordField(el) {                     // a real password field, or a fake one seen on focus
+        try { return apply(inputTypeGet, el, []) === 'password' || apply(weakHas, maskedFields, [el]); } catch { return false; }
+    }
+    function passwordValues() {
+        const out = fieldValues(PASSWORD_SELECTOR, MAX_SECRET_FIELDS);
+        for (let i = 0; i < maskedList.length; i++) {
+            let v = '';
+            try { v = apply(inputValueGet, maskedList[i], []); } catch { continue; }
+            if (typeof v === 'string' && v.length && !apply(arrIncludes, out, [v])) apply(arrPush, out, [v]);
+        }
+        return out;
+    }
+    function onFieldFocus(e) {                         // one style read per focused text field
+        const el = e.target;
+        try {
+            if (maskedList.length >= MASKED_FIELDS_MAX || !apply(instanceOf, HTMLInputCtor, [el])) return;
+            if (!apply(arrIncludes, MASKED_CANDIDATE_TYPES, [apply(inputTypeGet, el, [])]) || apply(weakHas, maskedFields, [el])) return;
+            const security = apply(styleValueGet, apply(getStyle, globalObj, [el]), [TEXT_SECURITY_PROPERTY]);
+            if (!security || security === TEXT_SECURITY_OFF) return;
+            apply(weakAdd, maskedFields, [el]);
+            apply(arrPush, maskedList, [el]);
+        } catch { /* never the page's problem */ }
+    }
     function luhnValid(digits) {
         let sum = 0;
         let doubled = false;
@@ -905,7 +939,7 @@
     // in the order password, card, IBAN, recovery phrase. Bounded by MAX_BODY_CHARS. No values ever leave here.
     function secretRulesIn(rawText) {
         const found = [];
-        const passwords = fieldValues(PASSWORD_SELECTOR, MAX_SECRET_FIELDS);
+        const passwords = passwordValues();                              // next version: fake password fields too
         const cards = cardValues();
         const ibans = ibanValues();                                      // 5.1.3
         const seeds = seedPhrases();                                     // 5.1.4
@@ -1270,7 +1304,7 @@
             if (!apply(instanceOf, HTMLInputCtor, [el])) return false;
             const v = apply(inputValueGet, el, []);
             if (typeof v !== 'string' || !v) return false;
-            if (apply(inputTypeGet, el, []) === 'password') return v.length >= MIN_PASSWORD_CHARS;
+            if (isPasswordField(el)) return v.length >= MIN_PASSWORD_CHARS;                        // next version: fake ones too
             if (apply(elementMatches, el, [CARD_SELECTOR]) || apply(elementMatches, el, [IBAN_SELECTOR])) return true;
             return isCardValue(v) || isIbanValue(v) || !!seedWordsOf(v) || seedPhrases().length > 0;   // 5.1.4
         } catch { return false; }
@@ -1284,7 +1318,7 @@
     // Own code reads values through the saved getters only, so it never shows up here. No value ever leaves.
     function isSecretInput(el, v) {
         if (typeof v !== 'string' || !v) return false;
-        if (apply(inputTypeGet, el, []) === 'password') return v.length >= MIN_PASSWORD_CHARS;
+        if (isPasswordField(el)) return v.length >= MIN_PASSWORD_CHARS;      // next version: fake ones too
         if (apply(elementMatches, el, [CARD_SELECTOR]) || apply(elementMatches, el, [IBAN_SELECTOR])) return true;
         return isCardValue(v) || isIbanValue(v);
     }
@@ -1335,7 +1369,7 @@
         try { apply(dispatch, globalObj, [new CustomEventCtor(TG_GLOBALS_FOUND_EVENT, { __proto__: null, detail })]); } catch { /* ignore */ }
     }
     function anySecretOnPage() {
-        return fieldValues(PASSWORD_SELECTOR, MAX_SECRET_FIELDS).length > 0 || cardValues().length > 0 || ibanValues().length > 0 ||
+        return passwordValues().length > 0 || cardValues().length > 0 || ibanValues().length > 0 ||
                seedPhrases().length > 0;                                                                   // 5.1.4
     }
     function startOutgoing() {
@@ -1376,6 +1410,7 @@
     startAddressWatch();                                             // 5.1.2: wraps nothing on an ordinary address
     apply(addListener, globalObj, [TG_ARM_EVENT, arm, true]);
     apply(addListener, globalObj, [TG_GLOBALS_ASK_EVENT, onGlobalsAsk, true]);   // next version (deep check item 1)
+    apply(addListener, globalObj, ['focusin', onFieldFocus, true]);             // next version: fake password fields
     // 5.2.1 (E3): a blank frame of this window asks; a blank frame itself asks its host window and listens for the start.
     apply(addListener, globalObj, [TG_CHILD_EVENT, onChildHello, true]);
     apply(addListener, globalObj, [TG_OUTGOING_EVENT, () => { if (armed) startOutgoing(); }, true]);

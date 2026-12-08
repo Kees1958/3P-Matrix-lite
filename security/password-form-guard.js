@@ -34,6 +34,12 @@
     const MSG_PASSWORD_FORM_LEAVE = 'PASSWORD_FORM_LEAVE';
     const PASSWORD_SUBMIT_EVENT = '3pmcf-password-submit';
     const PASSWORD_SELECTOR = 'input[type="password"]';
+    // Next version (owner 2026-12-08) — a FAKE password field (a text field whose typing CSS shows as dots,
+    // -webkit-text-security) counts as a password field. Read only when a form is sent, ≤ MASKED_FIELDS_MAX fields.
+    const MASKED_CANDIDATE_SELECTOR = 'input:not([type]), input[type="text"], input[type="tel"], input[type="number"]';
+    const TEXT_SECURITY_PROPERTY = '-webkit-text-security';
+    const TEXT_SECURITY_OFF = 'none';
+    const MASKED_FIELDS_MAX = 20;
     const TEXT = Object.freeze({
         title: 'This page sends your password to another site',
         intro: 'Phishing pages look like a real login page but send what you type somewhere else. Only continue if you expected to sign in at:',
@@ -63,8 +69,17 @@
         try { return new URL(url, location.href).host === location.host; } catch { return false; }
     }
 
+    function isMaskedField(el) {
+        try { const v = getComputedStyle(el).getPropertyValue(TEXT_SECURITY_PROPERTY); return !!v && v !== TEXT_SECURITY_OFF; }
+        catch { return false; }
+    }
     function hasPassword(form) {
-        try { return !!form.querySelector(PASSWORD_SELECTOR); } catch { return false; }
+        try {
+            if (form.querySelector(PASSWORD_SELECTOR)) return true;
+            const list = form.querySelectorAll(MASKED_CANDIDATE_SELECTOR);          // next version: a fake password field
+            for (let i = 0; i < list.length && i < MASKED_FIELDS_MAX; i++) if (isMaskedField(list[i])) return true;
+            return false;
+        } catch { return false; }
     }
 
     // The destination as the browser resolves it: the submit button's formaction wins over the form's action.

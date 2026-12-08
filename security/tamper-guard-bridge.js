@@ -133,6 +133,13 @@
     // 5.2.0 (T4) — a hidden-credential finding must still hold on the NEXT signals check before it is reported
     // (owner: "Require the state to hold over two checks") — a legitimate fade-in is transient, a trick is not.
     let lastHiddenSeen = false;
+    // Next version (owner 2026-12-08) — a FAKE password field (a text field whose typing CSS shows as dots,
+    // -webkit-text-security) counts as a password field hidden as a trick: the trigger for closer watching
+    // ("Enable when a hidden password or card field is added"). Seen on focus only: one style read, no page scan.
+    const TEXT_SECURITY_PROPERTY = '-webkit-text-security';
+    const TEXT_SECURITY_OFF = 'none';
+    const MASKED_CANDIDATE_TYPES = Object.freeze(['text', 'tel', 'number']);
+    let maskedSeen = false;
     let lastHiddenShownSeen = false;          // 5.2.0 (FP3): the same, for a field drawn but invisible
     // 5.2.0 (FP3) — what kind of hidden a password/card field is (hiddenKindOf).
     const HIDDEN_KIND = Object.freeze({ NONE: 0, NOT_SHOWN: 1, SHOWN_INVISIBLE: 2 });
@@ -267,13 +274,13 @@
             const kindNow = hiddenCredentialKind();
             const hiddenNow = kindNow !== HIDDEN_KIND.NONE;
             const hiddenShownNow = kindNow === HIDDEN_KIND.SHOWN_INVISIBLE;
-            const hidden = hiddenNow && lastHiddenSeen;
+            const hidden = (hiddenNow && lastHiddenSeen) || maskedSeen;              // next version: or a fake password field
             const hiddenShown = hiddenShownNow && lastHiddenShownSeen;
             lastHiddenSeen = hiddenNow;
             lastHiddenShownSeen = hiddenShownNow;
             // 5.2.0 (T2): a visible credential (password/card) field, found before arming — the MutationObserver
             // that would otherwise set this is not running yet.
-            if (!formSeen) formSeen = !!document.querySelector(CREDENTIAL_SELECTOR);
+            if (!formSeen) formSeen = maskedSeen || !!document.querySelector(CREDENTIAL_SELECTOR);
             // 5.1.6: is THIS frame big enough to be seen? (its own viewport; the top page always is) — the service
             // worker counts a payment provider's frame host only then. 5.1.7: a frame that cannot be seen reports no
             // frames inside it either (Stripe's 1-px metrics frame holds a normal-sized m.stripe.network frame).
@@ -564,6 +571,15 @@
         return false;
     });
     window.addEventListener('DOMContentLoaded', collectSignals, true);
+    window.addEventListener('focusin', (e) => {                                  // next version: fake password field
+        const el = e.target;
+        if (maskedSeen || !(el instanceof HTMLInputElement) || !MASKED_CANDIDATE_TYPES.includes(el.type)) return;
+        let security = '';
+        try { security = getComputedStyle(el).getPropertyValue(TEXT_SECURITY_PROPERTY); } catch { return; }
+        if (!security || security === TEXT_SECURITY_OFF) return;
+        maskedSeen = true;
+        collectSignals();
+    }, true);
     window.addEventListener('change', (e) => {                          // 5.1.2: a card number typed into any field
         const t = e && e.target;
         if (t && t.tagName === 'INPUT' && isCardValue(t.value)) collectSignals();

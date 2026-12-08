@@ -23,6 +23,8 @@
 //   walletSwap  — blockClickFix (extended, 5.2.0, S3): the user's own copied wallet address was replaced by a
 //                 different address of the same format before it reached the clipboard. Red. The swap was blocked —
 //                 the user's own copy stands.
+//   recoveryPhrase — blockSharedCodes (extended, next version): the user pasted or typed a wallet recovery phrase
+//                 (12–24 BIP-39 words) on a website — core/recovery-phrase.js. Red: real wallets never ask for it there.
 //
 // Fields
 //   id          warning-page parameter value (WARNING_REASON_PARAM); never equal to an exfiltration channel id
@@ -56,7 +58,8 @@ export const PAGE_SCAM_KIND = Object.freeze({
   XSS_LINK:        "xssLink",           // 5.1.2
   SHARED_CODE:     "sharedCode",        // 5.1.3 — blockSharedCodes (never-share codes)
   BROWSER_LOCKER:  "browserLocker",     // 5.1.5 — blockDialogSpam: a support-scam sign (dialog loop, keyboard lock, fullscreen)
-  WALLET_SWAP:     "walletSwap"         // 5.2.0 (S3) — blockClickFix (extended): a copied wallet address was swapped
+  WALLET_SWAP:     "walletSwap",        // 5.2.0 (S3) — blockClickFix (extended): a copied wallet address was swapped
+  RECOVERY_PHRASE: "recoveryPhrase"     // next version — blockSharedCodes (extended): a wallet recovery phrase entered
 });
 
 // Where a pasted command would run, per chrome.runtime.getPlatformInfo().os (user decision 2026-11-06: Linux
@@ -122,6 +125,11 @@ export const PAGE_SCAM_REASONS = Object.freeze([
     title: "This page swapped a wallet address you copied",
     intro: "A crypto wallet address you copied was quietly replaced by a different address of the same kind before it reached the clipboard — a common way to redirect a payment to the attacker. Your own copy was kept. Check the address again before you paste it anywhere.",
     signal: "A copied wallet address was replaced by a different one on this page — typical of a clipboard-hijacking scam",
+    back: null, cont: null, note: null },
+  { id: PAGE_SCAM_KIND.RECOVERY_PHRASE, look: LOOK.PHISHING, leave: LEAVE.SITE, scoreSite: true, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+    title: "This website asks for your wallet recovery phrase",
+    intro: "You entered the words of a wallet recovery phrase on this website. Real wallets never ask for it on a website: anyone who has these words can empty your wallet. Do not send it.",
+    signal: "A wallet recovery phrase entered on a website — typical of a wallet-draining scam",
     back: null, cont: null, note: null }
 ].map((r) => Object.freeze(r)));
 

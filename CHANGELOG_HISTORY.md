@@ -12,6 +12,21 @@ analysis documents in this folder.
 
 ---
 
+## Next version
+
+**Fake password field** (owner 2026-12-08). A text field whose typing CSS shows as dots (`-webkit-text-security`)
+counts as a password field: `security/password-form-guard.js` and `security/sec-form-submit-hook.js` (at submit, ≤ 20
+fields), `security/fake-window-guard.js` (on focus), Tamper (bridge: focus → the hidden-field trigger and `formSeen`;
+page half: `onFieldFocus` notes it, `passwordValues` / `isPasswordField` count it). One style read per focus or submit —
+no page scan. Tests: e2e-page-protections (form held, also via form.submit()).
+
+**Wallet recovery phrase entered on a website** (owner 2026-12-08). blockSharedCodes extended — label "Block giving
+away codes and recovery phrases". Page (`security/scam-guard-bridge.js`, part "recovery phrase"): on paste or a field
+change only, a shape test (12/15/18/21/24 words of 3–8 lower-case letters, in one field or a run of one-word boxes);
+the service worker (`core/recovery-phrase.js`) checks every word against the BIP-39 list (`data/wallet-words.js`, lists
+2026.12.08-5, never loaded into pages) and opens the red warning `recoveryPhrase`. Not on built-in-whitelist sites.
+Tests: test-recovery-phrase (new), e2e-page-protections (pasted, 12 boxes, an ordinary sentence → no warning).
+
 ## 6.1.0 (2026-12-07)
 
 **Field readers — deep check item 2** (owner 2026-12-08, design doc claude/3p-matrix-design-deep-check-on-suspicion.md).

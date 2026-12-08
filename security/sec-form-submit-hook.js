@@ -20,11 +20,21 @@
     const LOG_PREFIX = '[3PMCF]';
     const PASSWORD_SUBMIT_EVENT = '3pmcf-password-submit';
     const PASSWORD_SELECTOR = 'input[type="password"]';
+    // Next version (owner 2026-12-08) — a FAKE password field (CSS -webkit-text-security on a text field) counts too;
+    // = security/password-form-guard.js. Read only on submit(), ≤ MASKED_FIELDS_MAX fields.
+    const MASKED_CANDIDATE_SELECTOR = 'input:not([type]), input[type="text"], input[type="tel"], input[type="number"]';
+    const TEXT_SECURITY_PROPERTY = '-webkit-text-security';
+    const TEXT_SECURITY_OFF = 'none';
+    const MASKED_FIELDS_MAX = 20;
 
     // ── Captured builtins (C35) ──────────────────────────────────────────────
     const logInfo = console.info.bind(console);
     const { apply } = Reflect;
     const formQuery = Element.prototype.querySelector;
+    const formQueryAll = Element.prototype.querySelectorAll;
+    const getStyle = window.getComputedStyle;
+    const styleValueGet = CSSStyleDeclaration.prototype.getPropertyValue;
+    const windowObj = window;
     const dispatch = EventTarget.prototype.dispatchEvent;
     const CustomEventCtor = CustomEvent;
     const formActionGet = Reflect.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'action').get;   // 5.1.5
@@ -36,9 +46,18 @@
         catch { return false; }
     }
 
+    function hasMaskedField(form) {
+        const list = apply(formQueryAll, form, [MASKED_CANDIDATE_SELECTOR]);
+        for (let i = 0; i < list.length && i < MASKED_FIELDS_MAX; i++) {
+            const v = apply(styleValueGet, apply(getStyle, windowObj, [list[i]]), [TEXT_SECURITY_PROPERTY]);
+            if (v && v !== TEXT_SECURITY_OFF) return true;
+        }
+        return false;
+    }
+
     HTMLFormElement.prototype.submit = new Proxy(HTMLFormElement.prototype.submit, { __proto__: null, apply: function(target, self, args) {
         let hasPassword = false;
-        try { hasPassword = !!apply(formQuery, self, [PASSWORD_SELECTOR]); } catch { /* not a form element */ }
+        try { hasPassword = !!apply(formQuery, self, [PASSWORD_SELECTOR]) || hasMaskedField(self); } catch { /* not a form element */ }
         if (!hasPassword || sameHost(self)) return apply(target, self, args);     // 5.1.5: own host — untouched
         logInfo(LOG_PREFIX + ' password form submit() handed to the password-form check');
         apply(dispatch, self, [new CustomEventCtor(PASSWORD_SUBMIT_EVENT)]);

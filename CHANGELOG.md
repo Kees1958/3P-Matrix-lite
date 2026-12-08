@@ -3,6 +3,14 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## Next version
+
+**Fake password fields: a text field made to look like a password field now counts as one.**
+
+**Warns when you enter a wallet recovery phrase on a website.**
+
+**Lists release 2026.12.08-5**: the recovery-phrase word list.
+
 ## 6.1.0
 
 **Tamper protection notes when another site's script reads your password, card number or IBAN.**

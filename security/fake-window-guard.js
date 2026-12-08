@@ -41,6 +41,17 @@
     const SHOWN_URL_RE = /\b(?:https?:\/\/)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}\b/i;
     const DRAWN_POSITIONS = Object.freeze(['fixed', 'absolute']);
     const checkedBoxes = new WeakSet();                 // guard: ask about the same drawn box only once per page
+    // Next version (owner 2026-12-08) — a FAKE password field (CSS -webkit-text-security on a text field) counts too:
+    // one style read when such a field gets focus.
+    const MASKED_CANDIDATE_TYPES = Object.freeze(['text', 'tel', 'number']);
+    const TEXT_SECURITY_PROPERTY = '-webkit-text-security';
+    const TEXT_SECURITY_OFF = 'none';
+    function isPasswordLike(field) {
+        if (field.type === 'password') return true;
+        if (!MASKED_CANDIDATE_TYPES.includes(field.type)) return false;
+        try { const v = window.getComputedStyle(field).getPropertyValue(TEXT_SECURITY_PROPERTY); return !!v && v !== TEXT_SECURITY_OFF; }
+        catch { return false; }
+    }
 
     function drawnWindowAncestorOf(field) {
         let el = field.parentElement;
@@ -74,6 +85,6 @@
 
     window.addEventListener('focusin', (e) => {
         const field = e.target;
-        if (field instanceof HTMLInputElement && field.type === 'password') checkFakeWindow(field).catch(() => {});
+        if (field instanceof HTMLInputElement && isPasswordLike(field)) checkFakeWindow(field).catch(() => {});
     }, true);
 })();

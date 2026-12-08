@@ -35,6 +35,7 @@ export const MSG_WARNING_ACTION    = "WARNING_ACTION";     // { action, url, tab
 export const MSG_CHECK_PASSWORD_FORM  = "CHECK_PASSWORD_FORM";   // { actionUrl } → { warn, destHost } (page = sender, C28)
 export const MSG_PASSWORD_FORM_LEAVE  = "PASSWORD_FORM_LEAVE";   // {} — "Go back": leave the sender's site (core/leave-site.js)
 // 4.7.0 — same rules (copies in security/*.js kept equal by tools/check-shipped-terms.mjs):
+export const MSG_CHECK_RECOVERY_PHRASE = "CHECK_RECOVERY_PHRASE"; // { words } → { warned } — next version: security/scam-guard-bridge.js; the SW checks the words and opens the warning
 export const MSG_CHECK_FAKE_WINDOW    = "CHECK_FAKE_WINDOW";     // { shownText } → { warned } — Browser-in-the-Browser; 5.0.6: the SW opens the warning page itself
 export const MSG_PAGE_SCAM_BLOCKED    = "PAGE_SCAM_BLOCKED";     // { kind: PAGE_SCAM_KIND.* } — a page scam was blocked: open
                                                                  // the warning (page = sender tab, C28)
@@ -115,6 +116,7 @@ export const CONTENT_SCRIPT_MESSAGES = Object.freeze(new Set([
   MSG_CHECK_PASSWORD_FORM,   // security/password-form-guard.js
   MSG_PASSWORD_FORM_LEAVE,   // security/password-form-guard.js
   MSG_CHECK_FAKE_WINDOW,     // security/fake-window-guard.js
+  MSG_CHECK_RECOVERY_PHRASE, // security/scam-guard-bridge.js (next version)
   MSG_PAGE_SCAM_BLOCKED,     // security/scam-guard-bridge.js (ClickFix, ConsentFix, shared codes), skimmer-bridge.js
   MSG_DIALOG_BLOCKED,        // security/scam-guard-bridge.js (dialog notice, 5.2.1)
   MSG_TAMPER_HELLO,          // security/tamper-guard-bridge.js (5.1.0)

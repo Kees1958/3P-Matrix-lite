@@ -4,6 +4,7 @@
  * The parts that must message the service worker or read pasted text without the page interfering:
  *   ClickFix bridge (forwards the MAIN part's block) · ConsentFix (pasting a sign-in return address) ·
  *   never-share codes (5.1.3, new: pasting a one-time/2FA/recovery code into a message box) ·
+ *   recovery phrase (next version: a wallet recovery phrase pasted or entered on a website) ·
  *   dialog notice (5.2.1, new: "popup blocked" in the top page when a dialog was blocked).
  * Each part is in its own closure. The MAIN-world half is security/scam-guard-page.js.
  *
@@ -230,7 +231,8 @@
 // ── part: never-share codes (5.1.3, new — blockSharedCodes) ──
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
 /*
- * "Block pasting a one-time or recovery code into a message". The scam: someone on the phone or in a chat asks for
+ * "Block giving away codes and recovery phrases" (until next version: "Block pasting a one-time or recovery code into
+ * a message"). The scam: someone on the phone or in a chat asks for
  * "the code we just sent you" — a sign-in, 2FA or recovery code — and the user pastes it into a chat, mail or other
  * message box. A code belongs only in the field that asked for it, which is an INPUT; a message box is a TEXTAREA
  * or an editable element (contenteditable).
@@ -242,7 +244,7 @@
  * sharedCode; page = sender, C28); "Continue anyway" there skips the dialog for this site in this tab (the paste
  * stays blocked — the user can type the text if it really is not a code).
  * Cost: nothing until the user pastes; then a length check and two bounded regexes. Guard: one warning request
- * per page (`sent`). Idea from Sentinel 1.0.3's never-share list (own code; its licence allows no reuse).
+ * per page (`sent`).
  */
 (function(){
     'use strict';
@@ -290,6 +292,91 @@
         sent = true;
         chrome.runtime.sendMessage({ type: MSG_PAGE_SCAM_BLOCKED, kind: PAGE_SCAM_SHARED_CODE })
             .catch((err) => console.warn(LOG_PREFIX, 'shared-code warning could not be opened', err));
+    }, true);
+})();
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+// ── part: recovery phrase (next version — blockSharedCodes, extended) ──
+// ═══════════════════════════════════════════════════════════════════════════════════════════════════════════
+/*
+ * A wallet recovery phrase (12, 15, 18, 21 or 24 words) pasted or entered on a website. Real wallets never ask for it
+ * on a website; wallet-draining scams do, on fake "restore your wallet" pages that send it to themselves.
+ * Checked only when text is PASTED (any field) or a field is LEFT after a change (`change`) — never per keystroke:
+ *   • the field's own text is WORD_COUNTS words of 3–8 lower-case letters (a phrase in one box), or
+ *   • the changed field holds one such word and the fields of its form (or the page, without a form) hold a run of
+ *     at least the shortest phrase of one word each (a phrase typed into 12 or 24 separate boxes).
+ * Only a passing shape is sent: the SERVICE WORKER checks every word against the BIP-39 list and opens the red
+ * warning (core/recovery-phrase.js) — the list never loads here. Nothing is blocked: the warning replaces the page.
+ * Cost: nothing until a paste or a field change; then a split and a bounded field walk (FIELDS_MAX).
+ * Guards: at most CHECKS_MAX questions per page; none on a local development page.
+ */
+(function(){
+    'use strict';
+    // ── Settings (one place) ── copies (content scripts cannot import), kept equal by tools/check-shipped-terms.mjs
+    const LOG_PREFIX = '[3PMCF]';
+    const MSG_CHECK_RECOVERY_PHRASE = 'CHECK_RECOVERY_PHRASE';
+    const WORD_COUNTS = Object.freeze([12, 15, 18, 21, 24]);   // = data/wallet-words.js WALLET_WORD_COUNTS
+    const WORD_RE = /^[a-z]{3,8}$/;                           // every BIP-39 English word: 3–8 lower-case letters
+    const SPLIT_RE = /\s+/;
+    const TEXT_CHARS_MAX = 300;                               // 24 words of ≤ 8 letters fit with room to spare
+    const FIELDS_MAX = 40;                                    // fields read when a phrase is typed into separate boxes
+    const CHECKS_MAX = 5;                                     // questions to the service worker per page
+    const FIELD_SELECTOR = 'textarea, input:not([type]), input[type="text"], input[type="password"], input[type="search"]';
+    const LOOPBACK_HOSTS = Object.freeze(['localhost', '127.0.0.1', '[::1]']);
+
+    let checksLeft = CHECKS_MAX;
+
+    function phraseOf(text) {                                 // the words of a whole phrase in one text, or null
+        if (typeof text !== 'string' || text.length > TEXT_CHARS_MAX) return null;
+        const words = text.trim().toLowerCase().split(SPLIT_RE);
+        if (!WORD_COUNTS.includes(words.length)) return null;
+        return words.every((w) => WORD_RE.test(w)) ? words : null;
+    }
+    function oneWordOf(el) {
+        const v = typeof el.value === 'string' ? el.value.trim().toLowerCase() : '';
+        return WORD_RE.test(v) ? v : '';
+    }
+    function phraseInBoxes(field) {                           // a run of one-word boxes around the changed field
+        let list;
+        try { list = (field.form || document).querySelectorAll(FIELD_SELECTOR); } catch { return null; }
+        let run = [];
+        for (let i = 0; i < list.length && i < FIELDS_MAX; i++) {
+            const w = oneWordOf(list[i]);
+            if (w) { run.push(w); continue; }
+            if (run.length >= WORD_COUNTS[0]) break;
+            run = [];
+        }
+        if (run.length < WORD_COUNTS[0]) return null;
+        let n = WORD_COUNTS[0];                               // the longest allowed phrase length the run fills
+        for (const c of WORD_COUNTS) if (run.length >= c) n = c;
+        return run.slice(0, n);
+    }
+    function ask(words) {
+        if (!words || checksLeft <= 0) return;
+        checksLeft--;
+        chrome.runtime.sendMessage({ type: MSG_CHECK_RECOVERY_PHRASE, words })
+            .catch((err) => console.warn(LOG_PREFIX, 'recovery-phrase check unavailable', err));   // fail silent
+    }
+    function isField(el) {
+        return !!el && el.nodeType === Node.ELEMENT_NODE && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT');
+    }
+
+    if (LOOPBACK_HOSTS.includes(location.hostname)) return;    // a local development page: never interfere
+
+    window.addEventListener('paste', (e) => {
+        if (checksLeft <= 0) return;
+        const t = e.target;
+        if (!isField(t) && !(t && t.isContentEditable)) return;
+        const dt = e.clipboardData;
+        if (!dt || typeof dt.getData !== 'function') return;
+        ask(phraseOf(dt.getData('text/plain')));
+    }, true);
+    window.addEventListener('change', (e) => {
+        if (checksLeft <= 0 || !isField(e.target)) return;
+        const field = e.target;
+        const whole = phraseOf(field.value);
+        if (whole) { ask(whole); return; }
+        if (oneWordOf(field)) ask(phraseInBoxes(field));
     }, true);
 })();
 
