@@ -25,6 +25,10 @@
 //                 the user's own copy stands.
 //   recoveryPhrase — blockSharedCodes (extended, next version): the user pasted or typed a wallet recovery phrase
 //                 (12–24 BIP-39 words) on a website — core/recovery-phrase.js. Red: real wallets never ask for it there.
+//   pasteCard / pasteSecret / pasteId — warnSensitivePaste (next version, 3P Matrix only): a card number, a private key
+//                 or token, or the user's national ID number pasted into a message box (AI chats, mail, chat) —
+//                 core/sensitive-paste.js. Amber: the user's own choice, not an attack. {what} (pasteId) = the number's
+//                 local name, from the warning URL (WARNING_NAME_PARAM).
 //
 // Fields
 //   id          warning-page parameter value (WARNING_REASON_PARAM); never equal to an exfiltration channel id
@@ -59,7 +63,10 @@ export const PAGE_SCAM_KIND = Object.freeze({
   SHARED_CODE:     "sharedCode",        // 5.1.3 — blockSharedCodes (never-share codes)
   BROWSER_LOCKER:  "browserLocker",     // 5.1.5 — blockDialogSpam: a support-scam sign (dialog loop, keyboard lock, fullscreen)
   WALLET_SWAP:     "walletSwap",        // 5.2.0 (S3) — blockClickFix (extended): a copied wallet address was swapped
-  RECOVERY_PHRASE: "recoveryPhrase"     // next version — blockSharedCodes (extended): a wallet recovery phrase entered
+  RECOVERY_PHRASE: "recoveryPhrase",    // next version — blockSharedCodes (extended): a wallet recovery phrase entered
+  PASTE_CARD:      "pasteCard",         // next version — warnSensitivePaste: a card number pasted into a message box
+  PASTE_SECRET:    "pasteSecret",       // …a private key or access token
+  PASTE_ID:        "pasteId"            // …the user's national ID number ({what} = its local name)
 });
 
 // Where a pasted command would run, per chrome.runtime.getPlatformInfo().os (user decision 2026-11-06: Linux
@@ -130,8 +137,27 @@ export const PAGE_SCAM_REASONS = Object.freeze([
     title: "This website asks for your wallet recovery phrase",
     intro: "You entered the words of a wallet recovery phrase on this website. Real wallets never ask for it on a website: anyone who has these words can empty your wallet. Do not send it.",
     signal: "A wallet recovery phrase entered on a website — typical of a wallet-draining scam",
-    back: null, cont: null, note: null }
+    back: null, cont: null, note: null },
+  { id: PAGE_SCAM_KIND.PASTE_CARD, look: LOOK.ATTENTION, leave: LEAVE.NEW_TAB, scoreSite: false, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+    title: "This looks like a card number",
+    intro: "Be careful where you paste it: AI chats and other message boxes can keep and reuse what you paste.",
+    signal: "A card number pasted into a message box",
+    back: "Leave", cont: "Continue anyway",
+    note: "The page was closed before anything was sent. “Continue anyway” returns to it for this tab only." },
+  { id: PAGE_SCAM_KIND.PASTE_SECRET, look: LOOK.ATTENTION, leave: LEAVE.NEW_TAB, scoreSite: false, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+    title: "This looks like a secret key or access token",
+    intro: "Be careful where you paste it: AI chats and other message boxes can keep and reuse what you paste. Anyone who has it can use your account or service.",
+    signal: "A private key or access token pasted into a message box",
+    back: "Leave", cont: "Continue anyway",
+    note: "The page was closed before anything was sent. “Continue anyway” returns to it for this tab only." },
+  { id: PAGE_SCAM_KIND.PASTE_ID, look: LOOK.ATTENTION, leave: LEAVE.NEW_TAB, scoreSite: false, canTrust: true, allow: { category: ALLOW_CATEGORY.SCAM, from: ALLOW_FROM.PAGE, label: ALWAYS_LABEL.ALLOW },
+    title: "This looks like your {what}",
+    intro: "Be careful where you paste it: AI chats and other message boxes can keep and reuse what you paste. Together with a copy of your ID it is enough for identity fraud.",
+    signal: "Your {what} pasted into a message box",
+    back: "Leave", cont: "Continue anyway",
+    note: "The page was closed before anything was sent. “Continue anyway” returns to it for this tab only." }
 ].map((r) => Object.freeze(r)));
 
 export const PAGE_SCAM_REASON_BY_ID = Object.freeze(Object.fromEntries(PAGE_SCAM_REASONS.map((r) => [r.id, r])));
-export const UNKNOWN_REFERRER_TEXT = "Another website";   // deviceCode {referrer} when the sending site is not known
+export const UNKNOWN_REFERRER_TEXT = "Another website";
+export const UNKNOWN_NAME_TEXT = "national ID number";   // next version: pasteId {what} when the URL carries none   // deviceCode {referrer} when the sending site is not known

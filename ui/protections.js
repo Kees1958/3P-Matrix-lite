@@ -16,8 +16,8 @@ import * as M from "../data/message-types.js";
 import { DNS_NONE, VT_JOIN_URL, VT_API_KEY_RE, FP_LEVEL_ORDER, AUTO_ALLOW_THRESHOLD_MIN,
          AUTO_ALLOW_THRESHOLD_MAX, DOWNLOAD_DEFAULTS, DOWNLOAD_WARNING_TITLE_DEFAULT,
          DOWNLOAD_WARNING_TITLE_MAX, RGB_CHANNEL_MAX, DECIMAL_RADIX,
-         IMPORT_FILE_MAX_BYTES, BYTES_PER_MEBIBYTE, LEVEL, MY_RULES_HASH } from "../data/constants.js";
-import { PROTECTION_TAB, PROTECTION_GROUPS, SCAM_LIST_ORDER, protectionsInGroup } from "../data/protections.js";
+         IMPORT_FILE_MAX_BYTES, BYTES_PER_MEBIBYTE, LEVEL, MY_RULES_HASH, SAFER_REGIONS_LEVELS } from "../data/constants.js";
+import { PROTECTION_TAB, SCAM_LIST_ORDER, SCAM_GROUPS, PROTECTIONS, SCOPE } from "../data/protections.js";
 import { fillDerivedText } from "./derived-text.js";
 import { showStatus, showError, releaseStatus } from "./status-line.js";
 import { applyCachedTheme } from "./theme.js";
@@ -31,7 +31,8 @@ const TAB = Object.freeze({ RULES: "rules", BROWSING: "browsing", DOWNLOAD: "dow
 const TAB_BTN_ID   = Object.freeze({ [TAB.RULES]: "tabRules",   [TAB.BROWSING]: "tabBrowsing",   [TAB.DOWNLOAD]: "tabDownload",   [TAB.SCAM]: "tabScam",   [TAB.TAMPER]: "tabTamper",   [TAB.ALLOW]: "tabAllow" });
 const TAB_PANEL_ID = Object.freeze({ [TAB.RULES]: "panelRules", [TAB.BROWSING]: "panelBrowsing", [TAB.DOWNLOAD]: "panelDownload", [TAB.SCAM]: "panelScam", [TAB.TAMPER]: "panelTamper", [TAB.ALLOW]: "panelAllow" });
 // 5.1.0: the list container of each registry tab (data/protections.js PROTECTION_TAB).
-const LIST_ID = Object.freeze({ [PROTECTION_TAB.BROWSING]: "browsingList", [PROTECTION_TAB.DOWNLOAD]: "downloadList", [PROTECTION_TAB.SCAM]: "scamList", [PROTECTION_TAB.TAMPER]: "tamperList" });
+// Next version: the Scam tab is drawn by renderScamGroups (three switch cards), not as a plain list.
+const LIST_ID = Object.freeze({ [PROTECTION_TAB.BROWSING]: "browsingList", [PROTECTION_TAB.DOWNLOAD]: "downloadList", [PROTECTION_TAB.TAMPER]: "tamperList" });
 const DEFAULT_TAB = TAB.RULES;
 const EXPORT_FILE_NAME = "3p-matrix-settings.json";
 const EXPORT_MIME = "application/json";
@@ -202,24 +203,43 @@ function tamperRow(r) {
   return item;
 }
 
-// ── Scam protection tab (5.1.3): the rows under the switch, plain, the meaning on hover — like the Tamper tab, but
-// without severity groups (each scam protection acts on its own). Read straight from the registry (C21). ──
-function renderScamRules() {
-  const rows = PROTECTION_GROUPS.filter((g) => g.tab === PROTECTION_TAB.SCAM).flatMap(protectionsInGroup)
-    .filter((p) => p.switchable === false);
-  // 5.1.6: SCAM_LIST_ORDER decides the order; a row not in it (guard) comes after, in registry order.
+// ── Scam protection tab — next version (owner 2026-12-08): THREE switches (data/protections.js SCAM_GROUPS), each a
+// card with its checkbox and, under it, the rows that `requires` it (blocks before warnings, SCAM_LIST_ORDER), plain
+// with the meaning on hover. A card whose switch is off is greyed. Read from the registry and the model (C21). ──
+function scamSwitchItem(key) {
+  for (const g of model.groups) for (const it of g.items) if (it.key === key) return it;
+  return null;
+}
+function scamRow(p, off) {
+  const item = document.createElement("div"); item.className = "prot-item tg-item" + (off ? " master-off" : ""); item.tabIndex = 0;
+  const label = document.createElement("span"); label.className = "p-label"; label.textContent = p.label;
+  const tip = document.createElement("span"); tip.className = "p-tip"; tip.setAttribute("role", "tooltip");
+  tip.textContent = `${p.description}${scopeNote(p)}`;
+  item.append(label, tip);
+  return item;
+}
+// Next version: when a Scam row works — "outside safer regions" only at a level where safer regions apply
+// (SAFER_REGIONS_LEVELS); a level-4 row works on every site; `alsoHighRisk` rows also always on high-risk sites.
+function scopeNote(p) {
+  if (p.fromLevel <= LEVEL.MILD) return "";
+  const where = SAFER_REGIONS_LEVELS.includes(p.fromLevel) && p.scope === SCOPE.OUTSIDE_SAFER_REGIONS
+    ? `From level ${p.fromLevel}, outside safer regions.` : `From level ${p.fromLevel}, on every site.`;
+  return ` ${where}${p.alsoHighRisk ? " Always on high-risk sites." : ""}`;
+}
+function renderScamGroups() {
   function rank(p) { const i = SCAM_LIST_ORDER.indexOf(p.key); return i < 0 ? SCAM_LIST_ORDER.length : i; }
-  rows.sort((a, b) => rank(a) - rank(b));
-  const box = document.createElement("div"); box.className = "prot-group";
-  for (const p of rows) {
-    const item = document.createElement("div"); item.className = "prot-item tg-item"; item.tabIndex = 0;
-    const label = document.createElement("span"); label.className = "p-label"; label.textContent = p.label;
-    const tip = document.createElement("span"); tip.className = "p-tip"; tip.setAttribute("role", "tooltip");
-    tip.textContent = p.fromLevel > LEVEL.MILD ? `${p.description} From level ${p.fromLevel}, outside safer regions.` : p.description;
-    item.append(label, tip);
-    box.append(item);
+  const cards = [];
+  for (const key of SCAM_GROUPS) {
+    const sw = scamSwitchItem(key);
+    if (!sw) continue;                                               // guard: not in the model (a level below its start)
+    const card = buildProtGroup({ title: sw.label, fromLevel: PROTECTIONS.find((p) => p.key === key).fromLevel, items: [sw] });
+    card.classList.add("scam-group");
+    const rows = PROTECTIONS.filter((p) => p.switchable === false && p.requires === key).sort((a, b) => rank(a) - rank(b));
+    for (const p of rows) card.append(scamRow(p, !sw.enabled));
+    if (!sw.enabled) card.classList.add("scam-group-off");
+    cards.push(card);
   }
-  $("scRules").replaceChildren(box);
+  $("scamGroups").replaceChildren(...cards);
 }
 
 function renderTamper(view) {
@@ -240,8 +260,10 @@ async function setProtection(key, enabled) {
     const res = await send(M.MSG_SET_PROTECTION, { key, enabled });   // popupModel's shape (no tabId/url here) — only .groups matters
     model.groups = res.groups;
     renderProtLists();
+    renderScamGroups();                                              // next version: the Scam tab's switches
   } catch (e) {
     renderProtLists();                                               // snap the checkbox back to the saved state
+    renderScamGroups();
     showError($("dlStatus"), e, "Could not change that protection");
   }
 }
@@ -256,7 +278,7 @@ function renderVtLine() {
 function render() {
   if (!model) return;
   renderProtLists();
-  renderScamRules();                                               // 5.1.3
+  renderScamGroups();                                              // next version: three switches
   renderVtLine();
   fillSelect($("dnsFirst"), model.dns.first);
   fillSelect($("dnsSecond"), model.dns.second);

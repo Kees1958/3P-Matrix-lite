@@ -55,6 +55,8 @@
 //                       a state without the key would otherwise read as "ticked" (the registry's default
 //                       is "on" unless unticked). Not COMPAT-REMOVE: a new default-off protection appends
 //                       the same kind of step.
+//   schema 7  next    — the Scam tab's switch became three (owner 2026-12-08): a user who had "Enable scam protection"
+//                       unticked keeps the moved rows off too — the two new switches start unticked for them.
 //   schema 4  4.4.5   — a lock whose key is a SHARED_HOSTING_SUFFIX itself ("sharepoint.com") is dropped: since
 //                       4.4.5 locks are per tenant ("acme-my.sharepoint.com"), so that key would never match
 //                       again — and, kept, it would only have been a dead entry in the allow list. (4.4.5–4.5.x
@@ -347,13 +349,24 @@ function matrixOverridesToRulesV6(r) {
 }
 const MATRIX_ACTIONS = new Set(Object.values(MATRIX_ACTION));
 
+// schema 6 → 7 (next version): "Enable scam protection" unticked → its former rows stay off under their new switches.
+// Idempotent; a state with the scam switch on (or none stored) is left as it is.
+const V7_NEW_SCAM_SWITCHES = Object.freeze([PROTECTION_KEY.WARN_SENSITIVE_SHARING, PROTECTION_KEY.WARN_SUSPICIOUS_LINKS]);
+function splitScamSwitchV7(r) {
+  const dis = (r.disabledProtections && typeof r.disabledProtections === "object") ? { ...r.disabledProtections } : null;
+  if (!dis || dis[PROTECTION_KEY.ENABLE_SCAM_PROTECTION] !== true) return;
+  for (const key of V7_NEW_SCAM_SWITCHES) dis[key] = true;
+  r.disabledProtections = dis;
+}
+
 // THE ordered migration list: { to: schema reached, since: extension version, run(rawCopy) }.
 export const STATE_MIGRATIONS = Object.freeze([
   Object.freeze({ to: 2, since: "4.2.3", run: schema2NoLongerConverted }),
   Object.freeze({ to: 3, since: "4.3.2", run: untickNewDefaultOffV3 }),
   Object.freeze({ to: 4, since: "4.4.5", run: dropSharedSuffixLocksV4 }),
   Object.freeze({ to: 5, since: "4.5.8", run: moveUntouchedDnsDefaultV5 }),
-  Object.freeze({ to: 6, since: "6.0.0", run: matrixOverridesToRulesV6 })
+  Object.freeze({ to: 6, since: "6.0.0", run: matrixOverridesToRulesV6 }),
+  Object.freeze({ to: 7, since: "next", run: splitScamSwitchV7 })
 ]);
 
 // Returns a converted shallow copy of `raw` (never mutates the caller's object).

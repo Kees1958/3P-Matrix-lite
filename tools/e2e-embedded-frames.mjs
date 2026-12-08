@@ -105,7 +105,8 @@ try {
   // site, and the suspicious-site warning (11) would replace the test page: turn them off, they are not under test.
   async function freshSettings() {
     await send({ type: M.MSG_RESET_SETTINGS });
-    for (const key of [P.PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, P.PROTECTION_KEY.BLOCK_3P_HTTP, P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION]) {
+    for (const key of [P.PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, P.PROTECTION_KEY.BLOCK_3P_HTTP, P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION,
+                       P.PROTECTION_KEY.WARN_SUSPICIOUS_LINKS]) {                // next version: the site warning's own switch
       await send({ type: M.MSG_SET_PROTECTION, key, enabled: false });
     }
   }

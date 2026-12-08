@@ -61,7 +61,8 @@ import { EXFIL_URL_PATTERNS } from "./data/exfil-channels.js";   // 5.1.3 — th
 import * as XssLink from "./core/xss-link-guard.js";                // 5.1.2 — warnXssLinks
 import { senderKind, isMessageAllowed, senderLabel } from "./core/message-gate.js";   // 5.0.6 — C46 sender kinds
 import * as PageScam from "./core/page-scam-guard.js";
-import { onCheckRecoveryPhrase } from "./core/recovery-phrase.js";       // next version — wallet recovery phrase on a website               // 4.7.0 — ClickFix / ConsentFix → warning
+import { onCheckRecoveryPhrase } from "./core/recovery-phrase.js";       // next version — wallet recovery phrase on a website
+import { onCheckSensitivePaste } from "./core/sensitive-paste.js";       // next version — card / key / ID number pasted               // 4.7.0 — ClickFix / ConsentFix → warning
 import * as BrowserUpdate from "./core/browser-update.js";           // 4.7.0 — Chrome out-of-date band
 import * as Recorder from "./core/recorder.js";                  // 6.0.0 — records a tab once its popup opened
 import * as TabSites from "./core/tab-sites.js";
@@ -560,6 +561,8 @@ const HANDLERS = {
 
   // Next version — the page saw 12–24 short words pasted or entered; the SW decides (BIP-39 list) and warns (C28: sender).
   [M.MSG_CHECK_RECOVERY_PHRASE]: async (msg, sender) => onCheckRecoveryPhrase(await loadState(), msg, sender),
+  // Next version — a paste into a message box that could be a card number, key or ID number; the SW decides and warns.
+  [M.MSG_CHECK_SENSITIVE_PASTE]: async (msg, sender) => onCheckSensitivePaste(await loadState(), msg, sender),
 
   // 5.2.1 — a frame blocked a dialog (security/scam-guard-bridge.js, dialog notice): the "popup blocked" notice is
   // shown in the TOP page of the same tab (frame 0) — tab from the sender only (C28); the message carries no data.

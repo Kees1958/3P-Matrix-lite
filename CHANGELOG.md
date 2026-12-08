@@ -11,6 +11,16 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 **Lists release 2026.12.08-5**: the recovery-phrase word list.
 
+**Scam protection has three switches**: "Enable scam protection", "Warn before you share sensitive information" and "Warn about suspicious sites and links". Each covers the protections listed under it, blocks before warnings. If scam protection was off, all three stay off.
+
+**Warns before you paste a card number, a secret key or your national ID number into a chat or message box** (under "Warn before you share sensitive information").
+
+**Blocks the double-click trick**: a click on a page that just came to the front, while the mouse never moved, is ignored with a short notice.
+
+**A card number pasted into a message box is no longer mistaken for a backup code.**
+
+**Fixed the description of "Block redirects and dialogs from frames"**: it runs from level 4, and always on high-risk sites.
+
 ## 6.1.0
 
 **Tamper protection notes when another site's script reads your password, card number or IBAN.**

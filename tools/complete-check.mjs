@@ -64,6 +64,7 @@ const STEPS = Object.freeze([
   { id: "compiled-rules",        what: "rule replay cache (popup matrix, badge, exfil warning) is complete after a SW restart, any wake-up order (5.0.3)", script: "test-compiled-rules.mjs" },
   { id: "small-signals",         what: "small signals add up only with heuristics alone + a dubious source: site check, floor, real Drive case (5.0.4, DS 3.5.6)", script: "test-small-signals.mjs" },
   { id: "site-scorer",           what: "site check: shared weights from DS, platform rule, brand on platform (4.4.0)", script: "test-site-scorer.mjs" },
+  { id: "sensitive-paste",       what: "scam: card numbers, keys and your own country's ID numbers pasted into a message box — examples, check digits, country limit (next version)", script: "test-sensitive-paste.mjs" },
   { id: "recovery-phrase",       what: "scam: a wallet recovery phrase entered on a website — BIP-39 words, lengths, whitelist, page copies (next version)", script: "test-recovery-phrase.mjs" },
   { id: "redirect-chain",        what: "site check: redirect chains across many sites — server + script redirects, whitelist not counted, a small signal only (next version)", script: "test-redirect-chain.mjs" },
   { id: "download-active-threat", what: "download check: active-threat floor is the ported site-scorer mechanism (C21), not reinvented (4.5.1)", script: "test-download-active-threat.mjs" },

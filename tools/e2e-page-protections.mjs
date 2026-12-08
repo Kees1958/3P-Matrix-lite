@@ -86,6 +86,10 @@ function shippedMatch(file, re, what) {
 }
 const DIALOGS_PER_PRESS = Number(shippedMatch("security/scam-guard-page.js", /const DIALOGS_PER_PRESS = (\d+);/, "DIALOGS_PER_PRESS"));
 const NOTICE_TITLE = shippedMatch("security/scam-guard-bridge.js", /title: '([^']+)'/, "the notice title");
+const CLICK_NOTICE_TITLE = shippedMatch("security/scam-guard-bridge.js", /title: '(Click ignored)'/, "the click-ignored notice title");
+const APPEAR_GUARD_MS = Number(shippedMatch("security/scam-guard-bridge.js", /const APPEAR_GUARD_MS = (\d+);/, "APPEAR_GUARD_MS"));
+const ALLOW_AT = Object.freeze({ x: 200, y: 140 });   // inside the /allow button
+const MOVE_AWAY_PX = 30;                              // a real mouse move before the second try
 // A hostile page: stops the scriptlet's event in the window capture phase before anything later can see it.
 const STOP_EVENT = (ev) => `addEventListener(${JSON.stringify(ev)}, (e) => e.stopImmediatePropagation(), true);`;
 
@@ -170,6 +174,15 @@ function buildPages(port) {
     <button id="go">Restore</button>
     <script>document.getElementById("go").onclick = () => { const words = ${JSON.stringify(PHRASE_12)}.split(" ");
       words.forEach((w, i) => { const f = document.getElementById("w" + i); f.value = w; f.dispatchEvent(new Event("change", { bubbles: true })); }); };</script>`,
+  // Next version — blockDoubleClickjacking: a button that counts the clicks that reach the page.
+  "/allow": `<!doctype html><title>consent</title><button id="allow" style="position:fixed;left:100px;top:100px;width:200px;height:80px" onclick="window.__clicks=(window.__clicks||0)+1">Allow</button>`,
+  "/paste-card": `<!doctype html><title>chat</title><textarea id="t"></textarea><button id="go">Paste</button>
+    <script>document.getElementById("go").onclick = () => { const dt = new DataTransfer(); dt.setData("text/plain", "4111 1111 1111 1111");
+      document.getElementById("t").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); };</script>`,
+  "/paste-key": `<!doctype html><title>chat</title><div id="t" contenteditable="true"></div><button id="go">Paste</button>
+    <script>document.getElementById("go").onclick = () => { const dt = new DataTransfer();
+      dt.setData("text/plain", "-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXk\\n-----END OPENSSH PRIVATE KEY-----");
+      document.getElementById("t").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); };</script>`,
   "/wallet-sentence": `<!doctype html><title>chat</title><textarea id="t"></textarea><button id="go">Send</button>
     <script>document.getElementById("go").onclick = () => { const dt = new DataTransfer(); dt.setData("text/plain", ${JSON.stringify(SENTENCE_12)});
       document.getElementById("t").dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); };</script>`,
@@ -247,14 +260,14 @@ try {
   await sleep(APPLY_SETTLE_MS);
 
   // 5.2.1 — the "popup blocked" notice sits in a CLOSED shadow root: found through the DevTools DOM with pierce.
-  async function noticeShown(p) {
+  async function noticeShown(p, title = NOTICE_TITLE) {
     const cdp = await p.context().newCDPSession(p);
     try {
       const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
       const stack = [root];
       while (stack.length) {
         const n = stack.pop();
-        if (n.nodeType === 3 && n.nodeValue === NOTICE_TITLE) return true;
+        if (n.nodeType === 3 && n.nodeValue === title) return true;
         for (const k of [n.children, n.shadowRoots]) if (k) stack.push(...k);   // top document only, never a frame's
       }
       return false;
@@ -553,12 +566,56 @@ try {
     ["payment skimmer", "/checkout", PS.PAGE_SCAM_KIND.PAYMENT_SKIMMER, false],
     ["payment skimmer, page stops the event", "/checkout-hostile", PS.PAGE_SCAM_KIND.PAYMENT_SKIMMER, false],
     ["a wallet recovery phrase pasted (next version)", "/wallet-paste", PS.PAGE_SCAM_KIND.RECOVERY_PHRASE, true],
-    ["a wallet recovery phrase typed into 12 boxes (next version)", "/wallet-boxes", PS.PAGE_SCAM_KIND.RECOVERY_PHRASE, true]
+    ["a wallet recovery phrase typed into 12 boxes (next version)", "/wallet-boxes", PS.PAGE_SCAM_KIND.RECOVERY_PHRASE, true],
+    ["a card number pasted into a message box (next version)", "/paste-card", PS.PAGE_SCAM_KIND.PASTE_CARD, true],
+    ["a private key pasted into an editable box (next version)", "/paste-key", PS.PAGE_SCAM_KIND.PASTE_SECRET, true]
   ]) {
     const reason = await scamWarning(path, click);
     ok(`page scam: ${what} → red warning`, reason === kind, reason);
   }
   ok("next version: an ordinary 12-word sentence pasted → no warning", (await scamWarning("/wallet-sentence", true)) === null);
+
+  // ── Next version — blockDoubleClickjacking ──
+  // The page is brought to the front by closing the tab in front of it (as the scam closes its own window between
+  // the two clicks); the press is sent straight through DevTools with no mouse move before it.
+  async function press(p, at) {
+    const cdp = await p.context().newCDPSession(p);
+    try {
+      for (const type of ["mousePressed", "mouseReleased"])
+        await cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+    } finally { await cdp.detach().catch(() => {}); }
+  }
+  async function moveTo(p, at) {
+    const cdp = await p.context().newCDPSession(p);
+    try {
+      for (const x of [at.x + MOVE_AWAY_PX, at.x]) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: at.y });
+    } finally { await cdp.detach().catch(() => {}); }
+  }
+  async function revealed() {
+    const p = await open(HOST_A, "/allow");
+    const cdp = await p.context().newCDPSession(p);
+    await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });   // real window focus events
+    await cdp.detach().catch(() => {});
+    const front = await ctx.newPage(); await sleep(SETTLE_MS);
+    await front.close();                              // the page behind comes to the front now
+    return p;
+  }
+  const clicks = (p) => p.evaluate(() => window.__clicks || 0);
+  pg = await revealed();
+  await press(pg, ALLOW_AT); await sleep(SETTLE_MS);
+  ok("next version: a click on a page that just came to the front, mouse never moved → ignored", (await clicks(pg)) === 0, await clicks(pg));
+  ok("next version: …and the \"Click ignored\" notice shows", await noticeShown(pg, CLICK_NOTICE_TITLE));
+  await moveTo(pg, ALLOW_AT); await press(pg, ALLOW_AT); await sleep(SETTLE_MS);
+  ok("next version: …after a real mouse move the next click works", (await clicks(pg)) === 1, await clicks(pg));
+  await pg.close();
+  pg = await revealed(); await sleep(APPEAR_GUARD_MS + SETTLE_MS);
+  await press(pg, ALLOW_AT); await sleep(SETTLE_MS);
+  ok("next version: the same click a moment later (after the guard time) works", (await clicks(pg)) === 1, await clicks(pg));
+  await pg.close();
+  pg = await open(HOST_A, "/allow");                  // just loaded (as page after page of "Next"), not brought to the front
+  await press(pg, ALLOW_AT); await sleep(SETTLE_MS);
+  ok("next version: a click right after a page load (no move) works — a load is not a sign", (await clicks(pg)) === 1, await clicks(pg));
+  await pg.close();
 
   await send({ type: M.MSG_RESET_SETTINGS });
 } catch (e) {

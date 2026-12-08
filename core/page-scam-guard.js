@@ -40,7 +40,10 @@ const PROTECTION_FOR_KIND = Object.freeze({
   [PAGE_SCAM_KIND.SHARED_CODE]:     PROTECTION_KEY.BLOCK_SHARED_CODES,    // 5.1.3 — never-share codes
   [PAGE_SCAM_KIND.BROWSER_LOCKER]:  PROTECTION_KEY.BLOCK_DIALOG_SPAM,     // 5.1.5 — a support-scam sign → warning page
   [PAGE_SCAM_KIND.WALLET_SWAP]:     PROTECTION_KEY.BLOCK_CLICK_FIX,       // 5.2.0 (S3) — same clipboard wrapper, extended
-  [PAGE_SCAM_KIND.RECOVERY_PHRASE]: PROTECTION_KEY.BLOCK_SHARED_CODES     // next version — decided by core/recovery-phrase.js
+  [PAGE_SCAM_KIND.RECOVERY_PHRASE]: PROTECTION_KEY.BLOCK_SHARED_CODES,    // next version — decided by core/recovery-phrase.js
+  [PAGE_SCAM_KIND.PASTE_CARD]:      PROTECTION_KEY.WARN_SENSITIVE_PASTE,  // next version — decided by core/sensitive-paste.js
+  [PAGE_SCAM_KIND.PASTE_SECRET]:    PROTECTION_KEY.WARN_SENSITIVE_PASTE,
+  [PAGE_SCAM_KIND.PASTE_ID]:        PROTECTION_KEY.WARN_SENSITIVE_PASTE
 });
 
 const _opening = new Set();                       // tabIds whose warning is being opened (released in finally)
@@ -57,7 +60,8 @@ export async function onPageScamBlocked(state, kind, sender) {
 }
 
 // Opens the warning page for `kind` in the sender's tab when protection `key` is active at the top page's level.
-export async function openPageScamWarning(state, kind, key, sender) {
+// `name` (next version, paste warning only): shown as {what} — display only.
+export async function openPageScamWarning(state, kind, key, sender, name = "") {
   const tab = sender && sender.tab;
   if (!tab || !Number.isInteger(tab.id) || _opening.has(tab.id)) return false;
   // Next version: no warning while "Go back" walks this tab past the site (core/leave-site.js) — a scam page passed on
@@ -70,7 +74,7 @@ export async function openPageScamWarning(state, kind, key, sender) {
   _opening.add(tab.id);
   try {
     if (await isAllowedOnce(tab.id, registeredDomain(page.host))) return false;   // "Continue once": block, no dialog
-    await chrome.tabs.update(tab.id, { url: warningUrlFor(tab.url, kind) });
+    await chrome.tabs.update(tab.id, { url: warningUrlFor(tab.url, kind, "", name) });
     return true;
   } catch (e) {
     console.warn(LOG_PREFIX, "page-scam warning failed:", e);               // tab closed meanwhile is the usual cause

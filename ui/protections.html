@@ -191,23 +191,20 @@
   </section>
 
   <!-- ── Tamper Protection (5.1.0): ONE switch, then what it looks for (most serious first) ── -->
-  <!-- 5.1.3 — Scam protection: built like the Tamper Protection tab — the switch and how it works on the left, the
-       protections it covers on the right (meaning on hover); one switch, no individual ticks. -->
+  <!-- 5.1.3 — Scam protection. Next version (owner 2026-12-08): THREE switches, each a card with the protections it
+       covers under it (meaning on hover) — ui/protections.js renderScamGroups; how it works below. -->
   <section id="panelScam" class="tab-panel" role="tabpanel" aria-labelledby="tabScam" hidden>
-    <div class="prot-list">
-      <div class="prot-col">
-        <div id="scamList" class="prot-list"></div>
-        <section class="card tg-fill" aria-labelledby="scHowH">
-          <h2 id="scHowH" class="section-title">How scam protection works</h2>
-          <ul class="tg-how">
-            <li>One switch covers every scam protection listed on the right (hover a line for what it does).</li>
-            <li>Each protection blocks or warns on its own the moment it sees the scam (from level <span data-derived="scam-level-from"></span>).</li>
-            <li>Redirects and dialogs from frames are blocked from level <span data-derived="scam-frames-level-from"></span> (and always on high-risk sites).</li>
-            <li>“Always allow” or “Always ignore” in a scam warning adds “Scam: site” to your allow list.</li>
-          </ul>
-        </section>
-      </div>
-      <div id="scRules" class="prot-col" aria-label="What scam protection covers"></div>
+    <div class="prot-col">
+      <div id="scamGroups" class="prot-col" aria-label="Scam protection switches and what each covers"></div>
+      <section class="card tg-fill" aria-labelledby="scHowH">
+        <h2 id="scHowH" class="section-title">How scam protection works</h2>
+        <ul class="tg-how">
+          <li>Each switch covers the protections listed under it (hover a line for what it does).</li>
+          <li>Each protection blocks or warns on its own the moment it sees the scam (from level <span data-derived="scam-level-from"></span>).</li>
+          <li>Redirects and dialogs from frames are blocked from level <span data-derived="scam-frames-level-from"></span> (and always on high-risk sites).</li>
+          <li>“Always allow” or “Always ignore” in a scam warning adds “Scam: site” to your allow list.</li>
+        </ul>
+      </section>
     </div>
   </section>
 

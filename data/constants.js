@@ -62,7 +62,7 @@ export const SESSION_KEY = Object.freeze({           // chrome.storage.session �
   BLOCKED_DOWNLOADS: "tldm_blocked_downloads",       // core/download-guard.js (4.5.5): downloadId → blockRiskyDownloads lane entry
   MATRIX_TEMP:  "tldm_matrix_temp"                   // core/temp-store.js (6.0.0): the temporary matrix rule changes
 });
-export const STATE_SCHEMA_VERSION = 6;               // 6 (6.0.0): matrixRules a list of rules (old Show Matrix overrides converted); 5 (4.5.8): untouched old DNS default → Control D + DNS4EU; 4 (4.4.5): locks on a shared-hosting suffix dropped; 3 (4.3.2): default-off protections unticked for older states; 2 (4.2.3): matrixRules global-only
+export const STATE_SCHEMA_VERSION = 7;               // 7 (next version): the Scam tab's two new switches follow an unticked "Enable scam protection"; 6 (6.0.0): matrixRules a list of rules (old Show Matrix overrides converted); 5 (4.5.8): untouched old DNS default → Control D + DNS4EU; 4 (4.4.5): locks on a shared-hosting suffix dropped; 3 (4.3.2): default-off protections unticked for older states; 2 (4.2.3): matrixRules global-only
 export const SITE_LOCKS_CAP       = 500;             // max locked sites incl. allow list (FIFO eviction of the oldest); 4.2.3: was 400
 export const MANUAL_TLDS_CAP      = 100;             // max hand-added safer-region TLDs
 export const ALLOW_LIST_LINE_MAX  = 253;             // max DNS name length — longer lines are ignored
@@ -536,6 +536,7 @@ export const WARNING_PAGE = "ui/warning.html";
 export const WARNING_TARGET_PARAM = "u";             // warning page query parameter carrying the site URL
 export const WARNING_REASON_PARAM = "x";             // 4.6.0: warning page parameter carrying an exfiltration channel id
                                                      // 4.7.0: or a page-scam reason id (data/page-scam-reasons.js)
+export const WARNING_NAME_PARAM = "n";               // next version: paste warning — what the pasted number is (display only)
 export const WARNING_REFERRER_PARAM = "r";           // 4.7.0: device-code warning — the site that sent the user (display only)
 
 

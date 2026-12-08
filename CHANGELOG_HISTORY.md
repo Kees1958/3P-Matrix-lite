@@ -27,6 +27,34 @@ the service worker (`core/recovery-phrase.js`) checks every word against the BIP
 2026.12.08-5, never loaded into pages) and opens the red warning `recoveryPhrase`. Not on built-in-whitelist sites.
 Tests: test-recovery-phrase (new), e2e-page-protections (pasted, 12 boxes, an ordinary sentence → no warning).
 
+**Scam tab: three switches** (owner 2026-12-08). `enableScamProtection` (blocks, `security/scam-guard-page.js` +
+`security/scam-guard-bridge.js`), new `warnSensitiveSharing` (ISOLATED bundle `security/share-guard.js`: ConsentFix,
+never-share codes, recovery phrase, sensitive paste) and new `warnSuspiciousLinks` (navigation: XSS links, device-code pages,
+suspicious sites). `SCAM_GROUPS` + `SCAM_LIST_ORDER` (blocks before warnings) in `data/protections.js`; the policy counts
+only rows whose master is on. State migration v7: scam protection off → both new switches off. The recovery-phrase part
+moved from scam-guard-bridge.js to share-guard.js (so group 2 works with group 1 off).
+
+**Sensitive paste warning** (owner 2026-12-08, 3P Matrix only, `warnSensitivePaste`, group 2). Page part in
+`security/share-guard.js`: on paste into a textarea / contenteditable, a cheap shape test (key block, long token word, or a
+short text with a digit; ≤ 20 checks per page) sends the text to `core/sensitive-paste.js`. It recognises a card number
+(Luhn), a secret key or access token (PEM, AWS, GitHub, GitLab, Slack, Google, Stripe, OpenAI/Anthropic) or a national ID
+number of the user's own countries (`homeCountries` from browser languages + time zone; check digits per country; UK/US
+only with a label). Amber warning "This looks like …", leave or continue. IBAN deliberately not checked. Not on
+built-in-whitelist sites. Tests: test-sensitive-paste (new; example numbers verified for NL, PL, ES, IT, SE, FI),
+e2e-page-protections (card, key).
+
+**DoubleClickjacking guard** (owner 2026-12-08, `blockDoubleClickjacking`, group 1). Part "double-click guard" in
+`security/scam-guard-bridge.js`, top frame only, mouse only: a press is stopped (pointerdown … click, window capture at
+document_start) when the page never saw a real mouse move (movementX/Y) and the window got focus or the tab became
+visible less than `APPEAR_GUARD_MS` (500) ago. A page load is not a sign (clicking "Next" page after page keeps working).
+The first real move removes every listener. Notice "Click ignored" (the dialog-notice part now has two kinds).
+Tests: e2e-page-protections (ignored + notice, works after a move, works after the guard time, works right after a load).
+Known limit: touch and pen are not guarded.
+
+**Backup code vs card number**: the never-share codes part skips a 13–19 digit number that passes Luhn.
+
+**Tooltip** of "Block redirects and dialogs from frames" corrected (level 4 and 5, and high-risk sites; behaviour unchanged).
+
 ## 6.1.0 (2026-12-07)
 
 **Field readers — deep check item 2** (owner 2026-12-08, design doc claude/3p-matrix-design-deep-check-on-suspicion.md).

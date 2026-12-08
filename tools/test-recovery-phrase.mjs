@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ── tools/test-recovery-phrase.mjs ───────────────────────────────────────────────
-// Next version (owner 2026-12-08) — core/recovery-phrase.js and its page part (security/scam-guard-bridge.js):
+// Next version (owner 2026-12-08) — core/recovery-phrase.js and its page part (security/share-guard.js):
 //   a whole BIP-39 phrase of an allowed length is a phrase; a missing, wrong or extra word is not; a site on the
 //   built-in whitelist never gets the warning; the warning kind maps to blockSharedCodes and has a red reason; the
 //   page part's copies (word counts, word shape) equal the service worker's list.
@@ -19,7 +19,7 @@ const EXIT = Object.freeze({ OK: 0, FAILED: 1, DID_NOT_RUN: 2 });
 const TAB = 11;
 const PHRASE_12 = "abandon ability able about above absent absorb abstract absurd abuse access accident".split(" ");
 const NOT_A_WORD = "qwerty";
-const PAGE_SCRIPT = "security/scam-guard-bridge.js";
+const PAGE_SCRIPT = "security/share-guard.js";
 
 function arg(name) { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : undefined; }
 function didNotRun(why) { console.log(`test-recovery-phrase: DID NOT RUN — ${why}`); process.exit(EXIT.DID_NOT_RUN); }

@@ -533,6 +533,7 @@ try {
   // 5.1.3: from here on no case needs Scam protection, and at level 4 its suspicious-site warning takes over the
   // made-up test hosts' navigation — so the whole Scam protection is off (its warning has no switch of its own).
   await send({ type: M.MSG_SET_PROTECTION, key: P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION, enabled: false });
+  await send({ type: M.MSG_SET_PROTECTION, key: P.PROTECTION_KEY.WARN_SUSPICIOUS_LINKS, enabled: false });   // next version: its own switch
   await send({ type: M.MSG_SET_LEVEL, level: C.LEVEL.HIGH });
   await sleep(APPLY_SETTLE_MS);
   pg = await open(HOST_B, "/article");

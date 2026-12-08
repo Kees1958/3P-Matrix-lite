@@ -15,7 +15,7 @@
 
 import { SAFE_ZONE_TLDS_CAP, SAFER_REGIONS_SKIP_ABUSED_TLDS, MANUAL_TLDS_CAP } from "../data/constants.js";
 import { SPAM_TLDS } from "../data/spam-tlds.js";
-import { rebuildTldList } from "./tld-engine.js";
+import { rebuildTldList, homeCountries } from "./tld-engine.js";
 import { isValidTld } from "../data/state-storage.js";
 
 const ABUSED_TLDS = new Set(SPAM_TLDS);   // built once at module load
@@ -29,6 +29,11 @@ function browserTimeZone() {
 async function acceptLanguages() {
   try { return (await chrome.i18n.getAcceptLanguages()) || []; }
   catch { return []; }
+}
+
+// Next version — the user's own countries (core/tld-engine.js homeCountries) for the paste warning.
+export async function userHomeCountries() {
+  return homeCountries(await acceptLanguages(), browserTimeZone());
 }
 
 // Popup safer-regions editor: apply one edit to state.safeZone and recompute its list.

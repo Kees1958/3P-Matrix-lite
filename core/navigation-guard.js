@@ -33,7 +33,7 @@
 // or unticked), and sites allowed once in this tab.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { SEVERITY, WARNING_PAGE, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM, LOG_PREFIX, SESSION_KEY } from "../data/constants.js";
+import { SEVERITY, WARNING_PAGE, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM, WARNING_NAME_PARAM, LOG_PREFIX, SESSION_KEY } from "../data/constants.js";
 import { isLeaving } from "./leave-site.js";
 import { createSessionMap } from "./session-map.js";
 import { BUILTIN_ALL } from "../data/builtin-domains.js";
@@ -58,9 +58,10 @@ export function releaseTab(tabId) {
   _allowedOnce.ready().then(() => { if (_allowedOnce.map.delete(tabId)) _allowedOnce.save(); });
 }
 
-export function warningUrlFor(url, reason = null, referrer = "") {
+export function warningUrlFor(url, reason = null, referrer = "", name = "") {
   const extra = (reason ? `&${WARNING_REASON_PARAM}=${encodeURIComponent(reason)}` : "") +
-                (referrer ? `&${WARNING_REFERRER_PARAM}=${encodeURIComponent(referrer)}` : "");
+                (referrer ? `&${WARNING_REFERRER_PARAM}=${encodeURIComponent(referrer)}` : "") +
+                (name ? `&${WARNING_NAME_PARAM}=${encodeURIComponent(name)}` : "");      // next version: paste warning
   return `${chrome.runtime.getURL(WARNING_PAGE)}?${WARNING_TARGET_PARAM}=${encodeURIComponent(url)}${extra}`;
 }
 

@@ -99,7 +99,8 @@ try {
   const top = `http://${HOST.PAGE}:${port}/`;
   await send({ type: M.MSG_RESET_SETTINGS });
   // The local server runs on an odd port over plain HTTP: blockSuspicious3p/block3pHttp would block every probe for that reason.
-  for (const key of [P.PROTECTION_KEY.BLOCK_3P_HTTP, P.PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION])
+  for (const key of [P.PROTECTION_KEY.BLOCK_3P_HTTP, P.PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION,
+                     P.PROTECTION_KEY.WARN_SUSPICIOUS_LINKS])                    // next version: the site warning's own switch
     await send({ type: M.MSG_SET_PROTECTION, key, enabled: false });
   const popup = await send({ type: M.MSG_GET_POPUP_STATE, url: top });
   for (const t of popup.data.safeZone.tlds) if (!SAFER_TLDS.includes(t)) await send({ type: M.MSG_SET_SAFE_ZONE, removeTld: t });

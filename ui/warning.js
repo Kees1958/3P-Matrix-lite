@@ -12,9 +12,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import * as M from "../data/message-types.js";
-import { SEVERITY, ICON_DIR, LOG_PREFIX, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM, LEVEL, LEVEL_INFO, ICON_UI_SIZE } from "../data/constants.js";
+import { SEVERITY, ICON_DIR, LOG_PREFIX, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM, WARNING_NAME_PARAM, LEVEL, LEVEL_INFO, ICON_UI_SIZE } from "../data/constants.js";
 import { EXFIL_CHANNEL_BY_ID } from "../data/exfil-channels.js";
-import { PAGE_SCAM_REASON_BY_ID, RUN_PLACE_BY_OS, UNKNOWN_REFERRER_TEXT, LOOK, ALLOW_FROM, ALWAYS_LABEL } from "../data/page-scam-reasons.js";
+import { PAGE_SCAM_REASON_BY_ID, RUN_PLACE_BY_OS, UNKNOWN_REFERRER_TEXT, UNKNOWN_NAME_TEXT, LOOK, ALLOW_FROM, ALWAYS_LABEL } from "../data/page-scam-reasons.js";
 import { fillDerivedText } from "./derived-text.js";
 import { showError, releaseStatus } from "./status-line.js";
 import { applyCachedTheme } from "./theme.js";
@@ -61,7 +61,8 @@ function runPlace() {
   return RUN_PLACE_BY_OS.default;
 }
 function fillPlaceholders(text) {
-  return text.replace("{place}", runPlace()).replace("{referrer}", params.get(WARNING_REFERRER_PARAM) || UNKNOWN_REFERRER_TEXT);
+  return text.replace("{place}", runPlace()).replace("{referrer}", params.get(WARNING_REFERRER_PARAM) || UNKNOWN_REFERRER_TEXT)
+    .replaceAll("{what}", params.get(WARNING_NAME_PARAM) || UNKNOWN_NAME_TEXT);          // next version: paste warning
 }
 
 // 4.6.0: the exfiltration view — text per channel built from the channel's own label (no typed copy per channel).

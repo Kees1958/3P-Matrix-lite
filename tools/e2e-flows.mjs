@@ -441,8 +441,9 @@ try {
   // A link to another host is a top-level navigation that becomes a download; the made-up test host would get
   // the suspicious-site warning (warnSuspiciousSites), which can replace the navigation before the download starts.
   // These cases test download trust, so the warning is off while they run (restored below). 5.1.3: it is part of Scam
-  // protection and has no switch of its own — the whole Scam protection is switched off here.
-  const siteWarning = (enabled) => popup(M.MSG_SET_PROTECTION, { key: P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION, enabled });
+  // protection and has no switch of its own — its switch is switched off here (next version: "Warn about suspicious
+  // sites and links", one of the Scam tab's three switches).
+  const siteWarning = (enabled) => popup(M.MSG_SET_PROTECTION, { key: P.PROTECTION_KEY.WARN_SUSPICIOUS_LINKS, enabled });
   await siteWarning(false);
   await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.SMART });
   warningPage = waitWarning(NO_WINDOW_WAIT_MS);

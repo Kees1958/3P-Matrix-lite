@@ -122,6 +122,20 @@ function addCountryRules(out, lang, country) {
   if (EU_MEMBERS.has(country)) out.add(EU_TLD);                                    // rule 5
 }
 
+// Next version (owner 2026-12-08) — the user's OWN countries only (rule 1 per browser language; no neighbours, pairings
+// or fallback lists): which national ID numbers the paste warning knows (core/sensitive-paste.js).
+export function homeCountries(browserLangs, timeZone) {
+  const out = new Set();
+  const tzCountry = (typeof timeZone === "string" && TIMEZONE_COUNTRY[timeZone]) || null;
+  for (const tag of browserLangs || []) {
+    const lang = normLang(tag);
+    if (!lang) continue;
+    const country = regionTld(tag) || (tzCountry && speaks(tzCountry, lang) ? tzCountry : null) || LANG_DEFAULT_COUNTRY[lang] || null;
+    if (country) out.add(country);
+  }
+  return [...out];
+}
+
 // The auto-added country codes for the browser's languages, in a stable order.
 export function countriesForLanguages(browserLangs, timeZone) {
   const out = new Set();
