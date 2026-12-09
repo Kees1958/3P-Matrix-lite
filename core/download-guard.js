@@ -92,6 +92,7 @@ import { dsSettingsView, vtKeyIsSet, isDownloadCheckActive, isTrustedDownload, s
 import { BLOCKED_DOWNLOAD_ACTION, MSG_DOWNLOAD_VT_UPDATE } from "../data/message-types.js";
 import { DOWNLOAD_GESTURE, PLATFORM_DEFLATOR, LEVEL } from "../data/constants.js";
 import { startedWithoutClick } from "./download-gesture.js";   // 5.1.3
+import { sitesForDownload } from "./redirect-chain.js";           // next version: redirect chain as a download sign
 import { effectiveLevel } from "./policy.js";                    // 6.2.0 — the source page's level (platform deflator)
 import { userOs } from "./user-os.js";                           // 6.2.0 — file type × OS
 import { DangerousExts } from "../lib/downloadsentinel/util/DangerousExts.js";
@@ -313,6 +314,7 @@ function startCheck(item, state) {
     hostDone: false, hostResult: null,
     noClick: null,                                                  // 5.1.3: true = started without a click (unknown: null)
     os: null, platformDeflator: platformDeflatorFor(state, item),   // 6.2.0 (os: set before the host check)
+    redirectSites: sitesForDownload(item),                          // next version: read at the start, while the hops are known
     ...settingsSnapshot(state)
   };
   _pending.set(item.id, record);
@@ -414,6 +416,7 @@ async function lateEntryRecord(item, state) {
     ...emptyVt(), vtDone: true, vtUnknown: true,                   // no budget left for VirusTotal
     hostDone: false, hostResult: null, noClick: null,
     os: null, platformDeflator: platformDeflatorFor(state, item),   // 6.2.0
+    redirectSites: sitesForDownload(item),                          // next version (0 when the hops are gone)
     ...settingsSnapshot(state),
     state: CHROME_DOWNLOAD_COMPLETE, lateEntry: true, obfuscation
   };

@@ -49,7 +49,8 @@ const SITE_CASES = Object.freeze([
   ["Gofile file link .exe, Windows (/download/ = file address)", "https://store1.gofile.io/download/web/abc/tool.exe", { os: "win" }, "WWWW"],
   ["\"www-\" domain (hard fact)",       "https://www-featherwallet.com/", { os: "win" },                          "RRRR"],
 ]);
-// [name, url, options, expected Mild/Smart/High/Strict] — options: os, noClick, referrer, tld, young, filename
+// [name, url, options, expected Mild/Smart/High/Strict] — options: os, noClick, referrer, tld, young, filename,
+// redirectSites
 const DOWNLOAD_CASES = Object.freeze([
   ["GitHub .exe, Windows",              "https://release-assets.githubusercontent.com/x/tool.exe", {},          "WWWW"],
   ["GitHub .exe, Linux",                "https://release-assets.githubusercontent.com/x/tool.exe", { os: "linux" }, "----"],
@@ -66,6 +67,9 @@ const DOWNLOAD_CASES = Object.freeze([
   ["very new domain only: .exe, Linux, clicked",   "https://new-site.com/tool.exe", { young: true, os: "linux" }, "----"],
   ["very new domain only: .zip, no click",         "https://new-site.com/a.zip", { young: true, noClick: true }, "WWWW"],
   ["very new domain only: .zip, clicked",          "https://new-site.com/a.zip", { young: true },             "----"],
+  ["redirect chain (4 sites) alone: .pdf",          "https://example.com/doc.pdf", { redirectSites: 4 },       "----"],
+  ["redirect chain (3 sites) + .exe, Windows",      "https://example.com/tool.exe", { redirectSites: 3 },      "----"],
+  ["redirect chain (4 sites) + .exe, Windows",      "https://example.com/tool.exe", { redirectSites: 4 },      "WWWW"],
 ]);
 
 function arg(name) { const i = process.argv.indexOf(`--${name}`); return i === -1 ? null : process.argv[i + 1]; }
@@ -105,7 +109,7 @@ for (const [name, url, ctx, expected] of SITE_CASES) {
 }
 
 // ── Download check (no network: DNS resolves, domain age given) ──────────────
-function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tld = null, young = false, filename } = {}, levelKey) {
+function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tld = null, young = false, filename, redirectSites = 0 } = {}, levelKey) {
   const host = new URL(url).hostname;
   const name = filename ?? decodeURIComponent(url.split("/").pop());
   const c = FilenameAnalysis.classifyDownload(url, url, name, "application/octet-stream");
@@ -120,7 +124,7 @@ function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tl
     sketchyUrl: SketchyUrlCheck.check(url), mimeResult: null, sizeResult: null,
     riskyHosting: RiskyHostingSites.lookup(host), url, originalUrl: url, fileType: c.fileType, filename: name,
     referrer, isUnknownBinary: c.isUnknownBinary, fpLevel: SETTING, totalBytes: 0,
-    ext: fileExt, os, platformDeflator: PLATFORM_DEFLATOR[LEVEL[levelKey]], noClick });
+    ext: fileExt, os, platformDeflator: PLATFORM_DEFLATOR[LEVEL[levelKey]], noClick, redirectSites });
   const verdict = ScoringEngineV2.hostVerdict(result, true);
   const { scaled } = ScoringEngineV2.scaleHostScoreForUnknownVt(verdict.score, SETTING, true);
   const youngOnly = WarnPolicy.youngDomainOnly({ entries: verdict.breakdown, runClass: DangerousExts.runClass(fileExt, os), userStarted: !noClick });
@@ -137,6 +141,11 @@ for (const [name, url, opts, expected] of DOWNLOAD_CASES) {
 // ── Building blocks ──────────────────────────────────────────────────────────
 console.log("building blocks:");
 ok("one extension list: ScriptExts is a view of DangerousExts", (await load("lib/downloadsentinel/util/ScriptExts.js")).ScriptExts.set === DangerousExts.SCRIPT.set);
+const cmsFile = (u) => SketchyUrlCheck.check(u).signals.some((t) => t.includes("system folder"));
+ok("CMS (next version): a file from a Joomla code folder is a small download signal", cmsFile("https://bakery-example.com/components/com_kit/tool.exe"));
+ok("CMS: a file from Magento /skin/ is a small download signal", cmsFile("https://bakery-example.com/skin/x/tool.exe"));
+ok("CMS: a file from an upload folder (Drupal /sites/…/files/, Magento /pub/media/) is not",
+   !cmsFile("https://bakery-example.com/sites/default/files/tool.exe") && !cmsFile("https://bakery-example.com/pub/media/tool.exe"));
 ok("sys is a harmful extension", DangerousExts.DANGEROUS.set.has("sys"));
 ok("OS: .exe runs directly on Windows, not on Linux", DangerousExts.runClass("exe", "win") === DangerousExts.RUN.DIRECT && DangerousExts.runClass("exe", "linux") === DangerousExts.RUN.NONE);
 ok("OS: .deb is direct on Linux, an extra step on ChromeOS", DangerousExts.runClass("deb", "linux") === DangerousExts.RUN.DIRECT && DangerousExts.runClass("deb", "cros") === DangerousExts.RUN.ACTION);

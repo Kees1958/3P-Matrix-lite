@@ -68,6 +68,11 @@ const DL_STATE_SETTLE_MS = 1500;                      // chrome.downloads state 
 const AUTO_PAGE_PATH = "/auto-download";
 const AUTO_FILE_PARAM = "f";
 const DOWNLOAD_LINK_ID = "dl";                        // the link the click cases use
+// Next version (owner 2026-12-09): a download reached through a redirect chain across REDIRECT_CHAIN.MIN_SITES sites.
+// Three hop hosts with their own registered names (resolver rule) + FILE_HOST = 4 different sites.
+const HOP_HOSTS = Object.freeze(["hop-one.test", "hop-two.test", "hop-three.test"]);
+const HOP_PATH = "/hop/";                             // /hop/<i> → 302 to the next hop, the last one to the file
+const CHAIN_ROW_TEXT = "different sites";             // the download warning's redirect-chain sign line
 
 function arg(name) { const i = process.argv.indexOf(`--${name}`); return i === -1 ? null : process.argv[i + 1]; }
 function didNotRun(msg) { console.error(`e2e-flows: DID NOT RUN — ${msg}`); process.exit(EXIT.DID_NOT_RUN); }
@@ -99,6 +104,14 @@ const server = createServer((req, res) => {
       a.href = ${JSON.stringify(file)}; a.download = ""; document.body.append(a); a.click(); });</script>`);
     return;
   }
+  if (req.url.startsWith(HOP_PATH)) {                             // next version: one hop of the redirect chain
+    const i = Number(req.url.slice(HOP_PATH.length)) || 0;
+    const port = server.address().port;
+    const next = i + 1 < HOP_HOSTS.length ? `http://${HOP_HOSTS[i + 1]}:${port}${HOP_PATH}${i + 1}` : `http://${FILE_HOST}:${port}${DOWNLOAD_PATH}`;
+    res.writeHead(302, { location: next });
+    res.end();
+    return;
+  }
   if (req.url.startsWith(DOWNLOAD_PATH)) {
     res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${DOWNLOAD_PATH.slice(1)}"` });
     res.end(DOWNLOAD_BODY);
@@ -119,7 +132,7 @@ try {
   ctx = await chromium.launchPersistentContext("", {
     headless: false, executablePath: arg("chromium") || undefined,
     args: ["--headless=new", `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
-           `--host-resolver-rules=MAP ${FILE_HOST} ${TEST_HOST}`]
+           `--host-resolver-rules=${[FILE_HOST, ...HOP_HOSTS].map((h) => `MAP ${h} ${TEST_HOST}`).join(",")}`]
   });
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent("serviceworker");
@@ -373,6 +386,17 @@ try {
     ok(clicked ? "5.1.3: …after a real click on the link it is not there"
                : "5.1.3: a download the page starts on its own lists \"Download started without a click on the page\"",
        nc.opened && nc.rows.includes(C.DOWNLOAD_NO_CLICK_LABEL) === !clicked, nc);
+    await t.close();
+  }
+
+  // Next version (owner 2026-12-09): a clicked link that redirects through 4 different sites to the file — the
+  // download warning lists the redirect-chain sign (the hops are matched in core/redirect-chain.js).
+  {
+    const waiting = waitWarning(DOWNLOAD_WAIT_MS);
+    const t = await startDownloadBy(`http://${HOP_HOSTS[0]}:${server.address().port}${HOP_PATH}0`, true);
+    const rc = await readNoClick(await waiting);
+    ok("next version: a download reached through 4 different sites lists the redirect-chain sign",
+       rc.opened && rc.rows.includes(CHAIN_ROW_TEXT), rc);
     await t.close();
   }
 

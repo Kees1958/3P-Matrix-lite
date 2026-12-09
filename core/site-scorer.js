@@ -72,6 +72,7 @@ const LINE = Object.freeze({
   LOOKALIKE_BRAND: (d) => `The address looks like the brand site ${d}.`,
   LOOKALIKE_SITE:  (d) => `The address looks like the popular site ${d}.`,
   WWW:       "The domain name starts with \"www-\" to imitate the \"www.\" of a real site.",
+  CMS: (cms, f) => `The page is opened from a ${cms} system folder (${f}) — typical of a phishing kit on a hacked site.`,
   WORDPRESS: (f) => `The page is opened from a WordPress system folder (${f}) — typical of a phishing kit on a hacked site.`,
   REDIRECTS: (n) => `You were sent here through ${n} different sites.`,
   CHAT:      (o) => `The link was opened from a chat or webmail page (${o}).`,
@@ -268,6 +269,9 @@ export function scoreLocal(url, context = {}) {
   // A page opened from a WordPress system folder — the typical home of a phishing kit on a hacked site.
   const wpFolder = SketchyUrlCheck.hackedWordPressPage(p.pathname);
   if (wpFolder) entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedWordPress", label: LINE.WORDPRESS(wpFolder) });
+  // Next version (owner 2026-12-09): the same rule for Joomla, Drupal and Magento folders (lib SketchyUrlCheck CMS_FOLDERS).
+  const cmsPage = wpFolder ? null : SketchyUrlCheck.hackedCmsPage(p.pathname);
+  if (cmsPage) entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedCms", label: LINE.CMS(cmsPage.cms, cmsPage.folder) });
 
   // Reached through a redirect chain across many different sites (a score signal only).
   if (Number.isInteger(context.redirectSites) && context.redirectSites >= REDIRECT_CHAIN.MIN_SITES) {

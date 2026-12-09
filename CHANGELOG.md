@@ -15,6 +15,12 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 **Removed the "several small oddities together" rule.** A download from a very new domain with no other sign warns only for a program, or for an archive or document that started without a click.
 
+**Downloads reached through 4 or more different sites** (redirects) now get the same small sign as pages: it adds up with other signs, never warns alone.
+
+**Pages in Joomla, Drupal and Magento system folders warn like WordPress ones**; a program file from their code folders is a small sign.
+
+**Gofile file links** count as the Gofile platform, like GitHub release links.
+
 **Lighter pages**: some page code now runs only in the main page or only when needed, and the page scripts in the package carry no comments (about half the size).
 
 **Online answers are size-capped and looked up once**; per-tab listeners in the request recorder.

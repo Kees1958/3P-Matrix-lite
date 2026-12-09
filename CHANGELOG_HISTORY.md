@@ -29,9 +29,18 @@ claude/security-performance-review-2026-12-09.md, owner decisions 2026-12-09). E
   node --check per file, partial stage removed on failure): 302 KB → 160 KB. The four page-script e2e suites pass on
   the stripped copy. M1-B: scam-guard-top.js (double-click guard + notice) runs in the top frame only
   (topIsolatedScripts). M1-C: tamper deep check injected on demand (security/tamper-deep-check.js).
-Known limits: line numbers in errors from the zip differ from the repo; redirect chain for downloads not built.
+- Redirect chain for downloads (owner 2026-12-09): checked in Chromium — a download navigation fires the same
+  main_frame requests (also <a download>) and aborts without a commit. core/redirect-chain.js keeps the running
+  navigation's first/last address; sitesForDownload() matches the download by its final address, adds the page's
+  chain when Chrome's record starts at the page (script / meta refresh). Lib sign RedirectChain −16 from 4 sites
+  (SCORING_CONFIG REDIRECT_CHAIN_*, read by 3PM constants). Consequence: a Windows .exe + 4-site chain warns.
+- CMS folders (owner 2026-12-09, option A): SketchyUrlCheck CMS_FOLDERS (Joomla / Drupal / Magento, names typical of
+  one CMS); hackedCmsPage() → site sign HackedCms (−45, as WordPress); code folders = download item 9.
+- Gofile: "/download/" is a file address (Shared lists 2026.12.09).
+Known limits: line numbers in errors from the zip differ from the repo.
 
-**tools next version:** package-release.mjs --stage (M1-A); new test-warning-signs.mjs; test-download-active-threat.mjs
+**tools next version:** package-release.mjs --stage (M1-A); new test-warning-signs.mjs (+ redirect chain, CMS, Gofile);
+test-redirect-chain download cases; e2e-flows 4-site download chain; test-site-scorer CMS pages; test-download-active-threat.mjs
 removed; e2e-popup on --headless=new (Playwright 1.63); terser 5.51.4 + playwright 1.63.0 pinned.
 
 ---

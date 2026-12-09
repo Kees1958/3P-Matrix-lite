@@ -71,6 +71,23 @@ const CASES = Object.freeze([
   ["https://bakery-example.com/blog/2024/05/new-bread/",                 "NONE"],
   ["https://my-very-long-name-with-many-hyphens.example.com/",           "NONE"],     // shape alone never warns
   ["https://a_b.example.com/",                                           "NONE"],
+
+  // Next version (owner 2026-12-09) — the same page rule for Joomla, Drupal and Magento folders (option A: names
+  // typical of one CMS only; pages = .php .phtml .htm .html; routes and the real logins never match).
+  ["https://bakery-example.com/administrator/components/com_users/login.php", "SUSPECT"],
+  ["https://bakery-example.com/components/com_kit/office365.html",       "SUSPECT"],
+  ["https://bakery-example.com/images/stories/secure/index.php",         "SUSPECT"],
+  ["https://bakery-example.com/sites/default/files/bank/verify.html",    "SUSPECT"],
+  ["https://bakery-example.com/core/misc/login.phtml",                   "SUSPECT"],
+  ["https://bakery-example.com/pub/media/wysiwyg/paypal/signin.php",     "SUSPECT"],
+  ["https://bakery-example.com/media/catalog/product/x/login.htm",       "SUSPECT"],
+  ["https://bakery-example.com/administrator/",                          "NONE"],     // the real Joomla login
+  ["https://bakery-example.com/administrator/index.php",                 "NONE"],
+  ["https://bakery-example.com/index.php/component/content/article",     "NONE"],     // a Joomla route
+  ["https://bakery-example.com/sites/default/files/menu.pdf",            "NONE"],     // a file, not a page
+  ["https://bakery-example.com/node/42",                                 "NONE"],     // a Drupal route (no extension)
+  ["https://bakery-example.com/images/login.php",                        "NONE"],     // generic folder name: left out
+  ["https://bakery-example.com/modules/login.php",                       "NONE"],
 ]);
 
 // [url, dialog per level Mild/Medium/High/Strict ("D" = dialog, "-" = none), exception expected?]
@@ -83,7 +100,8 @@ const LEVEL_CASES = Object.freeze([
   ["https://paypal-login.vercel.app/",           "DDDD", true],
   ["https://login.duckdns.org/",                 "DDDD", false],   // score alone is enough
   ["https://www.paypal.com/",                    "----", false],
-  ["https://bakery-example.com/wp-content/uploads/kit/", "DDDD", false],   // next version: hacked-WordPress page, every level
+  ["https://bakery-example.com/wp-content/uploads/kit/", "DDDD", false],
+  ["https://bakery-example.com/components/com_kit/login.php", "DDDD", false],   // next version: hacked-CMS page, every level   // next version: hacked-WordPress page, every level
 ]);
 const DIALOG_MARK = "D";
 

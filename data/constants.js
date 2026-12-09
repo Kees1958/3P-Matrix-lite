@@ -332,11 +332,12 @@ export const SCORE = Object.freeze({
   // .hackedWordPressPage): a strong signal, warns on its own at every level (≤ every SITE_DIALOG_FROM line), still
   // "suspicious" (not below PHISHING_BELOW). Downloads score files in such folders as a small signal instead
   // (SketchyUrlCheck item 9) — real WordPress sites serve their own files from wp-content/uploads.
+  // Next version (owner 2026-12-09): also the weight of a page in a Joomla / Drupal / Magento folder ("HackedCms").
   HACKED_WORDPRESS_PAGE: -45,
   // Next version (owner 2026-12-07) — the page was reached through a redirect chain across REDIRECT_CHAIN.MIN_SITES or
   // more different sites (core/redirect-chain.js). A small signal: just past STACK_MIN_SIGNAL (−15) so it adds up with
   // other signs; alone it stays "not suspicious" and opens the dialog only at Strict (SITE_DIALOG_FROM −15).
-  REDIRECT_CHAIN:       -16,
+  REDIRECT_CHAIN:       DS_SCORING.REDIRECT_CHAIN_SCORE,   // next version: one weight for sites AND downloads (lib)
   FLOOR:                -100
 });
 // 4.4.1 — the open-platform tables (DEV_HOSTING_PLATFORMS, ORG_PAGE_PLATFORMS of 4.4.0) moved into the shared
@@ -353,7 +354,7 @@ export const SITE_DIALOG_FROM = Object.freeze({
   [LEVEL.STRICT]: -15
 });
 // Next version — redirect chains (core/redirect-chain.js): sites counted per chain, and the most hops kept per tab.
-export const REDIRECT_CHAIN = Object.freeze({ MIN_SITES: 4, MAX_HOPS: 25 });
+export const REDIRECT_CHAIN = Object.freeze({ MIN_SITES: DS_SCORING.REDIRECT_CHAIN_MIN_SITES, MAX_HOPS: 25 });   // MIN_SITES: lib (sites AND downloads)
 // 6.2.0 (owner 2026-12-09, design doc claude/platform-rating-system-design.md) — the protection level as a DEFLATOR of
 // the platform rating: a platform sign counts rating × 0.5 ÷ this. Downloads use the level of the page the file comes
 // from (option a). Level 1 never checks; a forced check there uses Mild's.
