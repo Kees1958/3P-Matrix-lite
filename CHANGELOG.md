@@ -3,7 +3,7 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
-## Next version (after the 6.2.0 test build)
+## 6.2.0
 
 **Downloads: a warning only when it matters — the points rule.** A program or script is a starting point, not a warning. Serious signs give 2 points (a very new domain, a free DDNS address, a risky-host list, a disguised file type), small signs 1 (a file-sharing site such as GitHub, a link from a chat or webmail, HTTP, a redirect chain, a download without a click …). From 2 points the window opens; known threats and disguised files always warn. The same at every protection level and false-positive setting.
 
@@ -21,23 +21,21 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 **Lists**: office365 and sharepoint added to the brand names; pages.dev and workers.dev slightly lower.
 
-## 6.2.0
-
 **Warnings explain themselves**: each sign is listed in plain words, with a short line on why it counts. The score number is no longer shown.
 
-**File-sharing sites are rated by how hard they make abuse** (sign-up, publisher checks, virus scans), instead of one fixed penalty. GitHub counts only for its download addresses.
+**File-sharing sites are rated by how hard they make abuse** (sign-up, publisher checks, virus scans), instead of one fixed penalty; the rating explains the warning.
 
-**Downloads: the file type counts by your system** — a Windows program weighs more on Windows than on a Mac or Linux. A download that starts without a click counts more.
+**Downloads: the file type counts by your system** — a Windows program is a starting point on Windows, no issue on a Mac or Linux. A download that starts without a click is a sign.
 
 **Hard facts always warn**: a known bad site, a fake brand, or a disguised file name (double extension, reversed text).
 
-**Removed the "several small oddities together" rule.** A download from a very new domain with no other sign warns only for a program, or for an archive or document that started without a click.
+**Removed the "several small oddities together" rule** (the points rule replaces it).
 
 **Downloads reached through 4 or more different sites** (redirects) now get the same small sign as pages: it adds up with other signs, never warns alone.
 
 **Pages in Joomla, Drupal and Magento system folders warn like WordPress ones**; a program file from their code folders is a small sign.
 
-**Gofile file links** count as the Gofile platform, like GitHub release links.
+**Gofile file links** count as the Gofile platform for downloads, like GitHub release links.
 
 **Lighter pages**: some page code now runs only in the main page or only when needed, and the page scripts in the package carry no comments (about half the size).
 

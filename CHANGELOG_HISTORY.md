@@ -12,7 +12,7 @@ analysis documents in this folder.
 
 ---
 
-## Next version (after the 6.2.0 test build) — the points rule, pages-only site check (owner 2026-12-09)
+## 6.2.0, part 2 — the points rule, pages-only site check (owner 2026-12-09; the 6.2.0 test build was not published)
 
 Design and every decision: project doc `claude/warning-redesign-2026-12-09.md`. Why: the dry test of DownloadSentinel
 with the 6.2.0 lib showed the file-type sign working as a base score — every program plus ONE small sign (GitHub,
@@ -46,7 +46,7 @@ keeps its scores (its own dry test: 44 normal / 25 attack addresses — points w
 - **Lists** 2026.12.09 (e503483): Brands + office365 / sharepoint; Curated DDNS pages.dev / workers.dev 90 → 85; list
   titles "Curated DDNS", "HaGeZi TLD with exceptions", "Combined hosts".
 
-- **tools:** test-warning-signs.mjs rewritten for the points rule and the pages-only site check; test-site-scorer.mjs
+- **tools 6.2.0 (part 2):** test-warning-signs.mjs rewritten for the points rule and the pages-only site check; test-site-scorer.mjs
   (file links → none, TLD alone High/Strict, brand + TLD, NAS); test-dns-block-styles.mjs tests `checkDns()`;
   e2e-flows.mjs download-settings block (no "Silent when inconclusive", the three switches).
 
