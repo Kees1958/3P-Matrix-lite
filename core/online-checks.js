@@ -357,7 +357,10 @@ export async function evaluateSite(local, dnsSettings) {
   // the platform's own explanation lines; never the calculation. `signals` keeps the full list for diagnostics.
   const contributing = entries.filter((e) => e.score < 0).sort((a, b) => a.score - b.score)
     .map((e) => ({ label: e.label, lines: (e.meta && Array.isArray(e.meta.lines)) ? e.meta.lines : [] }));
-  const blockedBy = [dns1, dns2].filter((r) => r.status === CHECK_STATUS.BLOCKED).map((r) => ({ label: `A threat-intelligence service (${r.label}) knows this site as malicious.`, lines: [] }));
+  // 6.2.0 (owner 2026-12-09): the service's short name (DNS_PROVIDER name); a cached answer may predate the field.
+  const serviceName = (r) => (Object.values(DNS_PROVIDER).find((p) => p.id === r.provider) || {}).name || r.label;
+  const blockedBy = [dns1, dns2].filter((r) => r.status === CHECK_STATUS.BLOCKED)
+    .map((r) => ({ label: `${serviceName(r)} threat-intelligence classifies this site as malicious.`, lines: [] }));
   const result = {
     site: local.site, host: local.host, score, severity: severityOf(score, hardFact), hardFact,
     signs: [...blockedBy, ...contributing],
