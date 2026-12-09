@@ -12,6 +12,77 @@ analysis documents in this folder.
 
 ---
 
+## 6.2.0, part 2 — the points rule, pages-only site check (owner 2026-12-09; the 6.2.0 test build was not published)
+
+Design and every decision: project doc `claude/warning-redesign-2026-12-09.md`. Why: the dry test of DownloadSentinel
+with the 6.2.0 lib showed the file-type sign working as a base score — every program plus ONE small sign (GitHub,
+HTTP, SourceForge) crossed the line. Downloads now count signs (points) instead of summing a score; the site check
+keeps its scores (its own dry test: 44 normal / 25 attack addresses — points were worse there).
+
+- **lib WarnPolicy** — points rule (`SIGN_POINTS`, `WARN_FROM_POINTS` 2, RDAP 2/1, `SIGN_GROUPS`), outcomes WARN /
+  NOTICE / QUIET with a reason; hard facts unchanged plus `BrandOnAbusedTld` (impersonation). Removed:
+  `DOWNLOAD_WARN_FROM`, `youngDomainOnly()`, the per-level `windowHint()`.
+- **lib ScoringEngineV2** — the file type is the base value (direct −25, action −15, none 0 with an explanation line;
+  `noFileType`, `quiet`); `extFromMime()`; base value alone → Probably Safe. Removed: FP-level scaling, the platform
+  deflator, the ClassicLure sign. **DeliveryContext** — no per-level strategy. **DangerousExts** — Unix scripts do not
+  run on a standard Windows (`installNote()`), `SHELL` list. **DeviceVendorHosts** (new) — NAS / router DDNS.
+- **No file type on Windows** = the notice, 2 points still warn; RDAP no date = 0 points (`meta.noDate`);
+  **lib util/AbusedTlds.js** (HaGeZi TLD with exceptions, copy of data/spam-tlds.js) for the site AND download check;
+  lib `SuspiciousTlds*` removed.
+- **Label follows the decision** — `WarnPolicy.CONFIG.LABEL` / `downloadDecision().label` → `record.decisionLabel`;
+  ui/download-warning.js shows and colours it (VirusTotal's own rating stays in its box).
+- **core/download-guard.js** — `warnDecision(record)` (points), `silenceKindFor()`, the notice in a small window
+  (`DOWNLOAD_NOTICE_WINDOW`); settings snapshot without fpLevel / silentWhenInconclusive / deflator.
+- **core/site-scorer.js** — the file-link part removed (file type, lure words, disguised names, platform file
+  addresses, classic lure); `PLATFORM_DEFLATOR` and `peekUserOs()` removed; HaGeZi TLD −30, alone −20
+  (`ABUSED_TLD`, `ABUSED_TLD_ALONE`); brand + abused TLD hard fact; vendor DDNS gives no sign and its ports are
+  usual; `warningView()` for the warning page.
+- **core/online-checks.js** — `evaluateSite()` and its score cache removed (decision B); `MSG_EVALUATE_SITE` returns
+  the local view; the warning page lost "Checking domain age and threat-intel DNS…" and the Options link.
+- **State** — `silentWhenInconclusive` dropped by normalizeDownloads; new `notRunnableNotice`, `shellScriptWarning`
+  (DOWNLOAD_SILENCE, default on); the schema-6 Show Matrix conversion removed as scheduled (owner: accepted loss;
+  5.x backup files restore without those overrides); `MSG_DISMISS_DOWNLOAD` takes an optional `silence`
+  (validated by `silenceDownloadKind()`). Protections page: the three switches and one window sentence.
+- **Lists** 2026.12.09 (e503483): Brands + office365 / sharepoint; Curated DDNS pages.dev / workers.dev 90 → 85; list
+  titles "Curated DDNS", "HaGeZi TLD with exceptions", "Combined hosts".
+
+- **tools 6.2.0 (part 2):** test-warning-signs.mjs rewritten for the points rule and the pages-only site check; test-site-scorer.mjs
+  (file links → none, TLD alone High/Strict, brand + TLD, NAS); test-dns-block-styles.mjs tests `checkDns()`;
+  e2e-flows.mjs download-settings block (no "Silent when inconclusive", the three switches).
+
+## 6.2.0 (from 6.1.2)
+
+Platform rating system + audit fixes (design doc claude/platform-rating-system-design.md, review
+claude/security-performance-review-2026-12-09.md, owner decisions 2026-12-09). Extension zip changes; docs zip changes.
+- Five levels: hard facts (WarnPolicy exception, always red) → signs → combining (C3/C4/C6 only; C1/C2/C5/C7,
+  HOST_AGE doubling and the WeakSignalCluster removed — owner option A) → decision line → presentation.
+- Platform rating −(barrier + check) from the shared RiskyHostingSites list (kinds uploads / pages / download-site /
+  purpose-built), ×0.5 ÷ PLATFORM_DEFLATOR per level, solo-halved. One fact per host: DomainList skipped when the
+  platform list covers it.
+- FileType sign by OS (core/user-os.js), DownloadNoClick −20, MessageOrigin, ClassicLure, CRYPTO_MONEY lure group,
+  NON_STANDARD_PORT in both checks; very-new-domain-only rule ignores FileType and DownloadNoClick.
+- One lookup: 6 h answer cache with skip rules in core/online-checks.js; lib gets injected lookups.
+- Audit: L1 per-tab recorder listeners; L2 ReadCapped for every online answer; active-threat host list deleted.
+- M1-A: tools/package-release.mjs --stage strips comments from security/*.js with terser (comment removal only,
+  node --check per file, partial stage removed on failure): 302 KB → 160 KB. The four page-script e2e suites pass on
+  the stripped copy. M1-B: scam-guard-top.js (double-click guard + notice) runs in the top frame only
+  (topIsolatedScripts). M1-C: tamper deep check injected on demand (security/tamper-deep-check.js).
+- Redirect chain for downloads (owner 2026-12-09): checked in Chromium — a download navigation fires the same
+  main_frame requests (also <a download>) and aborts without a commit. core/redirect-chain.js keeps the running
+  navigation's first/last address; sitesForDownload() matches the download by its final address, adds the page's
+  chain when Chrome's record starts at the page (script / meta refresh). Lib sign RedirectChain −16 from 4 sites
+  (SCORING_CONFIG REDIRECT_CHAIN_*, read by 3PM constants). Consequence: a Windows .exe + 4-site chain warns.
+- CMS folders (owner 2026-12-09, option A): SketchyUrlCheck CMS_FOLDERS (Joomla / Drupal / Magento, names typical of
+  one CMS); hackedCmsPage() → site sign HackedCms (−45, as WordPress); code folders = download item 9.
+- Gofile: "/download/" is a file address (Shared lists 2026.12.09).
+Known limits: line numbers in errors from the zip differ from the repo.
+
+**tools 6.2.0:** package-release.mjs --stage (M1-A); new test-warning-signs.mjs (+ redirect chain, CMS, Gofile);
+test-redirect-chain download cases; e2e-flows 4-site download chain; test-site-scorer CMS pages; test-download-active-threat.mjs
+removed; e2e-popup on --headless=new (Playwright 1.63); terser 5.51.4 + playwright 1.63.0 pinned.
+
+---
+
 ## 6.1.2 (2026-12-08)
 
 **Fake password field** (owner 2026-12-08). A text field whose typing CSS shows as dots (`-webkit-text-security`)

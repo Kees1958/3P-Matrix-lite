@@ -21,6 +21,7 @@ import { LEVEL, LEVEL_MIN, LEVEL_MAX, DOWNLOAD_BLOCK_EXEMPT_LEVELS, DOWNLOAD_PAG
          DOWNLOAD_WARNING_TITLE_DEFAULT, TAMPER_COUNTDOWN_S, TAMPER_RATING, TAMPER_RATING_MIN_POINTS,
          TAMPER_SUSPICIOUS_WARN, BADGE_TEXT } from "../data/constants.js";
 import { PROTECTION_BY_KEY, PROTECTION_KEY } from "../data/protections.js";
+import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";
 
 const DERIVED_ATTR   = "data-derived";
 const MISSING_ATTR   = "data-derived-missing";
@@ -64,6 +65,7 @@ const DERIVED_TEXT = Object.freeze({
   "protection-label-warn":  () => protectionLabel(PROTECTION_KEY.WARN_SUSPICIOUS_SITES),
   "protection-label-download": () => protectionLabel(PROTECTION_KEY.WARN_RISKY_DOWNLOADS),
   "protection-label-block-download": () => protectionLabel(PROTECTION_KEY.BLOCK_RISKY_DOWNLOADS),
+  "download-window-hint":   () => WarnPolicy.windowHint(),   // next version: the points rule, one sentence (lib)
   "auto-allow-min":         () => String(AUTO_ALLOW_THRESHOLD_MIN),
   "auto-allow-max":         () => String(AUTO_ALLOW_THRESHOLD_MAX),
   "auto-allow-default":     () => String(DOWNLOAD_DEFAULTS.autoAllowThreshold),

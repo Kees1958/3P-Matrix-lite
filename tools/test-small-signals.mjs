@@ -4,7 +4,7 @@
 // when the heuristics are the only indicator AND the source is dubious (user decision 2026-11-09). The shared rule is
 // unit-tested in DownloadSentinel (tests/SmallSignalStacking.test.js); this covers 3P Matrix's own consumers:
 //   1. the site check (core/site-scorer.js combine()) — no VirusTotal on a site visit, so always heuristics only;
-//   2. the download check's active-threat floor (core/download-guard.js) — must floor BOTH host verdicts;
+//   2. (6.2.0: the active-threat floor is gone — owner 2026-12-09; nothing to test there any more)
 //   3. the real report end to end: a hidden .bin from a drive.google.com link, VirusTotal unknown, default FP level.
 // No score is typed into an assertion: expectations come from the extension's own constants.
 //
@@ -23,7 +23,6 @@ const DRIVE_FILE = "https://drive.usercontent.google.com/download?id=1N6hYIxV2EX
 const DRIVE_NAME = "file.bin";                       // the name Drive revealed after the redirect
 const DRIVE_MIME = "application/octet-stream";
 const DRIVE_BYTES = 4 * 1024 * 1024;                 // a typical small payload (size is not what this tests)
-const ACTIVE_THREAT_URL = "https://raw.githubusercontent.com/user/repo/main/payload.zip";
 const DEFAULT_FP_LEVEL = "MEDIUM";
 const SMALL_SOURCE = "SketchyUrl";                   // a small route signal
 const NOT_DUBIOUS_SOURCE = "LookalikeDomain";        // strong, but not a dubious-SOURCE list
@@ -41,7 +40,7 @@ globalThis.fetch = async () => { throw new Error("offline test"); };
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} }, session: { get: async () => ({}), set: async () => {} } },
                       runtime: { getManifest: () => ({ version: "0" }) } };
 
-let CS, SE, BP, FA, WP, SS, DG, C;
+let CS, SE, BP, FA, WP, SS, C;
 try {
   ({ CombinationScoring: CS } = await load("lib/downloadsentinel/protection/CombinationScoring.js"));
   ({ ScoringEngineV2: SE } = await load("lib/downloadsentinel/protection/ScoringEngineV2.js"));
@@ -49,7 +48,6 @@ try {
   ({ FilenameAnalysis: FA } = await load("lib/downloadsentinel/util/FilenameAnalysis.js"));
   ({ WarnPolicy: WP } = await load("lib/downloadsentinel/protection/WarnPolicy.js"));
   SS = await load("core/site-scorer.js");
-  DG = await load("core/download-guard.js");
   C = await load("data/constants.js");
 } catch (e) { didNotRun(`cannot import extension modules: ${e.message}`); }
 if (typeof CS.smallSignalsStack !== "function" || typeof SE.hostVerdict !== "function") didNotRun("the shared library has no small-signal rule (DS < 3.5.6)");
@@ -69,15 +67,6 @@ const entry = (source, score) => ({ source, score, label: source });
   ok("site check: not a dubious source → unchanged", plain.score === STRONG, plain);
 }
 
-// 2 — download floor: both verdicts are floored.
-{
-  const r = SE.evaluateHostReputation({ dnsChecks: [{ status: "ALLOWED" }], rdap: null, domainHit: null, tldHit: null, sketchyUrl: null,
-                                        mimeResult: null, sizeResult: null, riskyHosting: null, url: ACTIVE_THREAT_URL, fileType: "archive" });
-  const f = DG.applyActiveThreatFloor(r, [ACTIVE_THREAT_URL]);
-  ok("download floor: VirusTotal-known verdict floored", SE.hostVerdict(f, false).score <= C.SCORE.ACTIVE_THREAT_HOST, SE.hostVerdict(f, false));
-  ok("download floor: heuristics-only verdict floored", SE.hostVerdict(f, VT_UNKNOWN).score <= C.SCORE.ACTIVE_THREAT_HOST, SE.hostVerdict(f, VT_UNKNOWN));
-}
-
 // 3 — the reported case, through the real host check (name revealed after the redirect, VirusTotal unknown).
 {
   const c = FA.classifyDownload(DRIVE_FILE, DRIVE_LINK, DRIVE_NAME, DRIVE_MIME);
@@ -85,7 +74,6 @@ const entry = (source, score) => ({ source, score, label: source });
   const obfuscation = FA.getObfuscationSignal(suggested, c.ext);
   let r = await BP.checkHostReputation(DRIVE_FILE, c.fileType, c.ext, DRIVE_MIME, DRIVE_BYTES, DRIVE_LINK, c.isScript, obfuscation,
                                         null, false, DRIVE_NAME, true, null, null, null);
-  r = DG.applyActiveThreatFloor(r, [DRIVE_FILE, DRIVE_LINK]);
   const known = SE.hostVerdict(r, false), unknown = SE.hostVerdict(r, VT_UNKNOWN);
   const decision = WP.downloadDecision({ combinedScore: unknown.score, fpLevel: DEFAULT_FP_LEVEL, entries: unknown.breakdown });
   ok("Drive .bin: heuristics only scores worse than VirusTotal-known", unknown.score < known.score, { known: known.score, unknown: unknown.score });

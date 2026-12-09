@@ -23,8 +23,8 @@
 // 0.2.4: saferRegions.autoAddCountryCodes is no longer written (the auto-add scope is fixed);
 // it is ignored when an older file is restored.
 // myRules (6.0.0): [{ level, scope, dest, column, action }] — the matrix rules (data/matrix-rules.js), "*" = every level /
-// everywhere / every third party / every type. Files of 5.x have showMatrixRules ({ "*": { domain: { script?, frame? } } })
-// instead: restored through the schema-6 migration of data/state-storage.js (they become every-level Everywhere rules).
+// everywhere / every third party / every type. Files of 5.x have showMatrixRules instead: since 6.2 they are no longer
+// converted (owner 2026-12-09, accepted loss) — restoring such a file keeps everything else, without those overrides.
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { LEVEL, STATE_SCHEMA_VERSION } from "./constants.js";
@@ -88,7 +88,7 @@ export function fromSettingsFile(obj) {
     disabledProtections: disabled,
     safeZone: { manualTlds: z.addedTlds, excludedTlds: z.removedTlds, tlds: z.activeTlds },
     dns: { first: s.onlineChecks && s.onlineChecks.firstDns, second: s.onlineChecks && s.onlineChecks.secondDns },
-    matrixRules: Array.isArray(s.myRules) ? s.myRules : s.showMatrixRules,   // 5.x file: converted by the schema-6 migration
+    matrixRules: Array.isArray(s.myRules) ? s.myRules : undefined,          // 5.x showMatrixRules: not converted since 6.2
     contentModes: s.contentModes,
     theme: s.theme,
     downloads: s.downloads,

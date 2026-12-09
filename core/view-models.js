@@ -158,7 +158,8 @@ function downloadsModel(state) {
   return {
     vtKeySet:           vtKeyIsSet(state),
     vtEnabled:          d.vtEnabled,
-    silentWhenInconclusive: d.silentWhenInconclusive,
+    notRunnableNotice:  d.notRunnableNotice,       // next version: the "don't warn me about this again" switches
+    shellScriptWarning: d.shellScriptWarning,
     autoAllow:          d.autoAllow,
     autoAllowThreshold: d.autoAllowThreshold,
     fpReductionLevel:   d.fpReductionLevel,

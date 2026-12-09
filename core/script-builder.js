@@ -95,15 +95,28 @@ function baseRegistration(id, p, matches, excludeMatches) {
   return reg;
 }
 
+// 6.2.0 (M1 B, owner 2026-12-09) — `topIsolatedScripts`: code that only matters in the MAIN PAGE (the notice box, the
+// double-click guard) — same scope as the protection's other registrations, ISOLATED world, top frame only, so every
+// embedded frame no longer loads it.
+function topRegistrations(main, p) {
+  if (!p.topIsolatedScripts || !p.topIsolatedScripts.length) return [];
+  return main.map((reg) => {
+    const top = { ...reg, id: reg.id + SCRIPT_ID_SUFFIX.TOP, js: [...p.topIsolatedScripts], world: WORLD.ISOLATED, allFrames: false };
+    delete top.matchOriginAsFallback;                            // frames only — never the top page
+    return top;
+  });
+}
+
 function registrationsFor(state, p, os) {
   let main = mainRegistrationsFor(state, p);
   // 5.1.5: macOS-only files ride along in the MAIN-world registrations (same scope); other systems never get them.
   if (os === PLATFORM_OS_MAC && p.macScripts && p.macScripts.length) main = main.map((reg) => ({ ...reg, js: [...reg.js, ...p.macScripts] }));
-  if (!p.isolatedScripts || !p.isolatedScripts.length) return main;
+  const top = topRegistrations(main, p);
+  if (!p.isolatedScripts || !p.isolatedScripts.length) return [...main, ...top];
   // 4.7.0: isolated-only protection — the computed registrations ARE the isolated ones.
-  if (!p.scripts || !p.scripts.length) return main.map((reg) => ({ ...reg, id: reg.id + SCRIPT_ID_SUFFIX.ISOLATED, world: WORLD.ISOLATED }));
+  if (!p.scripts || !p.scripts.length) return [...main.map((reg) => ({ ...reg, id: reg.id + SCRIPT_ID_SUFFIX.ISOLATED, world: WORLD.ISOLATED })), ...top];
   // Same scope as the MAIN-world registrations, other world and files (4.6.0).
-  return [...main, ...main.map((reg) => ({ ...reg, id: reg.id + SCRIPT_ID_SUFFIX.ISOLATED, js: [...p.isolatedScripts], world: WORLD.ISOLATED }))];
+  return [...main, ...main.map((reg) => ({ ...reg, id: reg.id + SCRIPT_ID_SUFFIX.ISOLATED, js: [...p.isolatedScripts], world: WORLD.ISOLATED })), ...top];
 }
 
 function mainRegistrationsFor(state, p) {
@@ -175,9 +188,10 @@ function highRiskRegistrationsFor(state, p) {
   return [baseRegistration(SCRIPT_ID_PREFIX + p.key + SCRIPT_ID_SUFFIX.HIGH_RISK, p, hosts.map(hostMatchPattern), [])];
 }
 
-// Same match scope = same world + same frame reach (5.2.1: matchOriginAsFallback) + sorted matches + sorted excludeMatches.
+// Same match scope = same world + same frame reach (5.2.1: matchOriginAsFallback; 6.2.0: allFrames) + sorted matches +
+// sorted excludeMatches.
 function scopeKey(reg) {
-  return JSON.stringify([reg.world, reg.matchOriginAsFallback === true, [...reg.matches].sort(), [...(reg.excludeMatches || [])].sort()]);
+  return JSON.stringify([reg.world, reg.matchOriginAsFallback === true, reg.allFrames !== false, [...reg.matches].sort(), [...(reg.excludeMatches || [])].sort()]);
 }
 
 // Merges registrations with the same scope (input order = PROTECTIONS order, kept for files and groups).

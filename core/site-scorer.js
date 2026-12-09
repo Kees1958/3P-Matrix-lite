@@ -1,65 +1,90 @@
 // ── core/site-scorer.js ───────────────────────────────────────────────────────
-// Stage 1 — LOCAL first-party site scoring (no network). Reuses
-// DownloadSentinel's heuristics modules unchanged (3.3.1 since 4.3.7, 3.3.0 since 4.3.4; gov suffixes exempt from look-alike) (4.3.0: the two former 3P Matrix patches —
-// SketchyUrlCheck subdomain count, CombinationScoring port family — are upstream in DS 3.2.0, and
-// the three imitation checks are one: LookalikeDomainCheck, project doc DESIGN_lookalike_check.md).
+// Stage 1 — LOCAL first-party site scoring (no network). Reuses DownloadSentinel's heuristics modules (the shared
+// library lib/downloadsentinel) for every weight and list, so the site check and the download check judge alike.
+//
+// 6.2.0 (owner 2026-12-09 — design doc claude/platform-rating-system-design.md, the hierarchy of rules):
+//   level 1 HARD FACTS (always warn, red): look-alike of a brand/popular site, brand name on an open platform, a
+//          brand name in a domain on a much-abused TLD (next version), a "www-" domain
+//   level 2 SIGNS: the link opened from a chat/webmail page (−16), HaGeZi TLD with exceptions (−30; −20 when it is
+//          the only sign), Curated DDNS, Combined hosts, bare IP, port, plain HTTP, redirect chain, CMS system-folder
+//          pages, odd host names
+//   level 3 COMBINING: combine() — CombinationScoring + "a platform that is the only sign counts half"
+//   level 4 DECISION: dialogDecision() — the site's level line (SITE_DIALOG_FROM) or a hard fact
+//   level 5 the warning page shows the contributing signs, one line each (warningView)
+// Next version (owner 2026-12-09, project doc claude/warning-redesign-2026-12-09.md §II): the check judges PAGES only —
+// the file-link part (file type, lure words, disguised file names, platform file addresses, classic lure) is gone:
+// download protection judges files. No platform deflator. Domain age / DNS filter are not part of the site warning.
+// A device maker's DDNS (synology.me …, lib DeviceVendorHosts) gives no sign and its standard ports are usual.
 //
 // Public interface:
-//   scoreLocal(url, context) — { site, host, score, severity, signals[], entries[] } or null
-//                              (context.redirectSites — next version: sites in the redirect chain that led here)
-//                              (null = not scorable: non-http(s), private/local host)
-//   combine(entries)         — { score, severity } via DownloadSentinel CombinationScoring
-//   severityOf(score)        — SEVERITY.*
+//   scoreLocal(url, context) — { site, host, score, severity, hardFact, level, signals[], entries[] } or null
+//        context: { level (protection level of the site, returned as is; Smart when absent),
+//                   redirectSites (sites in the redirect chain that led here), initiator (origin of the page that
+//                   started the navigation) }
+//        (null = not scorable: non-http(s), private/local host)
+//   warningView(local)       — what the warning page shows: { site, host, score, severity, hardFact, signs[], signals[] }
+//   combine(entries)         — { score, severity } via CombinationScoring (+ the platform solo rule)
+//   severityOf(score, hardFact) — SEVERITY.*
+//   dialogDecision(local, level) — { warn, threshold, exceptions, hardFact }
 //
-// entries[] = DownloadSentinel-style { score, label, source } items (fed to
-// CombinationScoring); signals[] = the same labels, worst first, for the UI.
-// Measured cost: ~0.4 ms per domain (brand Levenshtein dominates).
-// Look-alike hit kinds (LookalikeDomainCheck.check().type) → score; brand beats site (DS SCORING_CONFIG).
-// 4.5.6 (user decision): DownloadSentinel's SuspiciousDomains list ("misused for malware delivery": discord.com,
-// t.me, bit.ly, drive.google.com, duckdns.org …) scores a page visit ONLY for a host someone created on such a
-// platform (login.duckdns.org, microsoft-support.github.io). The listed site itself (or its www.) is no risk to
-// visit — downloading from it is, and that stays fully scored by the download check (warnRiskyDownloads).
+// entries[] = DownloadSentinel-style { score, label, source, meta? } items; signals[] = the labels, worst first.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { SCORE, SEVERITY, USUAL_PORTS, SITE_DIALOG_FROM, REDIRECT_CHAIN } from "../data/constants.js";
-import { SPAM_TLDS, SPAM_TLD_EXCEPTIONS } from "../data/spam-tlds.js";
-import { matchActiveThreatDelivery, activeThreatLabel, ACTIVE_THREAT_SIGNAL_SOURCE, ACTIVE_THREAT_NOTE_SIGNAL_SOURCE, PLATFORM_SIGNAL_SOURCE } from "../data/active-threat-hosts.js";
-import { parseHttpUrl, registeredDomain, tldOf, isIpHost, isPrivateHost, isInDomainList } from "../util/domain.js";
+import { SCORE, SEVERITY, USUAL_PORTS, SITE_DIALOG_FROM, REDIRECT_CHAIN, LEVEL } from "../data/constants.js";
+import { parseHttpUrl, registeredDomain, isIpHost, isPrivateHost } from "../util/domain.js";
+import { AbusedTlds } from "../lib/downloadsentinel/util/AbusedTlds.js";   // next version: HaGeZi TLD with exceptions (one list)
 import { SketchyUrlCheck } from "../lib/downloadsentinel/protection/SketchyUrlCheck.js";
 import { LookalikeDomainCheck } from "../lib/downloadsentinel/protection/LookalikeDomainCheck.js";
 import { CombinationScoring } from "../lib/downloadsentinel/protection/CombinationScoring.js";
 import { HostList } from "../lib/downloadsentinel/util/HostList.js";
-import { SuspiciousTlds } from "../lib/downloadsentinel/util/SuspiciousTlds.js";
 import { SuspiciousDomains } from "../lib/downloadsentinel/util/SuspiciousDomains.js";
 import { RiskyHostingSites } from "../lib/downloadsentinel/util/RiskyHostingSites.js";
-import { DeliveryPatterns } from "../lib/downloadsentinel/util/DeliveryPatterns.js";   // 4.4.1: open platforms + brand on platform
-import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";          // 4.4.1: dialog yes/no (thresholds + exceptions)
+import { DeliveryPatterns } from "../lib/downloadsentinel/util/DeliveryPatterns.js";
+import { DeviceVendorHosts } from "../lib/downloadsentinel/util/DeviceVendorHosts.js";
+import { Brands } from "../lib/downloadsentinel/util/Brands.js";
+import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";
 
+// ── Settings (one place) ─────────────────────────────────────────────────────
 const WWW_PREFIX = "www.";            // 4.5.6: "www.discord.com" is the listed site itself, not a user-made host
-
-const SPAM_TLD_SET = new Set(SPAM_TLDS);
-const SPAM_EXCEPTION_SET = new Set(SPAM_TLD_EXCEPTIONS);
 const SIGNAL_SUFFIX_RE = /\s*\(\+\d+\).*$/;          // strips DownloadSentinel's "(+15)" score suffix
-
 const RISK_SCALE_MAX = 100;                          // DownloadSentinel risk scores run 0 … 100
 const LOOKALIKE_KIND = Object.freeze({ BRAND: "brand", SITE: "site" });   // LookalikeDomainCheck result types
+const TLD_SOURCE = "TldList";                        // the abused-TLD sign (HaGeZi TLD with exceptions)
+const DEFAULT_LEVEL = LEVEL.SMART;                   // level reported when a caller passes none (popup, tamper hosts)
+// 6.2.0 — the plain explanation lines of the site's own signs (level 5: one line each, never the calculation).
+const LINE = Object.freeze({
+  IP:        "The site is a bare IP address, not a domain name.",
+  PORT:      (port) => `The address uses an unusual port (:${port}).`,
+  HTTP:      "The page is not encrypted (plain HTTP).",
+  TLD:       (tld) => `The domain ending .${tld} is often abused.`,
+  HOST_LIST: (d) => `The host is on a list of free-hosting / dynamic-DNS domains (${d}).`,
+  DOMAIN_ON_PLATFORM: (d) => `The site is made by someone on a platform where anyone can publish (${d}).`,
+  DOMAIN_MISUSED: (d) => `The domain has been misused before (${d}).`,
+  BRAND_ON_TLD: (b, tld) => `The domain uses the brand name "${b}" with the often-abused ending .${tld}.`,
+  LOOKALIKE_BRAND: (d) => `The address looks like the brand site ${d}.`,
+  LOOKALIKE_SITE:  (d) => `The address looks like the popular site ${d}.`,
+  WWW:       "The domain name starts with \"www-\" to imitate the \"www.\" of a real site.",
+  CMS: (cms, f) => `The page is opened from a ${cms} system folder (${f}) — typical of a phishing kit on a hacked site.`,
+  WORDPRESS: (f) => `The page is opened from a WordPress system folder (${f}) — typical of a phishing kit on a hacked site.`,
+  REDIRECTS: (n) => `You were sent here through ${n} different sites.`,
+  CHAT:      (o) => `The link was opened from a chat or webmail page (${o}).`,
+});
 
 // A 0–100 DownloadSentinel risk mapped onto a negative base score, never below SCORE.FLOOR.
 function scaled(risk, base) {
   return Math.max(SCORE.FLOOR, Math.round((risk / RISK_SCALE_MAX) * base));
 }
 
-export function severityOf(score) {
-  if (score < SCORE.PHISHING_BELOW) return SEVERITY.PHISHING;
+// 6.2.0: a level-1 hard fact is always red ("may be trying to trick you"); otherwise the −60 line.
+export function severityOf(score, hardFact = false) {
+  if (hardFact || score < SCORE.PHISHING_BELOW) return SEVERITY.PHISHING;
   if (score <= SCORE.SUSPECT_AT) return SEVERITY.SUSPECT;
   return SEVERITY.NONE;
 }
 
-// 4.4.0 — a platform hit (RiskyHosting, or a DomainList hit on a developer-hosting platform: entry.platform)
-// that is the only real signal counts half — "anyone can publish here" says little about THIS site on its own.
-// Same test as DownloadSentinel's RiskyHosting solo rule: no other entry at or below the stacking floor.
-// Runs here because combine() is the one funnel for both stages (local and online-checks.js), so a later
-// signal (young domain, DNS block) always sees the full platform score. Entries are copied, never mutated.
+// 4.4.0 — a platform hit (RiskyHosting, or a DomainList hit on a developer-hosting platform: entry.platform) that is
+// the only real signal counts half — "anyone can publish here" says little about THIS site on its own. 6.2.0 (owner
+// 2026-12-09): kept — it is what makes "a platform alone warns only at Strict" hold. Entries are copied, never mutated.
 function withPlatformSoloRule(entries) {
   const platform = entries.filter((e) => e.platform && e.score < 0);
   if (platform.length === 0) return entries;
@@ -74,138 +99,137 @@ const SITE_HEURISTICS_ONLY = Object.freeze({ heuristicsOnly: true });
 export function combine(entries) {
   const res = CombinationScoring.combineHostResults(withPlatformSoloRule(entries), SITE_HEURISTICS_ONLY);
   const score = Math.max(SCORE.FLOOR, res.score || 0);
-  return { score, severity: severityOf(score) };
+  const hardFact = WarnPolicy.isHardFact(entries);
+  return { score, severity: severityOf(score, hardFact), hardFact };
 }
 
-function tldEntry(host, site, tld) {
-  if (SPAM_EXCEPTION_SET.has(site) || isInDomainList(host, SPAM_TLD_EXCEPTIONS)) return null;
-  const dsHit = SuspiciousTlds.lookup(tld);
-  const risk = Math.max(dsHit ? dsHit.score : 0, SPAM_TLD_SET.has(tld) ? SCORE.SPAM_TLD_RISK : 0);
-  if (!risk) return null;
-  return { score: scaled(risk, SCORE.TLD_BASE), label: `TLD .${tld} is on the abused-TLD list`, source: "TldList" };
+// Next version (owner 2026-12-09): HaGeZi TLD with exceptions — every listed TLD weighs the same (SCORE.ABUSED_TLD);
+// alone it weighs SCORE.ABUSED_TLD_ALONE (applied in scoreLocal once every sign is known).
+function tldEntry(tld) {
+  return { score: SCORE.ABUSED_TLD, label: LINE.TLD(tld), source: TLD_SOURCE };
+}
+// A sign strong enough to count next to the TLD (the same test as the platform solo rule).
+function corroborates(entry) {
+  return entry.source !== TLD_SOURCE && entry.score <= CombinationScoring.CONFIG.STACK_MIN_SIGNAL;
 }
 
-// 4.4.0 — a brand name in the subdomain of an open platform (paypal-login.vercel.app): the platform rule above
-// would otherwise halve the only signal and let it through. 4.4.1: the rule itself is the shared library's
-// DeliveryPatterns.brandOnPlatform() (downloads use it too); source "PlatformBrand" (URL_SHAPE family — it
-// stacks with the platform hit) is an IMPERSONATION exception in WarnPolicy.
+// Next version (owner 2026-12-09) — a brand name in a domain on a much-abused TLD (rabobank-veilig.click): a level-1
+// hard fact (IMPERSONATION). Not for the brand's own domains, and not for brands matched as a whole name only (ING).
+function brandOnAbusedTldEntry(host, tld) {
+  const hit = Brands.matchBrand(host);
+  if (!hit || !hit.brand || hit.brand.wholeNameOnly) return null;
+  const own = (hit.brand.domains || []).some((d) => host === d || host.endsWith("." + d));
+  if (own) return null;
+  return { score: SCORE.LOOKALIKE_SITE, source: "BrandOnAbusedTld", label: LINE.BRAND_ON_TLD(hit.keyword, tld) };
+}
+
+// 4.4.0 — a brand name in the subdomain of an open platform (paypal-login.vercel.app): a level-1 hard fact
+// (IMPERSONATION), the shared library's DeliveryPatterns.brandOnPlatform().
 function platformBrandEntry(host, platformDomain) {
   const hit = DeliveryPatterns.brandOnPlatform(host, platformDomain);
   if (!hit) return null;
   return { score: SCORE.LOOKALIKE_SITE, source: "PlatformBrand",
-           label: `Uses the brand name "${hit.keyword}" on a platform where anyone can publish (${platformDomain})` };
+           label: `The site uses the brand name "${hit.keyword}" on a platform where anyone can publish (${platformDomain}).` };
 }
 
 // 4.4.1 — does this local result open the dialog at the site's protection level? (SITE_DIALOG_FROM + WarnPolicy
-// site exceptions). A level without a threshold (level 1) never opens it.
+// hard facts). A level without a line (level 1) never opens it.
 export function dialogDecision(local, level) {
   const threshold = SITE_DIALOG_FROM[level];
-  if (!local || threshold === undefined) return { warn: false, threshold: null, exceptions: [] };
+  if (!local || threshold === undefined) return { warn: false, threshold: null, exceptions: [], hardFact: false };
   return WarnPolicy.siteDecision({ score: local.score, threshold, entries: local.entries });
 }
 
-export function scoreLocal(url, context = {}) {      // context.redirectSites: next version, core/redirect-chain.js
+export function scoreLocal(url, context = {}) {
   const p = parseHttpUrl(url);
   if (!p || isPrivateHost(p.host)) return null;
   const host = p.host;
   const ip = isIpHost(host);
   const site = registeredDomain(host);
-  let entries = [];
-  let activeThreat = false;        // 4.4.9: see the score floor applied below, after combine()
-  let activeThreatHit = null;      // 4.5.0: set inside the else-branch below, read again after the loop
+  const level = Number.isInteger(context.level) ? context.level : DEFAULT_LEVEL;
+  const origin = context.initiator ? DeliveryPatterns.messageOriginOf(context.initiator) : null;
+  const vendorHost = DeviceVendorHosts.isVendorHost(host);   // next version: a NAS / router maker's DDNS — no list sign
+  const entries = [];
 
   if (ip) {
-    entries.push({ score: SCORE.IP_HOST, label: "Site is a bare IP address, not a domain name", source: "IpAddressCheck" });
+    entries.push({ score: SCORE.IP_HOST, label: LINE.IP, source: "IpAddressCheck" });
   } else {
-    // Name-based checks (meaningless for an IP literal).
-    const sketchy = SketchyUrlCheck.check(`${p.protocol}//${host}/`);   // host only — no path checks for pages
+    // Name-based checks (meaningless for an IP literal). Page view → host only.
+    const sketchy = SketchyUrlCheck.check(`${p.protocol}//${host}/`);
     if (sketchy.score > 0) {
       const top = (sketchy.signals[0] || "Suspicious name pattern").replace(SIGNAL_SUFFIX_RE, "").trim();
       entries.push({ score: scaled(sketchy.score, SCORE.SKETCHY_URL_BASE), label: top, source: "SketchyUrl" });
-      for (const sig of sketchy.signals.slice(1)) {
-        entries.push({ score: 0, label: sig.replace(SIGNAL_SUFFIX_RE, "").trim(), source: "SketchyUrl" });
-      }
     }
-    const hostHit = HostList.lookup(host);
-    if (hostHit) entries.push({ score: scaled(hostHit.score, SCORE.HOST_LIST_BASE), label: `Free-hosting / dynamic-DNS domain (${hostHit.matchedDomain})`, source: "HostList" });
-    const domHit = SuspiciousDomains.lookup(host);
-    const domHitIsSiteItself = !!domHit && (host === domHit.matchedDomain || host === WWW_PREFIX + domHit.matchedDomain);
+    if (SketchyUrlCheck.wwwDashDomain(host)) entries.push({ score: SCORE.WWW_DOMAIN, label: LINE.WWW, source: "WwwDomain" });
+    const hostHit = vendorHost ? null : HostList.lookup(host);
+    if (hostHit) entries.push({ score: scaled(hostHit.score, SCORE.HOST_LIST_BASE), label: LINE.HOST_LIST(hostHit.matchedDomain), source: "HostList" });
+    const platform = RiskyHostingSites.lookup(host);
+    // 6.2.0: one fact, one signal — a host the platform list rates is judged there only (not also as a listed domain).
+    const domHit = platform || vendorHost ? null : SuspiciousDomains.lookup(host);
+    // 4.5.6: the listed site itself (or its www.) is no risk to visit — an address someone made there is.
+    // 6.2.0 (design §5.2): only for platforms with their own pages — a host that serves nothing but uploads
+    // (gist.githubusercontent.com, catbox.moe …) never gets this exception: every address there is a file.
+    const uploadsOnly = !!domHit && DeliveryPatterns.isUploadsOnlyHost(domHit.matchedDomain);
+    const domHitIsSiteItself = !!domHit && !uploadsOnly && (host === domHit.matchedDomain || host === WWW_PREFIX + domHit.matchedDomain);
     if (domHit && !domHitIsSiteItself) {
-      const platform = DeliveryPatterns.isOpenPlatform(domHit.matchedDomain);
-      entries.push({ score: scaled(domHit.score, SCORE.DOMAIN_LIST_BASE), platform, source: "DomainList",
-                     label: platform ? `Hosted on a platform where anyone can publish, sometimes misused (${domHit.matchedDomain})`
-                                     : `Domain has been misused in the past (${domHit.matchedDomain})` });
+      const open = DeliveryPatterns.isOpenPlatform(domHit.matchedDomain);
+      entries.push({ score: scaled(domHit.score, SCORE.DOMAIN_LIST_BASE), platform: open, source: "DomainList",
+                     label: open ? LINE.DOMAIN_ON_PLATFORM(domHit.matchedDomain) : LINE.DOMAIN_MISUSED(domHit.matchedDomain) });
     }
-    const risky = RiskyHostingSites.lookup(host);
-    // 4.5.0: data/active-threat-hosts.js — a host under active, observed abuse right now,
-    // AND the URL looks like that campaign's actual delivery (archive/executable path,
-    // plus a path-shape gate for github.com/gitlab.com, which also serve their entire
-    // normal browsing UI from the same host). Scored here for the signals list; the
-    // actual floor on the final score is applied below (after combine()), not through
-    // CombinationScoring's family system — see that file's header for why.
-    activeThreatHit = matchActiveThreatDelivery(host, p.pathname);
-    activeThreat = !!activeThreatHit;
-    // 4.5.8: one fact, one signal — with an active-threat hit the platform row is left out (both describe this host;
-    // see PLATFORM_SIGNAL_SOURCE). `risky` still feeds the brand-on-platform check below.
-    if (risky && !activeThreat) entries.push({ score: risky.score, platform: true, label: `Hosted on a platform where anyone can publish (${risky.host})`, source: PLATFORM_SIGNAL_SOURCE });
-    if (activeThreatHit) {
-      entries.push({ score: SCORE.ACTIVE_THREAT_HOST, label: activeThreatLabel(host, p.pathname), source: ACTIVE_THREAT_SIGNAL_SOURCE });
+    const abused = AbusedTlds.lookup(host, site);
+    if (abused) {
+      entries.push(tldEntry(abused.tld));
+      const brandOnTld = brandOnAbusedTldEntry(host, abused.tld);
+      if (brandOnTld) entries.push(brandOnTld);
     }
-    const platformDomain = (domHit && DeliveryPatterns.isOpenPlatform(domHit.matchedDomain)) ? domHit.matchedDomain : (risky ? risky.host : null);
+    const platformDomain = (domHit && DeliveryPatterns.isOpenPlatform(domHit.matchedDomain)) ? domHit.matchedDomain : (platform ? platform.host : null);
     const brandOnPlatform = platformDomain ? platformBrandEntry(host, platformDomain) : null;
     if (brandOnPlatform) entries.push(brandOnPlatform);
-    const tld = tldEntry(host, site, tldOf(host));
-    if (tld) entries.push(tld);
     const lookalike = LookalikeDomainCheck.check(host);
     if (lookalike) {
       const brand = lookalike.type === LOOKALIKE_KIND.BRAND;
-      entries.push({
-        score: brand ? SCORE.LOOKALIKE_BRAND : SCORE.LOOKALIKE_SITE,
-        label: brand ? `Looks like the brand site ${lookalike.resembles}` : `Looks like the popular site ${lookalike.resembles}`,
-        source: "LookalikeDomain"
-      });
+      entries.push({ score: brand ? SCORE.LOOKALIKE_BRAND : SCORE.LOOKALIKE_SITE, source: "LookalikeDomain",
+                     label: brand ? LINE.LOOKALIKE_BRAND(lookalike.resembles) : LINE.LOOKALIKE_SITE(lookalike.resembles) });
     }
   }
 
-  // Next version (owner 2026-12-07): a page opened from a WordPress system folder — the typical home of a phishing kit
-  // on a hacked site. Path-based, so judged per address (scoreLocal is not cached per site).
+  // How the page was reached: a link opened from a chat or webmail page.
+  if (origin) entries.push({ score: SCORE.MESSAGE_ORIGIN, label: LINE.CHAT(origin), source: "MessageOrigin" });
+
+  // A page opened from a WordPress system folder — the typical home of a phishing kit on a hacked site.
   const wpFolder = SketchyUrlCheck.hackedWordPressPage(p.pathname);
-  if (wpFolder) {
-    entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedWordPress",
-                   label: `Page opened from a WordPress system folder (${wpFolder}) — typical of a phishing kit on a hacked site` });
-  }
+  if (wpFolder) entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedWordPress", label: LINE.WORDPRESS(wpFolder) });
+  // Next version (owner 2026-12-09): the same rule for Joomla, Drupal and Magento folders (lib SketchyUrlCheck CMS_FOLDERS).
+  const cmsPage = wpFolder ? null : SketchyUrlCheck.hackedCmsPage(p.pathname);
+  if (cmsPage) entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedCms", label: LINE.CMS(cmsPage.cms, cmsPage.folder) });
 
-  // Next version (owner 2026-12-07): reached through a redirect chain across many different sites (a score signal only).
+  // Reached through a redirect chain across many different sites (a score signal only).
   if (Number.isInteger(context.redirectSites) && context.redirectSites >= REDIRECT_CHAIN.MIN_SITES) {
-    entries.push({ score: SCORE.REDIRECT_CHAIN, source: "RedirectChain",
-                   label: `Reached through redirects across ${context.redirectSites} different sites` });
+    entries.push({ score: SCORE.REDIRECT_CHAIN, source: "RedirectChain", label: LINE.REDIRECTS(context.redirectSites) });
   }
 
-  if (p.port && !USUAL_PORTS.includes(Number(p.port))) {
-    entries.push({ score: SCORE.NON_STANDARD_PORT, label: `Unusual port :${p.port}`, source: "NonStandardPort" });
+  if (p.port && !USUAL_PORTS.includes(Number(p.port)) && !DeviceVendorHosts.usualPortsFor(host).includes(Number(p.port))) {
+    entries.push({ score: SCORE.NON_STANDARD_PORT, label: LINE.PORT(p.port), source: "NonStandardPort" });
   }
   if (p.protocol === "http:") {
-    entries.push({ score: SCORE.PLAIN_HTTP, label: "Not encrypted (plain HTTP)", source: "ProtocolCheck" });
+    entries.push({ score: SCORE.PLAIN_HTTP, label: LINE.HTTP, source: "ProtocolCheck" });
   }
 
-  // 4.5.0: a shape's disclaimer (activeThreatHit.note — see data/active-threat-hosts.js,
-  // currently only the "Download ZIP" shape) is added as its OWN signal line — a score-0
-  // entry, which sorts after every real (negative-score) signal below — only when the
-  // ActiveThreatHost entry is the SOLE negative signal on this site. The note exists
-  // precisely because a real person can trigger that one shape themselves; if something
-  // else here also looks wrong, that corroboration is exactly what the note says to watch
-  // for, so this stays off the list at that point instead of undercutting a real warning.
-  if (activeThreatHit?.note && !entries.some((e) => e.source !== ACTIVE_THREAT_SIGNAL_SOURCE && e.score < 0)) {
-    entries = [...entries, { score: 0, label: activeThreatHit.note, source: ACTIVE_THREAT_NOTE_SIGNAL_SOURCE }];
-  }
-
-  const scoring = entries.filter((e) => e.score < 0);
+  // Next version: the abused TLD alone (nothing else strong enough next to it) weighs less — warns at High / Strict.
+  const tldAlone = entries.some((e) => e.source === TLD_SOURCE) && !entries.some(corroborates);
+  const scoring = entries.filter((e) => e.score < 0)
+    .map((e) => (tldAlone && e.source === TLD_SOURCE ? { ...e, score: SCORE.ABUSED_TLD_ALONE } : e));
   const combined = combine(scoring);
-  // 4.4.9: floor, not a CombinationScoring family entry (see the ActiveThreatHost push
-  // above) — guarantees this signal governs the final score on its own, independent of
-  // whatever else combine() did or didn't do with it.
-  const score = activeThreat ? Math.min(combined.score, SCORE.ACTIVE_THREAT_HOST) : combined.score;
-  const severity = severityOf(score);
-  const signals = [...entries].sort((a, b) => a.score - b.score).map((e) => e.label);
-  return { site, host, score, severity, signals, entries: scoring };
+  const signals = [...scoring].sort((a, b) => a.score - b.score).map((e) => e.label);
+  return { site, host, score: combined.score, severity: combined.severity, hardFact: combined.hardFact, level,
+           signals, entries: scoring };
+}
+
+// Next version (decision B) — the warning page's view of a local result: the contributing signs, worst first, one line
+// each plus a sign's own explanation lines; never the calculation (design §5c level 5).
+export function warningView(local) {
+  const signs = local.entries.filter((e) => e.score < 0).sort((a, b) => a.score - b.score)
+    .map((e) => ({ label: e.label, lines: (e.meta && Array.isArray(e.meta.lines)) ? e.meta.lines : [] }));
+  return { site: local.site, host: local.host, score: local.score, severity: local.severity, hardFact: local.hardFact,
+           signs, signals: local.signals.slice() };
 }

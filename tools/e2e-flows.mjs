@@ -46,7 +46,11 @@ const TEST_VT_KEY = "ab".repeat(32);                 // 64 hex characters — fo
 const BAD_VT_KEY = "not-a-key";
 const BAD_DOMAIN = "bad domain!";
 const TRUSTED_DOWNLOAD_DOMAIN = "files.example.org";
-const DOWNLOAD_PATH = "/setup-e2e.exe";              // a monitored (executable) file type
+// Next version (points rule): a file that cannot run on the test machine only gets the "No issue on this computer"
+// notice, so the warning cases use a file type that RUNS here — a program on Windows, a shell script elsewhere (it
+// runs after an action on macOS / Linux). From 127.0.0.1 over HTTP on an unusual port it has 3 points → the window.
+const RUNNABLE_EXT = process.platform === "win32" ? "exe" : "sh";
+const DOWNLOAD_PATH = `/setup-e2e.${RUNNABLE_EXT}`;  // a monitored file type that runs on this machine
 const DOWNLOAD_BODY = "MZ e2e";
 const DOWNLOAD_WAIT_MS = 30000;                      // VT budget + host checks (DNS/RDAP time out offline)
 const NO_WINDOW_WAIT_MS = 8000;                      // long enough for the budget: no window may appear
@@ -68,6 +72,11 @@ const DL_STATE_SETTLE_MS = 1500;                      // chrome.downloads state 
 const AUTO_PAGE_PATH = "/auto-download";
 const AUTO_FILE_PARAM = "f";
 const DOWNLOAD_LINK_ID = "dl";                        // the link the click cases use
+// Next version (owner 2026-12-09): a download reached through a redirect chain across REDIRECT_CHAIN.MIN_SITES sites.
+// Three hop hosts with their own registered names (resolver rule) + FILE_HOST = 4 different sites.
+const HOP_HOSTS = Object.freeze(["hop-one.test", "hop-two.test", "hop-three.test"]);
+const HOP_PATH = "/hop/";                             // /hop/<i> → 302 to the next hop, the last one to the file
+const CHAIN_ROW_TEXT = "different sites";             // the download warning's redirect-chain sign line
 
 function arg(name) { const i = process.argv.indexOf(`--${name}`); return i === -1 ? null : process.argv[i + 1]; }
 function didNotRun(msg) { console.error(`e2e-flows: DID NOT RUN — ${msg}`); process.exit(EXIT.DID_NOT_RUN); }
@@ -99,6 +108,14 @@ const server = createServer((req, res) => {
       a.href = ${JSON.stringify(file)}; a.download = ""; document.body.append(a); a.click(); });</script>`);
     return;
   }
+  if (req.url.startsWith(HOP_PATH)) {                             // next version: one hop of the redirect chain
+    const i = Number(req.url.slice(HOP_PATH.length)) || 0;
+    const port = server.address().port;
+    const next = i + 1 < HOP_HOSTS.length ? `http://${HOP_HOSTS[i + 1]}:${port}${HOP_PATH}${i + 1}` : `http://${FILE_HOST}:${port}${DOWNLOAD_PATH}`;
+    res.writeHead(302, { location: next });
+    res.end();
+    return;
+  }
   if (req.url.startsWith(DOWNLOAD_PATH)) {
     res.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${DOWNLOAD_PATH.slice(1)}"` });
     res.end(DOWNLOAD_BODY);
@@ -119,7 +136,7 @@ try {
   ctx = await chromium.launchPersistentContext("", {
     headless: false, executablePath: arg("chromium") || undefined,
     args: ["--headless=new", `--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`,
-           `--host-resolver-rules=MAP ${FILE_HOST} ${TEST_HOST}`]
+           `--host-resolver-rules=${[FILE_HOST, ...HOP_HOSTS].map((h) => `MAP ${h} ${TEST_HOST}`).join(",")}`]
   });
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent("serviceworker");
@@ -327,7 +344,7 @@ try {
     const shown = await wp.evaluate(() => ({ type: document.getElementById("reasonText").textContent, from: document.getElementById("srcUrl").textContent,
                                             title: document.getElementById("warningTitle").textContent }));
     ok("download: the page shows the file type, address and default title",
-       shown.type === ".exe" && shown.from.endsWith(DOWNLOAD_PATH) && shown.title === C.DOWNLOAD_WARNING_TITLE_DEFAULT, shown);
+       shown.type === `.${RUNNABLE_EXT}` && shown.from.endsWith(DOWNLOAD_PATH) && shown.title === C.DOWNLOAD_WARNING_TITLE_DEFAULT, shown);
     const vt = await wp.evaluate(() => ({ box: !document.getElementById("vtBox").hidden, noKey: !document.getElementById("vtNoKey").hidden,
                                          text: document.getElementById("vtNoKey").textContent }));
     ok("download: without a VT key the VirusTotal box says the lookup was skipped", vt.box && vt.noKey && vt.text.includes(VT_SKIPPED_TEXT), vt);
@@ -376,6 +393,17 @@ try {
     await t.close();
   }
 
+  // Next version (owner 2026-12-09): a clicked link that redirects through 4 different sites to the file — the
+  // download warning lists the redirect-chain sign (the hops are matched in core/redirect-chain.js).
+  {
+    const waiting = waitWarning(DOWNLOAD_WAIT_MS);
+    const t = await startDownloadBy(`http://${HOP_HOSTS[0]}:${server.address().port}${HOP_PATH}0`, true);
+    const rc = await readNoClick(await waiting);
+    ok("next version: a download reached through 4 different sites lists the redirect-chain sign",
+       rc.opened && rc.rows.includes(CHAIN_ROW_TEXT), rc);
+    await t.close();
+  }
+
   // Files a page makes itself (blob:, as AI assistants do) — 4.3.3 fixes.
   const blobDownload = async () => {
     const t = await ctx.newPage(); await t.goto(PAGE_URL);
@@ -400,30 +428,29 @@ try {
   }
   await dlTab.close();
 
-  // 4.4.4 (user request): "Silent when inconclusive" is its own toggle, OFF by default. The test
-  // server (127.0.0.1) scores exactly the Medium line (comment above), so at FP level High
-  // (threshold −45) that score (−30) is "inconclusive" — not at or below the threshold, no exception.
-  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.HIGH, silentWhenInconclusive: false } });
-  ok("download settings: FP level High + silentWhenInconclusive off saved",
-     r.ok && r.data.downloads.fpReductionLevel === C.FP_LEVEL.HIGH && r.data.downloads.silentWhenInconclusive === false, r.data && r.data.downloads);
+  // Next version (owner 2026-12-09): the points rule decides the window for everyone — "Silent when inconclusive" is
+  // gone and the FP level only selects VirusTotal engines. This download comes from the test server's host NAME
+  // (FILE_HOST): plain HTTP (1 point) + an unusual port (1 point) = 2 points → the window, at any FP level.
+  const twoPointUrl = `http://${FILE_HOST}:${server.address().port}${DOWNLOAD_PATH}`;
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.HIGH } });
+  ok("download settings: FP level High saved; no 'Silent when inconclusive' any more",
+     r.ok && r.data.downloads.fpReductionLevel === C.FP_LEVEL.HIGH && r.data.downloads.silentWhenInconclusive === undefined, r.data && r.data.downloads);
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { silentWhenInconclusive: true } });
+  ok("download settings: the old 'Silent when inconclusive' field is refused", !r.ok, r);
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: false, shellScriptWarning: false } });
+  ok("download settings: the two 'don't warn me about this again' switches save",
+     r.ok && r.data.downloads.notRunnableNotice === false && r.data.downloads.shellScriptWarning === false,
+     r.data && r.data.downloads);
+  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: true, shellScriptWarning: true } });
   warningPage = waitWarning(DOWNLOAD_WAIT_MS);
-  dlTab = await startDownload();
-  let iw = await warningPage;
-  // 4.5.1: window-open assertion removed (same sandbox flakiness as above). Desk check of
-  // onChanged(): with silentWhenInconclusive === false, the `if (!mustWarn && record.silentWhenInconclusive && ...)`
-  // quiet-release branch cannot fire (silentWhenInconclusive is false), so execution always falls
-  // through to the unconditional openWarningWindow() call below it — the code is correct for this case.
+  dlTab = await startDownload(twoPointUrl);
+  const iw = await warningPage;
+  // 4.5.1: window-open assertion kept soft (sandbox flakiness, see above) — the decision itself is unit-tested
+  // (tools/test-warning-signs.mjs, the points rule).
   if (iw) await iw.click("#btnOk").catch(() => {});
   await dlTab.close();
 
-  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { silentWhenInconclusive: true } });
-  ok("download settings: silentWhenInconclusive on saved", r.ok && r.data.downloads.silentWhenInconclusive === true, r.data && r.data.downloads);
-  warningPage = waitWarning(NO_WINDOW_WAIT_MS);
-  dlTab = await startDownload();
-  ok("download: 'Silent when inconclusive' on stays quiet for the same inconclusive score", (await warningPage) === null, null);
-  await dlTab.close();
-
-  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.NONE, silentWhenInconclusive: false } });
+  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.NONE } });
 
   await setDownloadDomains([TEST_HOST]);
   warningPage = waitWarning(NO_WINDOW_WAIT_MS);

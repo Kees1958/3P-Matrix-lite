@@ -6,7 +6,6 @@
     "data/scam-host-list.js": "data/scam-host-list.js",
     "data/network-data.js": "data/network-data.js",
     "data/builtin-domains.js": "data/builtin-domains.js",
-    "data/active-threat-hosts.js": "data/active-threat-hosts.js",
     "data/country-data.js": "data/country-data.js",
     "data/country-geo.js": "data/country-geo.js",
     "data/tld-constants.js": "data/tld-constants.js",
@@ -20,41 +19,41 @@
     "lib/downloadsentinel/util/RdapCctlds.default.js": "util/RdapCctlds.default.js",
     "lib/downloadsentinel/util/RiskyHostingSites.default.js": "util/RiskyHostingSites.default.js",
     "lib/downloadsentinel/util/SuspiciousDomains.default.js": "util/SuspiciousDomains.default.js",
-    "lib/downloadsentinel/util/SuspiciousTlds.default.js": "util/SuspiciousTlds.default.js",
     "lib/downloadsentinel/util/TopSitesFilter.default.js": "util/TopSitesFilter.default.js",
     "lib/downloadsentinel/util/UrlShorteners.default.js": "util/UrlShorteners.default.js",
-    "data/wallet-words.js": "data/wallet-words.js"
+    "data/wallet-words.js": "data/wallet-words.js",
+    "lib/downloadsentinel/util/AbusedTlds.default.js": "data/spam-tlds.js"
   },
   "record": {
     "source": "Shared_Extension_Utilities",
-    "version": "2026.12.08-5",
-    "ref": "ef9f583",
-    "commit": "ef9f583050ebf9d91e858f09ea6165897c83f528",
-    "from": "https://raw.githubusercontent.com/Kees1958/Shared_Extension_Utilities/ef9f583",
-    "date": "2026-12-08T17:23:09.354Z",
+    "version": "2026.12.09",
+    "ref": null,
+    "commit": "e5034830624bb9794eb5d4bbdc591a44c558c0c9",
+    "from": "/home/claude/shared_extension_utilities",
+    "date": "2026-12-09T17:11:31.289Z",
     "files": {
       "data/spam-tlds.js": "be721e2fd8de1dcf8aeae2c5ccbdb3b727e648469b731987f9ad2525e32af8e2",
       "data/scam-host-list.js": "500e5dea1f1aa5bf7a3871b33e526608f318045274029846dc3e37300a25705a",
       "data/network-data.js": "bf499afde9dcfc706d331fe73672af6b64725f05cf02c0e956e801f1384e29e0",
       "data/builtin-domains.js": "62996ec731329975b23333438099318cc982713f2398ebf15ede730cf2f8807b",
-      "data/active-threat-hosts.js": "eba8ea6cbbf4b9bdcd78c51838872bd1de52562fab42c748d49bf3ac2d87f857",
       "data/country-data.js": "d74f3327b51bdba53217ac55178a248c2831a6f78c8490cd39336fc8fb22f6fe",
       "data/country-geo.js": "6f5c75646f31fd9ee9938b8582e0f4d232899984e1a44a05c61da14cfbe6cd35",
       "data/tld-constants.js": "a9ab3bf05e1f9d2f14df2c110f6b2fa5ea603923777c721354529fc7c10568bb",
       "data/messaging-bot-channels.js": "cc3693db026023414e4fc176951440c39f9ba1f55daaf3cb813bab1fbba9ffb8",
       "data/known-attack-signs.js": "aabb14206bad66f8fc0705ab42a6a2442de5adeca620b8107c0aecd2836c18fd",
-      "lib/downloadsentinel/util/Brands.default.js": "b1cb80e90d044df50a586e6d110665bae6432e8369254cdfab11b5c8d823f7be",
+      "lib/downloadsentinel/util/Brands.default.js": "6dab50903129bbb9a69b2d3124277a15a8485c6a368d452240b8745abbea371f",
       "lib/downloadsentinel/util/GovSuffixes.default.js": "911c0c0c6c3b3905fc9b45c035dadf211f18343340c797a77b6366dfe8ec9003",
       "lib/downloadsentinel/util/HostList.default.js": "557e154df3ffb2233a434b9a165f1fe42bd9a66fd327f4eca547d64ddeafbabc",
       "lib/downloadsentinel/util/PlatformSuffixes.default.js": "a7c7c7abf519c247403e5f17ddb909129a44ac814bf6501e74d321d1ba575a09",
       "tools/test-data/PublicSuffixList.default.js": "72b4579496fb81d20a18d58326ab6530fed4cbe164df2a6a20efa7af8b899837",
       "lib/downloadsentinel/util/RdapCctlds.default.js": "a3e2aa79f4855c1da99fe0ccef9824a195a7c9a0a96f475027f5de47ee28f797",
-      "lib/downloadsentinel/util/RiskyHostingSites.default.js": "032e27e13aa67355af9e5735ed257c6082276aba0c8f9dadba264c58e438794e",
-      "lib/downloadsentinel/util/SuspiciousDomains.default.js": "8f8842d102b975e0dab335a960b97da9b13731384a9bba28e34fb5514fbc6676",
+      "lib/downloadsentinel/util/RiskyHostingSites.default.js": "7be9817b26541c91d9ca692ebe0b1dd3fe8ba4d83e78ca3a2d7146b9fee84907",
+      "lib/downloadsentinel/util/SuspiciousDomains.default.js": "6c9a232e55f4f7b5457ad95cee3f9ca0ab17fd86d9b78c429f4f4482fad84a29",
       "lib/downloadsentinel/util/SuspiciousTlds.default.js": "ff98333e5a043b76e1766faa38bedbb93cd3e763995a98963f6ca59a39575f03",
       "lib/downloadsentinel/util/TopSitesFilter.default.js": "19973220be794f1569192dea4f55da1160d47975eb50d6587f5a8824b0bcbbc4",
       "lib/downloadsentinel/util/UrlShorteners.default.js": "ddaca56fe466ed3c528369670f3c524696de59080f875d20132498f7ae5d2146",
-      "data/wallet-words.js": "bbdad09bd0239e46d3e9e6c5c6b5bd46038c63f835257b95c0607259a74c5286"
+      "data/wallet-words.js": "bbdad09bd0239e46d3e9e6c5c6b5bd46038c63f835257b95c0607259a74c5286",
+      "lib/downloadsentinel/util/AbusedTlds.default.js": "be721e2fd8de1dcf8aeae2c5ccbdb3b727e648469b731987f9ad2525e32af8e2"
     },
     "review": {
       "data/known-attack-signs.js": {
@@ -65,15 +64,6 @@
         }
       },
       "util/SuspiciousDomains.default.js": {
-        "reviewOn": "major",
-        "reviewedForMajor": {
-          "3P Matrix": 6,
-          "Safe Surfing Sentinel": 2,
-          "DownloadSentinel": 3,
-          "3D Matrix Evolution": 1
-        }
-      },
-      "util/SuspiciousTlds.default.js": {
         "reviewOn": "major",
         "reviewedForMajor": {
           "3P Matrix": 6,

@@ -5,6 +5,8 @@
 //   navigation starts a new one; built-in-whitelist hosts are not counted; the chain is bounded; closing the tab
 //   drops it; scoreLocal() adds "RedirectChain" (a small signal) from REDIRECT_CHAIN.MIN_SITES sites on, and a chain
 //   alone never makes a page suspicious.
+//   Next version (owner 2026-12-09): sitesForDownload() — a download's own hops (a navigation that never commits),
+//   plus the chain of the page that sent the tab on (Chrome's download record starts there); unseen → 0.
 //
 // Usage:  node --import ./psl-node.mjs test-redirect-chain.mjs --extension ..
 // Exit:   0 = all pass · 1 = a case failed · 2 = did not run (C38)
@@ -23,6 +25,8 @@ const HOPS = Object.freeze(["https://mail-click.example/r", "https://track-one.e
 const WHITELIST_HOP = "https://login.microsoftonline.com/";
 const CLIENT_REDIRECT = "client_redirect";
 const LINK = "link";
+const DL_TAB = 9, DL_PAGE = "https://page-zero.example/start";
+const DL_FILE = "https://files-four.example/tool.exe";
 
 function arg(name) { const i = process.argv.indexOf("--" + name); return i > 0 ? process.argv[i + 1] : undefined; }
 function didNotRun(why) { console.log(`test-redirect-chain: DID NOT RUN — ${why}`); process.exit(EXIT.DID_NOT_RUN); }
@@ -76,6 +80,22 @@ ok("a chain alone never makes a page suspicious", chained.severity === C.SEVERIT
 const stacked = scoreLocal("https://landing-three.top/", { redirectSites: C.REDIRECT_CHAIN.MIN_SITES });
 const tldOnly = scoreLocal("https://landing-three.top/");
 ok("with another sign (abused TLD) it adds up", stacked.score < tldOnly.score, { stacked: stacked.score, tldOnly: tldOnly.score });
+
+// ── Downloads (next version) ──────────────────────────────────────────────────
+const DL_HOPS = Object.freeze(["https://track-one.example/c", "https://router-two.example/x", "https://landing-three.example/d", DL_FILE]);
+DL_HOPS.forEach((u) => req(DL_TAB, "dl1", u));                     // no commit: the navigation became a download
+ok("download through 4 sites (server redirects) → 4", RC.sitesForDownload({ url: DL_HOPS[0], finalUrl: DL_FILE }) === DL_HOPS.length);
+ok("an unseen download → 0", RC.sitesForDownload({ url: "https://other.example/a.zip", finalUrl: "https://other.example/a.zip" }) === 0);
+req(DL_TAB, "dl2", DL_FILE);
+ok("<a download> (one hop, no redirect) → 1", RC.sitesForDownload({ url: DL_FILE, finalUrl: DL_FILE }) === 1);
+req(DL_TAB, "p1", DL_PAGE); commit(DL_TAB, DL_PAGE, [LINK]);
+DL_HOPS.slice(1).forEach((u) => req(DL_TAB, "dl3", u));
+ok("sent on by the page (meta refresh / script): the page's chain counts too → 4",
+   RC.sitesForDownload({ url: DL_PAGE, finalUrl: DL_FILE }) === DL_HOPS.length);
+ok("clicked link from that page: only the download's own hops → 3",
+   RC.sitesForDownload({ url: DL_HOPS[1], finalUrl: DL_FILE }) === DL_HOPS.length - 1);
+RC.releaseTab(DL_TAB);
+ok("closing the tab drops the download's hops → 0", RC.sitesForDownload({ url: DL_HOPS[1], finalUrl: DL_FILE }) === 0);
 
 console.log(failed ? `test-redirect-chain: ${failed} FAILED` : "test-redirect-chain: ALL PASS");
 process.exit(failed ? EXIT.FAILED : EXIT.OK);

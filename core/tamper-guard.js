@@ -722,14 +722,21 @@ function siteRatedSuspect(pages) {
 }
 // Owner 2026-12-08: neither deep-check sign on a page of a site on the built-in whitelist (data/builtin-domains.js).
 function onTrustedSite(pages) { return isInDomainList(pages.host, BUILTIN_ALL); }
+// 6.2.0 (M1 C) — the on-demand deep-check file and its world.
+const DEEP_CHECK_SCRIPT = "security/tamper-deep-check.js";
+const DEEP_CHECK_WORLD = "ISOLATED";
 function deepCheck(state, tabId, rec, pages) {
   if (rec.deepChecked || onTrustedSite(pages)) return;
   rec.deepChecked = true;                        // set first: arm() → evaluate() comes back here
   if (!isArmed(rec)) arm(state, tabId, rec, ARMED_BY.DEEP_CHECK, pages);
   if (!isArmed(rec)) return;
   debugLog("deep check started", { page: pages.host, rating: rec.rating });
-  chrome.tabs.sendMessage(tabId, { type: MSG_TAMPER_DEEP_CHECK, request: deepCheckRequest() }, { frameId: TOP_FRAME_ID })
-    .catch(() => { /* the page went away */ });
+  // 6.2.0 (M1 C, owner 2026-12-09): the search code is loaded ON DEMAND — only into this page's top frame, only now
+  // (security/tamper-deep-check.js; it guards against a second injection). No other page or frame carries it.
+  Promise.resolve()
+    .then(() => chrome.scripting.executeScript({ target: { tabId, frameIds: [TOP_FRAME_ID] }, files: [DEEP_CHECK_SCRIPT], world: DEEP_CHECK_WORLD }))
+    .then(() => chrome.tabs.sendMessage(tabId, { type: MSG_TAMPER_DEEP_CHECK, request: deepCheckRequest() }, { frameId: TOP_FRAME_ID }))
+    .catch(() => { /* the page went away, or Chrome refused the injection (e.g. a browser page): no deep check */ });
 }
 function knownAttackFinding(detail) {
   if (detail.kind !== TAMPER_DETAIL.KEYS) return null;

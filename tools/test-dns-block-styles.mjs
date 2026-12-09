@@ -48,10 +48,10 @@ const ext = arg("extension");
 if (!ext || !existsSync(join(ext, "manifest.json"))) didNotRun("missing or invalid --extension <folder>");
 const load = (rel) => import(pathToFileURL(resolve(ext, rel)).href);
 
-let C, evaluateSite, clearScoreCache, CHECK_STATUS, defaultState, normalizeState, DnsDefaults;
+let C, checkDns, clearLookupCache, CHECK_STATUS, defaultState, normalizeState, DnsDefaults;
 try {
   C = await load("data/constants.js");
-  ({ evaluateSite, clearScoreCache, CHECK_STATUS } = await load("core/online-checks.js"));
+  ({ checkDns, clearLookupCache, CHECK_STATUS } = await load("core/online-checks.js"));
   ({ defaultState, normalizeState } = await load("data/state-storage.js"));
   ({ DnsDefaults } = await load("lib/downloadsentinel/util/DnsDefaults.js"));
 } catch (e) { didNotRun(`cannot import extension modules: ${e.message}`); }
@@ -87,13 +87,13 @@ globalThis.fetch = async (url) => {
   return { ok: true, status: 200, arrayBuffer: async () => currentReply };
 };
 
+// Next version (owner 2026-12-09, decision B): the site warning no longer runs the online checks (evaluateSite is
+// gone) — the DNS code is tested through checkDns(), the ONE lookup downloads and Tamper Guard use.
 async function dnsStatus(providerId, host, fixture) {
-  clearScoreCache();
+  clearLookupCache();
   currentReply = fixture;
   dohCalls = [];
-  const local = { site: host, host, score: 0, entries: [], signals: [] };
-  const r = await evaluateSite(local, { first: providerId, second: C.DNS_NONE });
-  return r.checks.dns[0];
+  return checkDns(providerId, host);
 }
 
 // ── Cases ────────────────────────────────────────────────────────────────────

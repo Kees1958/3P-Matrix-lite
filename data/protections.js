@@ -155,6 +155,8 @@
 //   mechanism  MECH.* — which builder implements it (several may apply)
 //   scripts    content-script files (MAIN world, all frames, document_start)
 //   (4.7.0) a protection may have only `isolatedScripts` (no MAIN-world half), e.g. the ConsentFix paste guard
+//   topIsolatedScripts (6.2.0, M1 B) optional ISOLATED-world files for the TOP page only (allFrames false) — same scope;
+//              for code that only matters in the main page (notice box, double-click guard)
 //   isolatedScripts optional content-script files for the ISOLATED world (4.6.0) — same scope as `scripts`,
 //              for code that must talk to the service worker (MAIN-world code cannot)
 //   matchHosts optional fixed host list the scripts are limited to
@@ -399,7 +401,7 @@ export const PROTECTIONS = Object.freeze([
   // inheritedFrames (next version, owner 2026-12-07): the bundle also runs in blank same-site frames (about:blank,
   // srcdoc) — a page could otherwise copy a ClickFix command, or loop dialogs, from a blank frame it made itself
   // (tested in Chrome 158: a textarea selected and copied inside such a frame got through).
-  { key: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, label: "Enable scam protection", description: "Stops tricks a page plays on you: fake browser lock-ups, paste-this-command scams, invisible sign-in forms, notification and dialog tricks.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], scripts: ["security/scam-guard-page.js"], macScripts: ["security/scam-guard-mac.js"], isolatedScripts: ["security/scam-guard-bridge.js"], inheritedFrames: true, trustedExempt: BUILTIN_PAYMENT, tab: PROTECTION_TAB.SCAM },
+  { key: PROTECTION_KEY.ENABLE_SCAM_PROTECTION, label: "Enable scam protection", description: "Stops tricks a page plays on you: fake browser lock-ups, paste-this-command scams, invisible sign-in forms, notification and dialog tricks.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], scripts: ["security/scam-guard-page.js"], macScripts: ["security/scam-guard-mac.js"], isolatedScripts: ["security/scam-guard-bridge.js"], topIsolatedScripts: ["security/scam-guard-top.js"], inheritedFrames: true, trustedExempt: BUILTIN_PAYMENT, tab: PROTECTION_TAB.SCAM },
   { key: PROTECTION_KEY.BLOCK_SHARED_CODES, label: "Block giving away codes and recovery phrases", description: "Stops pasting a one-time or recovery code into a message, and warns when you enter a wallet recovery phrase on a website.", fromLevel: LEVEL.MILD, scope: SCOPE.EVERY_SITE, mechanism: [MECH.SCRIPT], tab: PROTECTION_TAB.SCAM, requires: PROTECTION_KEY.WARN_SENSITIVE_SHARING, switchable: false },
   // Next version (owner 2026-12-08) — the Scam tab's second and third switch (SCAM_GROUPS). Each is independent of
   // "Enable scam protection". The second owns the paste checks' script (moved out of the scam bundle); the third has

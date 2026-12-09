@@ -41,6 +41,7 @@
 //     with no content scripts.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { userOs } from "./user-os.js";
 import { LOG_PREFIX, CDN_HOST_REGEX, SCRIPT_ID_PREFIX } from "../data/constants.js";
 import { buildDynamicRules, buildSessionRules, collectRegexes } from "./rule-builder.js";
 import { effectiveRules } from "./matrix-model.js";
@@ -241,12 +242,8 @@ async function registeredKey() {
 
 // 5.1.5 — the operating system, asked once per service-worker life (data/protections.js macScripts). Guard: unknown
 // (null) when Chrome cannot say — the macOS-only files are then left out, never added by guess.
-let _os;                                                    // undefined = not asked yet
-async function platformOs() {
-  if (_os !== undefined) return _os;
-  try { _os = (await chrome.runtime.getPlatformInfo()).os || null; } catch { _os = null; }
-  return _os;
-}
+// 6.2.0: core/user-os.js (one place, shared with the file-type × OS sign).
+const platformOs = userOs;
 
 async function applyScripts(state) {
   const wanted = buildScriptRegistrations(state, { os: await platformOs() });

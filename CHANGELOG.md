@@ -3,6 +3,44 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.2.0
+
+**Downloads: a warning only when it matters — the points rule.** A program or script is a starting point, not a warning. Serious signs give 2 points (a very new domain, a free DDNS address, a risky-host list, a disguised file type), small signs 1 (a file-sharing site such as GitHub, a link from a chat or webmail, HTTP, a redirect chain, a download without a click …). From 2 points the window opens; known threats and disguised files always warn. The same at every protection level and false-positive setting.
+
+**A file that cannot run on your computer** (a .sh or .py on Windows, an .exe on Linux, a file without any type on Windows) gets a small notice "No issue on this computer", with a tick box to stop these notices; a file without any type still warns at 2 points (a renamed program). **Shell scripts on macOS and Linux** count as programs, with a tick box to stop that. A domain whose age the registry does not publish no longer counts.
+
+**The verdict follows the decision**: Probably Safe (no sign), Probably Inconclusive (one small sign, quiet), Probably Suspicious (a warning), Probably Malicious (a known threat or a disguised file).
+
+**"Silent when inconclusive" is gone**, and the false-positive setting only chooses which VirusTotal engines count.
+
+**The site warning judges pages only**: file links are left to download protection. Domain age and the DNS filter are no longer part of the site warning (they only ran after it had opened).
+
+**Abused domain endings (HaGeZi list with its exceptions) count the same, for sites and downloads**; alone they warn at High and Strict. **A brand name on an abused ending** (rabobank-veilig.click) always warns.
+
+**Your home NAS or router address** (synology.me, myfritz.net …) and its standard port no longer warn.
+
+**Lists**: office365 and sharepoint added to the brand names; pages.dev and workers.dev slightly lower.
+
+**Warnings explain themselves**: each sign is listed in plain words, with a short line on why it counts. The score number is no longer shown.
+
+**File-sharing sites are rated by how hard they make abuse** (sign-up, publisher checks, virus scans), instead of one fixed penalty; the rating explains the warning.
+
+**Downloads: the file type counts by your system** — a Windows program is a starting point on Windows, no issue on a Mac or Linux. A download that starts without a click is a sign.
+
+**Hard facts always warn**: a known bad site, a fake brand, or a disguised file name (double extension, reversed text).
+
+**Removed the "several small oddities together" rule** (the points rule replaces it).
+
+**Downloads reached through 4 or more different sites** (redirects) now get the same small sign as pages: it adds up with other signs, never warns alone.
+
+**Pages in Joomla, Drupal and Magento system folders warn like WordPress ones**; a program file from their code folders is a small sign.
+
+**Gofile file links** count as the Gofile platform for downloads, like GitHub release links.
+
+**Lighter pages**: some page code now runs only in the main page or only when needed, and the page scripts in the package carry no comments (about half the size).
+
+**Online answers are size-capped and looked up once**; per-tab listeners in the request recorder.
+
 ## 6.1.2
 
 **Fake password fields: a text field made to look like a password field now counts as one.**

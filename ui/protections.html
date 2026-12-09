@@ -124,9 +124,10 @@
 
       <div class="dl-options">
         <div class="two-col">
+          <!-- Next version (owner 2026-12-09): "Silent when inconclusive" is gone — a warning window opens from 2 warning
+               signs (lib WarnPolicy points rule); known threats and disguised files always get one. -->
           <div class="opt-block">
-            <label class="check"><input type="checkbox" id="silentWhenInconclusive"> <strong>Silent when inconclusive</strong></label>
-            <p class="hint-line">Below the false-positive threshold (see below), stays quiet instead of warning.</p>
+            <p class="hint-line" data-derived="download-window-hint"></p>
           </div>
 
           <div class="opt-block">
@@ -138,6 +139,12 @@
               <span class="hint-line">(<span data-derived="auto-allow-min"></span>–<span data-derived="auto-allow-max"></span>, default <span data-derived="auto-allow-default"></span>)</span>
             </div>
           </div>
+        </div>
+
+        <!-- Next version (owner 2026-12-09): the "don't warn me about this again" choices of the warning page. -->
+        <div class="opt-block">
+          <label class="check"><input type="checkbox" id="notRunnableNotice"> <strong>Notice for files that cannot run on this computer</strong></label>
+          <label class="check"><input type="checkbox" id="shellScriptWarning"> <strong>Warn about shell scripts (.sh) on macOS and Linux</strong></label>
         </div>
 
         <div class="opt-block">
@@ -159,7 +166,7 @@
             <strong class="field">False positive reduction</strong>
             <label class="grow"><span class="sr-only">False positive reduction</span><input type="range" id="fpSlider" class="fp-slider"></label>
             <div class="fp-hint-col">
-              <p class="hint-line">Higher = fewer false alarms: filters VirusTotal results and sets from which score a download gets a warning window.</p>
+              <p class="hint-line">Higher = fewer false alarms: filters which VirusTotal engines count.</p>
             </div>
           </div>
           <div id="fpLabels" class="fp-labels"></div>

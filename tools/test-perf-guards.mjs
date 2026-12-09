@@ -69,7 +69,8 @@ globalThis.chrome = {
 
 // ── P4: lazy, precompiled list modules ───────────────────────────────────────
 // 6.0.0: PublicSuffixList is no longer a list module — it asks Chrome (chrome.publicSuffix); not in this list any more.
-const LIST_WRAPPERS = ["HostList", "TopSitesFilter", "Brands", "SuspiciousTlds", "SuspiciousDomains",
+// Next version: the curated SuspiciousTlds list is gone — the TLD sign uses AbusedTlds (HaGeZi TLD with exceptions).
+const LIST_WRAPPERS = ["HostList", "TopSitesFilter", "Brands", "SuspiciousDomains",
                        "RiskyHostingSites", "UrlShorteners", "GovSuffixes", "RdapCctlds", "PlatformSuffixes"];
 const nativeParse = JSON.parse;
 let parses = 0;
@@ -85,8 +86,6 @@ JSON.parse = nativeParse;
 {
   const [host, hit] = Object.entries(data.HostList)[0];
   ok("P4: HostList answers from the shipped table", W.HostList.lookup(host)?.score === hit.score, host);
-  const [tld, tScore] = Object.entries(data.SuspiciousTlds)[0];
-  ok("P4: SuspiciousTlds answers from the shipped table", W.SuspiciousTlds.lookup(tld)?.score === tScore, tld);
   const [dom, dScore] = Object.entries(data.SuspiciousDomains)[0];
   ok("P4: SuspiciousDomains answers from the shipped table", W.SuspiciousDomains.lookup(dom)?.score === dScore, dom);
   const site = data.RiskyHostingSites[0];

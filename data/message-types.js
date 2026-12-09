@@ -63,7 +63,8 @@ export const MSG_GET_BROWSER_UPDATE   = "GET_BROWSER_UPDATE";    // {} → band 
 
 // download warning page / VirusTotal key prompt → SW (warnRiskyDownloads, 4.3.0)
 export const MSG_GET_DOWNLOAD_CHECK  = "GET_DOWNLOAD_CHECK";  // {} → { record, look } for the sender's ?downloadId= (C28)
-export const MSG_DISMISS_DOWNLOAD    = "DISMISS_DOWNLOAD";    // {} — the user is done: release the check
+export const MSG_DISMISS_DOWNLOAD    = "DISMISS_DOWNLOAD";    // { silence? } — the user is done: release the check;
+                                                              // next version: silence = a DOWNLOAD_SILENCE switch to turn off
 export const MSG_DOWNLOAD_ALWAYS_IGNORE = "DOWNLOAD_ALWAYS_IGNORE"; // {} — 5.1.3: "Download: <file host>" on the allow list, then done
 export const MSG_VT_KEY_PROMPT_DONE  = "VT_KEY_PROMPT_DONE";  // { dontShowAgain } — nudge closed
 // SW → download warning page (4.3.4, DS 3.3.0 item 16): a late VirusTotal verdict for an open page

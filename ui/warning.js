@@ -100,10 +100,25 @@ function showSeverity(sev) {
   document.title = `3P Matrix — ${v.title}`;
 }
 
+// 6.2.0 (design §5c level 5): each sign is one line; a sign may carry its own explanation lines (the platform's
+// upload barrier and malware check), shown under it. Strings are plain text (textContent), never HTML.
+function signItem(sign) {
+  const li = document.createElement("li");
+  const text = typeof sign === "string" ? sign : sign.label;
+  li.textContent = text;
+  const lines = typeof sign === "string" ? [] : (Array.isArray(sign.lines) ? sign.lines : []);
+  if (lines.length) {
+    const sub = document.createElement("ul");
+    sub.className = "dlg-sign-lines";
+    sub.replaceChildren(...lines.map((t) => { const x = document.createElement("li"); x.textContent = t; return x; }));
+    li.append(sub);
+  }
+  return li;
+}
 function showSignals(list) {
   const reasonSignal = exfilChannel ? exfilView(exfilChannel).signal : (pageScam ? pageScamView(pageScam).signal : null);
   const all = reasonSignal ? [reasonSignal, ...list] : list;
-  $("warnSignals").replaceChildren(...all.map((s) => { const li = document.createElement("li"); li.textContent = s; return li; }));
+  $("warnSignals").replaceChildren(...all.map(signItem));
 }
 
 // 4.7.0 — a page-scam reason may replace the button labels, hide Trust (canTrust: false) and replace the small
@@ -123,7 +138,7 @@ function applyPageScamLayout() {
   if (pageScam.cont) $("btnContinue").textContent = pageScam.cont;
   if (pageScam.canTrust === false) $("btnTrust").hidden = true;
   if (pageScam.note) $("warnNote").textContent = pageScam.note;
-  if (!pageScam.scoreSite) { $("warnScore").hidden = true; $("warnChecking").hidden = true; }
+  if (!pageScam.scoreSite) $("warnScore").hidden = true;
 }
 
 async function action(kind) {
@@ -152,7 +167,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("btnBack").addEventListener("click", () => action(M.WARNING_ACTION.GO_BACK));
   $("btnTrust").addEventListener("click", () => action(M.WARNING_ACTION.TRUST));
   $("btnContinue").addEventListener("click", () => action(M.WARNING_ACTION.CONTINUE_ONCE));
-  $("optionsLink").addEventListener("click", (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
   $("btnBack").focus();
 
   if (pageScam && !pageScam.scoreSite) return;            // 4.7.0: deviceCode — the page is real, no score to fetch
@@ -162,13 +176,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!res || !res.ok || !res.data) throw new Error(res && res.error || "not scorable");
     const r = res.data;
     showSeverity(r.severity === SEVERITY.NONE ? SEVERITY.SUSPECT : r.severity);
-    $("warnScore").textContent = `risk score ${r.score}`;
-    showSignals(r.signals);
+    // 6.2.0 (owner 2026-12-09): users see the signs and their one-line explanations, never the calculation.
+    $("warnScore").hidden = true;
+    showSignals(Array.isArray(r.signs) ? r.signs : r.signals);
   } catch (e) {
-    $("warnScore").textContent = "score unavailable";
+    $("warnScore").textContent = "check unavailable";
     console.warn(LOG_PREFIX, "warning: evaluate", e);     // visible: "score unavailable" above
-  } finally {
-    $("warnChecking").hidden = true;
   }
 });
 
