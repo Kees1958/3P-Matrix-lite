@@ -146,6 +146,11 @@ ok("CMS (next version): a file from a Joomla code folder is a small download sig
 ok("CMS: a file from Magento /skin/ is a small download signal", cmsFile("https://bakery-example.com/skin/x/tool.exe"));
 ok("CMS: a file from an upload folder (Drupal /sites/…/files/, Magento /pub/media/) is not",
    !cmsFile("https://bakery-example.com/sites/default/files/tool.exe") && !cmsFile("https://bakery-example.com/pub/media/tool.exe"));
+// 6.2.0 regression: .jar/.apk/.msix moved from the archives to the programs — application/zip lists them, but a zip
+// type must stay an ARCHIVE type, never a program type (else every .docx / .epub / .whl served as zip is "a program").
+const zipAs = (name, mime) => FilenameAnalysis.classifyDownload(`https://example.com/${name}`, `https://example.com/${name}`, name, mime);
+ok("zip types: .docx / .epub / .whl served as zip are not monitored", ["report.docx", "book.epub", "p-1.0-py3-none-any.whl"].every((n) => zipAs(n, "application/zip") === null));
+ok("zip types: invoice.pdf served as zip is an ARCHIVE, not a program", zipAs("invoice.pdf", "application/zip")?.fileType === FilenameAnalysis.FILE_TYPE.ARCHIVE);
 ok("sys is a harmful extension", DangerousExts.DANGEROUS.set.has("sys"));
 ok("OS: .exe runs directly on Windows, not on Linux", DangerousExts.runClass("exe", "win") === DangerousExts.RUN.DIRECT && DangerousExts.runClass("exe", "linux") === DangerousExts.RUN.NONE);
 ok("OS: .deb is direct on Linux, an extra step on ChromeOS", DangerousExts.runClass("deb", "linux") === DangerousExts.RUN.DIRECT && DangerousExts.runClass("deb", "cros") === DangerousExts.RUN.ACTION);
