@@ -235,7 +235,6 @@ function settingsSnapshot(state) {
     // Next version (owner 2026-12-09): the FP level only selects VirusTotal engines (read when VirusTotal is asked);
     // the "don't warn me about this again" switches (DOWNLOAD_SILENCE) decide the notice / no-file-type / .sh cases.
     notRunnableNotice:  s.notRunnableNotice,
-    noFileTypeWarning:  s.noFileTypeWarning,
     quietExts:          s.shellScriptWarning ? [] : DangerousExts.SHELL.list.slice(),
     autoAllow:          s.autoAllow,
     autoAllowThreshold: s.autoAllowThreshold,
@@ -347,17 +346,16 @@ function startCheck(item, state) {
 // only when the verdict is WORSE than what the user saw; otherwise release silently.
 // 4.4.1 — WarnPolicy's download decision for a record (one place for every caller).
 // Next version (owner 2026-12-09): the points rule — the file type is the base value, other signs give 2/1/0 points,
-// 2 points → the window; a file that cannot run here → the notice; no file type (Windows) → the window.
+// 2 points → the window; a file that cannot run here (also a file without any type on Windows) → the notice.
 function warnDecision(record) {
   const entries = (record.hostVerdict ?? record.hostResult)?.breakdown;   // 5.0.4: the verdict used
   return WarnPolicy.downloadDecision({ entries, vtMalicious: record.vtRawStats?.malicious,
-    notRunnableNotice: record.notRunnableNotice !== false, noFileTypeWarning: record.noFileTypeWarning !== false });
+    notRunnableNotice: record.notRunnableNotice !== false });
 }
 
 // Next version — which "don't warn me about this again" switch the page offers for this decision (null = none).
 function silenceKindFor(record, decision) {
   if (decision.reason === WarnPolicy.REASON.NOT_RUNNABLE) return DOWNLOAD_SILENCE.NOT_RUNNABLE;
-  if (decision.reason === WarnPolicy.REASON.NO_FILE_TYPE) return DOWNLOAD_SILENCE.NO_FILE_TYPE;
   const ext = String(record.confirmedExt || record.ext || "").toLowerCase();
   return DangerousExts.SHELL.set.has(ext) ? DOWNLOAD_SILENCE.SHELL_SCRIPTS : null;
 }

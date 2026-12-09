@@ -19,10 +19,10 @@
     "lib/downloadsentinel/util/RdapCctlds.default.js": "util/RdapCctlds.default.js",
     "lib/downloadsentinel/util/RiskyHostingSites.default.js": "util/RiskyHostingSites.default.js",
     "lib/downloadsentinel/util/SuspiciousDomains.default.js": "util/SuspiciousDomains.default.js",
-    "lib/downloadsentinel/util/SuspiciousTlds.default.js": "util/SuspiciousTlds.default.js",
     "lib/downloadsentinel/util/TopSitesFilter.default.js": "util/TopSitesFilter.default.js",
     "lib/downloadsentinel/util/UrlShorteners.default.js": "util/UrlShorteners.default.js",
-    "data/wallet-words.js": "data/wallet-words.js"
+    "data/wallet-words.js": "data/wallet-words.js",
+    "lib/downloadsentinel/util/AbusedTlds.default.js": "data/spam-tlds.js"
   },
   "record": {
     "source": "Shared_Extension_Utilities",
@@ -30,7 +30,7 @@
     "ref": null,
     "commit": "e5034830624bb9794eb5d4bbdc591a44c558c0c9",
     "from": "/home/claude/shared_extension_utilities",
-    "date": "2026-12-09T16:25:15.680Z",
+    "date": "2026-12-09T17:11:31.289Z",
     "files": {
       "data/spam-tlds.js": "be721e2fd8de1dcf8aeae2c5ccbdb3b727e648469b731987f9ad2525e32af8e2",
       "data/scam-host-list.js": "500e5dea1f1aa5bf7a3871b33e526608f318045274029846dc3e37300a25705a",
@@ -52,7 +52,8 @@
       "lib/downloadsentinel/util/SuspiciousTlds.default.js": "ff98333e5a043b76e1766faa38bedbb93cd3e763995a98963f6ca59a39575f03",
       "lib/downloadsentinel/util/TopSitesFilter.default.js": "19973220be794f1569192dea4f55da1160d47975eb50d6587f5a8824b0bcbbc4",
       "lib/downloadsentinel/util/UrlShorteners.default.js": "ddaca56fe466ed3c528369670f3c524696de59080f875d20132498f7ae5d2146",
-      "data/wallet-words.js": "bbdad09bd0239e46d3e9e6c5c6b5bd46038c63f835257b95c0607259a74c5286"
+      "data/wallet-words.js": "bbdad09bd0239e46d3e9e6c5c6b5bd46038c63f835257b95c0607259a74c5286",
+      "lib/downloadsentinel/util/AbusedTlds.default.js": "be721e2fd8de1dcf8aeae2c5ccbdb3b727e648469b731987f9ad2525e32af8e2"
     },
     "review": {
       "data/known-attack-signs.js": {
@@ -63,15 +64,6 @@
         }
       },
       "util/SuspiciousDomains.default.js": {
-        "reviewOn": "major",
-        "reviewedForMajor": {
-          "3P Matrix": 6,
-          "Safe Surfing Sentinel": 2,
-          "DownloadSentinel": 3,
-          "3D Matrix Evolution": 1
-        }
-      },
-      "util/SuspiciousTlds.default.js": {
         "reviewOn": "major",
         "reviewedForMajor": {
           "3P Matrix": 6,

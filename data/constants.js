@@ -643,17 +643,15 @@ export const RGB_CHANNEL_MAX = 255;                                       // war
 // kind (sent by the page) → the state.downloads switch it turns off. Options shows the same switches.
 export const DOWNLOAD_SILENCE = Object.freeze({
   NOT_RUNNABLE:  "notRunnableNotice",
-  NO_FILE_TYPE:  "noFileTypeWarning",
   SHELL_SCRIPTS: "shellScriptWarning"
 });
 export const DOWNLOAD_DEFAULTS = Object.freeze({
   vtApiKey:             "",                              // "" = no VirusTotal key
   vtEnabled:            true,                            // VirusTotal check on (needs a key)
   // Next version (owner 2026-12-09): "Silent when inconclusive" is gone — the points rule (lib WarnPolicy) always
-  // decides: fewer than 2 points = quiet. The three switches below are the "don't warn me about this again" choices
+  // decides: fewer than 2 points = quiet. The two switches below are the "don't warn me about this again" choices
   // (DOWNLOAD_SILENCE), each on by default and offered on the warning page itself.
   notRunnableNotice:    true,                            // notice "No issue on this computer" (file cannot run here)
-  noFileTypeWarning:    true,                            // Windows: warn about a file without any file type
   shellScriptWarning:   true,                            // macOS/Linux: .sh and other shell scripts get the base value
   autoAllow:            false,                           // "Silent when probably safe"
   autoAllowThreshold:   DS_APP.AUTO_ALLOW_THRESHOLD_DEFAULT,

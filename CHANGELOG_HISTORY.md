@@ -26,6 +26,9 @@ keeps its scores (its own dry test: 44 normal / 25 attack addresses — points w
   `noFileType`, `quiet`); `extFromMime()`; base value alone → Probably Safe. Removed: FP-level scaling, the platform
   deflator, the ClassicLure sign. **DeliveryContext** — no per-level strategy. **DangerousExts** — Unix scripts do not
   run on a standard Windows (`installNote()`), `SHELL` list. **DeviceVendorHosts** (new) — NAS / router DDNS.
+- **No file type on Windows** = the notice, 2 points still warn; RDAP no date = 0 points (`meta.noDate`);
+  **lib util/AbusedTlds.js** (HaGeZi TLD with exceptions, copy of data/spam-tlds.js) for the site AND download check;
+  lib `SuspiciousTlds*` removed.
 - **Label follows the decision** — `WarnPolicy.CONFIG.LABEL` / `downloadDecision().label` → `record.decisionLabel`;
   ui/download-warning.js shows and colours it (VirusTotal's own rating stays in its box).
 - **core/download-guard.js** — `warnDecision(record)` (points), `silenceKindFor()`, the notice in a small window
@@ -36,8 +39,9 @@ keeps its scores (its own dry test: 44 normal / 25 attack addresses — points w
   usual; `warningView()` for the warning page.
 - **core/online-checks.js** — `evaluateSite()` and its score cache removed (decision B); `MSG_EVALUATE_SITE` returns
   the local view; the warning page lost "Checking domain age and threat-intel DNS…" and the Options link.
-- **State** — `silentWhenInconclusive` dropped by normalizeDownloads; new `notRunnableNotice`, `noFileTypeWarning`,
-  `shellScriptWarning` (DOWNLOAD_SILENCE, default on); `MSG_DISMISS_DOWNLOAD` takes an optional `silence`
+- **State** — `silentWhenInconclusive` dropped by normalizeDownloads; new `notRunnableNotice`, `shellScriptWarning`
+  (DOWNLOAD_SILENCE, default on); the schema-6 Show Matrix conversion removed as scheduled (owner: accepted loss;
+  5.x backup files restore without those overrides); `MSG_DISMISS_DOWNLOAD` takes an optional `silence`
   (validated by `silenceDownloadKind()`). Protections page: the three switches and one window sentence.
 - **Lists** 2026.12.09 (e503483): Brands + office365 / sharepoint; Curated DDNS pages.dev / workers.dev 90 → 85; list
   titles "Curated DDNS", "HaGeZi TLD with exceptions", "Combined hosts".

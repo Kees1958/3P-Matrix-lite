@@ -159,7 +159,6 @@ function downloadsModel(state) {
     vtKeySet:           vtKeyIsSet(state),
     vtEnabled:          d.vtEnabled,
     notRunnableNotice:  d.notRunnableNotice,       // next version: the "don't warn me about this again" switches
-    noFileTypeWarning:  d.noFileTypeWarning,
     shellScriptWarning: d.shellScriptWarning,
     autoAllow:          d.autoAllow,
     autoAllowThreshold: d.autoAllowThreshold,

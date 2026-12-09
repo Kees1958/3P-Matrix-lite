@@ -61,7 +61,6 @@ export function dsSettingsView(state) {
     vtApiKey:             d.vtApiKey,
     isVtApiKeySet:        vtKeyIsSet(state),
     notRunnableNotice:    d.notRunnableNotice,          // next version: the DOWNLOAD_SILENCE switches
-    noFileTypeWarning:    d.noFileTypeWarning,
     shellScriptWarning:   d.shellScriptWarning,
     autoAllow:            d.autoAllow,
     autoAllowThreshold:   d.autoAllowThreshold,
@@ -160,7 +159,7 @@ export function shouldOfferVtKey(state) {
 // ── Mutations (pure — background.js runs them inside mutate(), normalizeState() validates again) ────
 // Fields Options may change. vtApiKey is NOT here: it has its own message (setVtKey), so a key can never
 // be overwritten by a settings form that does not show it.
-const EDITABLE = Object.freeze(["vtEnabled", "notRunnableNotice", "noFileTypeWarning", "shellScriptWarning", "autoAllow", "autoAllowThreshold", "fpReductionLevel",
+const EDITABLE = Object.freeze(["vtEnabled", "notRunnableNotice", "shellScriptWarning", "autoAllow", "autoAllowThreshold", "fpReductionLevel",
                                 "trustAppStores", "warningColor", "warningTitle",     // 5.1.3: trusted domains → the allow list
                                 "vtKeyInBackup"]);                                   // next version (owner 2026-12-03)
 

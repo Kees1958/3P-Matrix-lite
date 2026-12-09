@@ -70,7 +70,6 @@ const NO_HEURISTIC_SIGNALS = "Heuristics found no alarming signals";
 const BUTTON_IDS = Object.freeze(["btnOk", "btnVt", "btnAlwaysIgnore"]);   // 5.1.3: + Always ignore
 // Next version (owner 2026-12-09) — the points rule's page looks. OUTCOME/REASON values: lib WarnPolicy.
 const OUTCOME_NOTICE = WarnPolicy.OUTCOME.NOTICE;
-const REASON_NO_FILE_TYPE = WarnPolicy.REASON.NO_FILE_TYPE;
 const BASE_SOURCE = WarnPolicy.CONFIG.BASE_SOURCE;                 // the file-type row (its line explains the notice)
 const NOTICE = Object.freeze({
   TITLE: "No issue on this computer",
@@ -81,7 +80,6 @@ const OK_BUTTON_TEXT = "Proceed anyway";
 // "Don't warn me about this again" — the text per DOWNLOAD_SILENCE kind (the service worker picks the kind).
 const SILENCE_TEXT = Object.freeze({
   [DOWNLOAD_SILENCE.NOT_RUNNABLE]:  "Don't show this notice again for files that cannot run on this computer",
-  [DOWNLOAD_SILENCE.NO_FILE_TYPE]:  "Don't warn me again about files without a file type",
   [DOWNLOAD_SILENCE.SHELL_SCRIPTS]: "Don't warn me again about shell scripts (.sh)"
 });
 
@@ -258,7 +256,7 @@ function onLiveUpdate(msg, sender) {
   render({ ...lastModel, record: msg.record });
 }
 
-// Next version — the file-type line of the record (the notice and the "no file type" warning explain themselves by it).
+// Next version — the file-type line of the record (the notice explains itself by it).
 function baseLine(r) {
   const row = (hostOf(r)?.breakdown || []).find((x) => x && x.source === BASE_SOURCE);
   return row ? sanitizeLabel(row.label) : "";
@@ -295,7 +293,6 @@ function render(model) {
   for (const id of ["btnVt", "btnAlwaysIgnore"]) $(id).hidden = false;
   $("btnOk").textContent = OK_BUTTON_TEXT;
   $("btnOk").classList.replace("btn-safe", "btn-risky");
-  if (r.decisionReason === REASON_NO_FILE_TYPE && baseLine(r)) $("warningSubtitle").textContent = baseLine(r);
   renderDisclaimer(r);
   renderVt(r);
   renderHost(r);

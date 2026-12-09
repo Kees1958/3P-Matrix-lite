@@ -47,24 +47,17 @@ function eq(name, actual, expected) {
 const oldRulesOf = (raw) => normalizeState({ schema: OLD_SCHEMA, matrixRules: raw }).matrixRules;
 const everywhere = (dest, column, action) => ({ level: C.ANY_LEVEL, scope: C.SCOPE_GLOBAL, dest, column, action });
 
-// Schema 6 (6.0.0): Show Matrix overrides → rules for every level, Everywhere
+// Schema 6 (6.0.0): the Show Matrix → rules conversion was removed in 6.2 (owner 2026-12-09, accepted loss): old-shape
+// data and 5.x backup files keep everything else, without those overrides.
 const both = { [OLD_SCRIPT]: BLOCK, [OLD_FRAME]: ALLOW };
-eq("schema 6: one rule per override, every level, Everywhere", oldRulesOf({ [OLD_GLOBAL_KEY]: { "a.example": both } }),
-   [everywhere("a.example", C.COLUMN.SCRIPT, BLOCK), everywhere("a.example", C.COLUMN.FRAME, ALLOW)]);
-eq("schema 6: junk dropped", oldRulesOf({ [OLD_GLOBAL_KEY]: { "not a host": both, "b.example": { [OLD_SCRIPT]: "nope" } } }), []);
-eq("schema 6: empty → []", oldRulesOf(undefined), []);
-const g = normalizeState({ schema: OLD_SCHEMA, matrixRules: { [OLD_GLOBAL_KEY]: { "a.example": both } } });
-eq("schema 6: idempotent on converted data", normalizeState(g).matrixRules, g.matrixRules);
-eq("current schema: a list stays a list", normalizeState({ schema: C.STATE_SCHEMA_VERSION, matrixRules: g.matrixRules }).matrixRules, g.matrixRules);
-eq("current schema: an old-shape object is not converted again (dropped)",
-   normalizeState({ schema: C.STATE_SCHEMA_VERSION, matrixRules: { [OLD_GLOBAL_KEY]: { "a.example": both } } }).matrixRules, []);
-const many = {};
-for (let i = 0; i < C.MATRIX_RULES_MAX + CAP_OVERFLOW; i++) many[`d${i}.example`] = { [OLD_SCRIPT]: BLOCK };
-eq("cap = MATRIX_RULES_MAX", oldRulesOf({ [OLD_GLOBAL_KEY]: many }).length, C.MATRIX_RULES_MAX);
+eq("schema 6 removed: an old-shape object is dropped, never half-converted", oldRulesOf({ [OLD_GLOBAL_KEY]: { "a.example": both } }), []);
+eq("current schema: a list stays a list",
+   normalizeState({ schema: C.STATE_SCHEMA_VERSION, matrixRules: [everywhere("a.example", C.COLUMN.SCRIPT, BLOCK)] }).matrixRules,
+   [everywhere("a.example", C.COLUMN.SCRIPT, BLOCK)]);
 {
   const file = { format: SETTINGS_FORMAT, stateSchema: OLD_SCHEMA, settings: { startupLevel: C.LEVEL.HIGH, showMatrixRules: { [OLD_GLOBAL_KEY]: { "c.example": both } } } };
-  eq("5.x backup file: Show Matrix rules restored as rules", normalizeState(fromSettingsFile(file)).matrixRules,
-     [everywhere("c.example", C.COLUMN.SCRIPT, BLOCK), everywhere("c.example", C.COLUMN.FRAME, ALLOW)]);
+  const restored = normalizeState(fromSettingsFile(file));
+  eq("5.x backup file: restored without the Show Matrix overrides", [restored.matrixRules, restored.startupLevel], [[], C.LEVEL.HIGH]);
 }
 
 // Schema / migration list (C32)
@@ -76,8 +69,6 @@ eq("normalized state carries STATE_SCHEMA_VERSION", normalizeState({}).schema, C
 const rulesOf = (raw) => normalizeState({ matrixRules: raw }).matrixRules;      // no schema = oldest data
 eq("removed schema-2 conversion: per-site key dropped", rulesOf({ "site.example": { "c.example": both } }), []);
 eq("removed schema-2 conversion: legacy { code } entry dropped", rulesOf({ [OLD_GLOBAL_KEY]: { "e.example": { [LEGACY_CODE]: BLOCK } } }), []);
-eq("removed schema-2 conversion: global entries of old data kept", rulesOf({ [OLD_GLOBAL_KEY]: { "c.example": both }, "site.example": { "x.example": both } }),
-   [everywhere("c.example", C.COLUMN.SCRIPT, BLOCK), everywhere("c.example", C.COLUMN.FRAME, ALLOW)]);
 {
   let error = "";
   try { fromSettingsFile({ format: SETTINGS_FORMAT, state: { level: C.LEVEL.HIGH } }); } catch (e) { error = e.message; }

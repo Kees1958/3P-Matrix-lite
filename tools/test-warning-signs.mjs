@@ -53,7 +53,7 @@ const DOWNLOAD_CASES = Object.freeze([
   [".sh on Windows (cannot run → notice)",    "https://raw.githubusercontent.com/a/b/main/install.sh", {},     "N"],
   [".sh on Linux from GitHub (1 point)",       "https://raw.githubusercontent.com/a/b/main/install.sh", { os: "linux" }, "-"],
   [".sh on Linux from GitHub + chat",          "https://raw.githubusercontent.com/a/b/main/install.sh", { os: "linux", referrer: GMAIL_PAGE }, "W"],
-  ["no file type, Windows (warning)",          "https://example.com/download/7741", { filename: "7741" },      "W"],
+  ["no file type, Windows (cannot run → notice)", "https://example.com/download/7741", { filename: "7741" },   "N"],
   ["no file type, Linux (base value only)",    "https://example.com/download/7741", { filename: "7741", os: "linux" }, "-"],
   ["no extension, server says .exe (MIME)",    "https://example.com/download/7741", { filename: "7741", mime: "application/x-msdownload" }, "-"],
   ["\"Download ZIP\", clicked",                 "https://codeload.github.com/a/b/zip/refs/heads/main", { filename: "b-main.zip" }, "-"],
@@ -82,7 +82,7 @@ const { WarnPolicy } = await load("lib/downloadsentinel/protection/WarnPolicy.js
 const { StagingCheck } = await load("lib/downloadsentinel/protection/StagingCheck.js");
 const { SketchyUrlCheck } = await load("lib/downloadsentinel/protection/SketchyUrlCheck.js");
 const { RiskyHostingSites } = await load("lib/downloadsentinel/util/RiskyHostingSites.js");
-const { SuspiciousTlds } = await load("lib/downloadsentinel/util/SuspiciousTlds.js");
+const { AbusedTlds } = await load("lib/downloadsentinel/util/AbusedTlds.js");
 const { DangerousExts } = await load("lib/downloadsentinel/util/DangerousExts.js");
 const { DeviceVendorHosts } = await load("lib/downloadsentinel/util/DeviceVendorHosts.js");
 const { FilenameAnalysis } = await load("lib/downloadsentinel/util/FilenameAnalysis.js");
@@ -116,7 +116,7 @@ function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tl
   const category = c.isScript ? "script" : (c.fileType === FilenameAnalysis.FILE_TYPE.UNKNOWN_BINARY ? FilenameAnalysis.FILE_TYPE.EXECUTABLE : c.fileType);
   const result = ScoringEngineV2.evaluateHostReputation({
     dnsChecks: DNS_RESOLVED, rdap: young ? { score: APP.RDAP_YOUNG_SCORE, label: `${YOUNG_RDAP_DAYS} days old` } : { score: 0 },
-    domainHit: null, tldHit: tld ? SuspiciousTlds.lookup(tld) : null, hostListHit: null,
+    domainHit: null, tldHit: tld ? AbusedTlds.lookup(host) : null, hostListHit: null,
     stagingKeywords: StagingCheck.checkKeywords({ finalUrl: url, filename: name, fileCategory: category }),
     stagingFormat: StagingCheck.checkFormat({ ext: c.ext, totalBytes: 0, sizeKnown: false }),
     sketchyUrl: SketchyUrlCheck.check(url), mimeResult: null, sizeResult: null,

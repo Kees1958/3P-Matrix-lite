@@ -7,7 +7,7 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 **Downloads: a warning only when it matters — the points rule.** A program or script is a starting point, not a warning. Serious signs give 2 points (a very new domain, a free DDNS address, a risky-host list, a disguised file type), small signs 1 (a file-sharing site such as GitHub, a link from a chat or webmail, HTTP, a redirect chain, a download without a click …). From 2 points the window opens; known threats and disguised files always warn. The same at every protection level and false-positive setting.
 
-**A file that cannot run on your computer** (a .sh or .py on Windows, an .exe on Linux) gets a small notice "No issue on this computer", with a tick box to stop these notices. **A file without any file type on Windows** gets a warning, with a tick box to stop those. **Shell scripts on macOS and Linux** count as programs, with a tick box to stop that.
+**A file that cannot run on your computer** (a .sh or .py on Windows, an .exe on Linux, a file without any type on Windows) gets a small notice "No issue on this computer", with a tick box to stop these notices; a file without any type still warns at 2 points (a renamed program). **Shell scripts on macOS and Linux** count as programs, with a tick box to stop that. A domain whose age the registry does not publish no longer counts.
 
 **The verdict follows the decision**: Probably Safe (no sign), Probably Inconclusive (one small sign, quiet), Probably Suspicious (a warning), Probably Malicious (a known threat or a disguised file).
 
@@ -15,7 +15,7 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 **The site warning judges pages only**: file links are left to download protection. Domain age and the DNS filter are no longer part of the site warning (they only ran after it had opened).
 
-**Abused domain endings (HaGeZi list) count the same**; alone they warn at High and Strict. **A brand name on an abused ending** (rabobank-veilig.click) always warns.
+**Abused domain endings (HaGeZi list with its exceptions) count the same, for sites and downloads**; alone they warn at High and Strict. **A brand name on an abused ending** (rabobank-veilig.click) always warns.
 
 **Your home NAS or router address** (synology.me, myfritz.net …) and its standard port no longer warn.
 

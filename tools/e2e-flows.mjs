@@ -437,11 +437,11 @@ try {
      r.ok && r.data.downloads.fpReductionLevel === C.FP_LEVEL.HIGH && r.data.downloads.silentWhenInconclusive === undefined, r.data && r.data.downloads);
   r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { silentWhenInconclusive: true } });
   ok("download settings: the old 'Silent when inconclusive' field is refused", !r.ok, r);
-  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: false, noFileTypeWarning: false, shellScriptWarning: false } });
-  ok("download settings: the three 'don't warn me about this again' switches save",
-     r.ok && r.data.downloads.notRunnableNotice === false && r.data.downloads.noFileTypeWarning === false && r.data.downloads.shellScriptWarning === false,
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: false, shellScriptWarning: false } });
+  ok("download settings: the two 'don't warn me about this again' switches save",
+     r.ok && r.data.downloads.notRunnableNotice === false && r.data.downloads.shellScriptWarning === false,
      r.data && r.data.downloads);
-  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: true, noFileTypeWarning: true, shellScriptWarning: true } });
+  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: true, shellScriptWarning: true } });
   warningPage = waitWarning(DOWNLOAD_WAIT_MS);
   dlTab = await startDownload(twoPointUrl);
   const iw = await warningPage;

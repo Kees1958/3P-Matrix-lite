@@ -132,12 +132,7 @@ const rule = (level, scope, dest, column, action) => ({ level, scope, dest, colu
   const back = M.saveAll(saved, e2);
   check("save makes it permanent", back.permanent.length === 0 && back.edits.length === 0);
 }
-// 9. Stored-data conversion (schema 6): old global Show Matrix overrides keep working.
-{
-  const old = S.normalizeState({ schema: 5, level: LEVEL.HIGH, matrixRules: { "*": { [TRACKER]: { script: ALLOW } } } });
-  check("old override converted to an every-level Everywhere rule", old.matrixRules.length === 1 && old.matrixRules[0].level === ANY_LEVEL && old.matrixRules[0].scope === SCOPE_GLOBAL);
-  check("…and still allows at High", decide(old, PAGE, TRACKER, COLUMN.SCRIPT) === ALLOW);
-}
+// 9. (6.2: the schema-6 conversion of old Show Matrix overrides is gone — owner 2026-12-09; tools/test-matrix-migration.mjs.)
 
 // 10. The popup matrix model (core/matrix-view.js): colour = the replay of the built rules.
 {

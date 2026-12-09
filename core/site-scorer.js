@@ -31,8 +31,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { SCORE, SEVERITY, USUAL_PORTS, SITE_DIALOG_FROM, REDIRECT_CHAIN, LEVEL } from "../data/constants.js";
-import { SPAM_TLDS, SPAM_TLD_EXCEPTIONS } from "../data/spam-tlds.js";
-import { parseHttpUrl, registeredDomain, tldOf, isIpHost, isPrivateHost, isInDomainList } from "../util/domain.js";
+import { parseHttpUrl, registeredDomain, isIpHost, isPrivateHost } from "../util/domain.js";
+import { AbusedTlds } from "../lib/downloadsentinel/util/AbusedTlds.js";   // next version: HaGeZi TLD with exceptions (one list)
 import { SketchyUrlCheck } from "../lib/downloadsentinel/protection/SketchyUrlCheck.js";
 import { LookalikeDomainCheck } from "../lib/downloadsentinel/protection/LookalikeDomainCheck.js";
 import { CombinationScoring } from "../lib/downloadsentinel/protection/CombinationScoring.js";
@@ -46,8 +46,6 @@ import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
 const WWW_PREFIX = "www.";            // 4.5.6: "www.discord.com" is the listed site itself, not a user-made host
-const SPAM_TLD_SET = new Set(SPAM_TLDS);
-const SPAM_EXCEPTION_SET = new Set(SPAM_TLD_EXCEPTIONS);
 const SIGNAL_SUFFIX_RE = /\s*\(\+\d+\).*$/;          // strips DownloadSentinel's "(+15)" score suffix
 const RISK_SCALE_MAX = 100;                          // DownloadSentinel risk scores run 0 … 100
 const LOOKALIKE_KIND = Object.freeze({ BRAND: "brand", SITE: "site" });   // LookalikeDomainCheck result types
@@ -107,10 +105,6 @@ export function combine(entries) {
 
 // Next version (owner 2026-12-09): HaGeZi TLD with exceptions — every listed TLD weighs the same (SCORE.ABUSED_TLD);
 // alone it weighs SCORE.ABUSED_TLD_ALONE (applied in scoreLocal once every sign is known).
-function onAbusedTld(host, site, tld) {
-  if (SPAM_EXCEPTION_SET.has(site) || isInDomainList(host, SPAM_TLD_EXCEPTIONS)) return false;
-  return SPAM_TLD_SET.has(tld);
-}
 function tldEntry(tld) {
   return { score: SCORE.ABUSED_TLD, label: LINE.TLD(tld), source: TLD_SOURCE };
 }
@@ -182,10 +176,10 @@ export function scoreLocal(url, context = {}) {
       entries.push({ score: scaled(domHit.score, SCORE.DOMAIN_LIST_BASE), platform: open, source: "DomainList",
                      label: open ? LINE.DOMAIN_ON_PLATFORM(domHit.matchedDomain) : LINE.DOMAIN_MISUSED(domHit.matchedDomain) });
     }
-    const tld = tldOf(host);
-    if (onAbusedTld(host, site, tld)) {
-      entries.push(tldEntry(tld));
-      const brandOnTld = brandOnAbusedTldEntry(host, tld);
+    const abused = AbusedTlds.lookup(host, site);
+    if (abused) {
+      entries.push(tldEntry(abused.tld));
+      const brandOnTld = brandOnAbusedTldEntry(host, abused.tld);
       if (brandOnTld) entries.push(brandOnTld);
     }
     const platformDomain = (domHit && DeliveryPatterns.isOpenPlatform(domHit.matchedDomain)) ? domHit.matchedDomain : (platform ? platform.host : null);

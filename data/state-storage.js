@@ -33,7 +33,7 @@
 //   contentModes         { [level]: CONTENT_MODE } — the popup's CODE | ALL per level (6.0.0); absent = DEFAULT_CONTENT_MODES
 //   theme                THEME value (6.0.0): Auto follows the system, Light / Dark keep that theme
 //   downloads            warnRiskyDownloads (4.3.0, DownloadSentinel settings) — defaults DOWNLOAD_DEFAULTS:
-//                        { vtApiKey, vtEnabled, notRunnableNotice, noFileTypeWarning, shellScriptWarning, autoAllow, autoAllowThreshold, fpReductionLevel,
+//                        { vtApiKey, vtEnabled, notRunnableNotice, shellScriptWarning, autoAllow, autoAllowThreshold, fpReductionLevel,
 //                          trustedDomains[], warningColor{r,g,b}, warningTitle, vtKeyPromptDismissed,
 //                          (4.3.4's trustAiDownloads dropped in 4.3.6: not copied, so it disappears on load) }
 //                        A new key, not a changed shape: older states simply get the defaults (no
@@ -76,6 +76,7 @@
 //   step compat-remove, 4.5.4) FAILS the suite when a tagged block outlives its version.
 //   Removed in 4.5.4 (tag ≥4.5): the schema-2 Show Matrix conversion + MATRIX_LEGACY_SCOPES, and the v1
 //   backup format in settings-io.js. Removed in 4.6.0 (tag ≥4.6): core/legacy-suffix-locks.js (4.4.5 upgrade).
+//   Removed in 6.2 (tag ≥6.2): the schema-6 Show Matrix → rules conversion (owner 2026-12-09, accepted loss).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
@@ -84,7 +85,7 @@ import {
   DOWNLOAD_DEFAULTS, FP_LEVEL, VT_API_KEY_RE, AUTO_ALLOW_THRESHOLD_MIN, AUTO_ALLOW_THRESHOLD_MAX,
   TRUSTED_DOWNLOAD_DOMAINS_MAX, DOWNLOAD_WARNING_TITLE_MAX, RGB_CHANNEL_MAX,
   DNS_PROVIDER, DNS_NONE, DEFAULT_DNS_FIRST, DEFAULT_DNS_SECOND, LEGACY_DNS_DEFAULT, LOG_PREFIX, DECIMAL_RADIX,
-  MATRIX_ACTION, ANY_LEVEL, SCOPE_GLOBAL, COLUMN, CONTENT_MODE, LEVEL, THEME, DEFAULT_THEME, ALLOW_CATEGORY_CAP
+  CONTENT_MODE, LEVEL, THEME, DEFAULT_THEME, ALLOW_CATEGORY_CAP
 } from "./constants.js";
 import { ALLOW_CATEGORIES_STORED } from "./allow-categories.js";
 import { PROTECTION_KEY, PROTECTION_KEYS, PROTECTION_BY_KEY, DEFAULT_OFF_KEYS } from "./protections.js";
@@ -230,7 +231,7 @@ export function normalizeState(raw) {
   s.dns.second = DNS_IDS.has(dns.second) ? dns.second : d.dns.second;
   if (s.dns.second !== DNS_NONE && s.dns.second === s.dns.first) s.dns.second = DNS_NONE; // never ask the same resolver twice
 
-  s.matrixRules = normalizeRules(r.matrixRules);                   // 6.0.0: a list (old shape converted by schema 6)
+  s.matrixRules = normalizeRules(r.matrixRules);                   // 6.0.0: a list (the old shape is dropped since 6.2)
   s.contentModes = normalizeContentModes(r.contentModes);
   s.theme = THEMES.has(r.theme) ? r.theme : d.theme;
   s.downloads = normalizeDownloads(r.downloads);
@@ -258,7 +259,6 @@ function normalizeDownloads(raw) {
   out.vtApiKey             = isValidVtKey(raw.vtApiKey) ? raw.vtApiKey : d.vtApiKey;
   out.vtEnabled            = bool(raw.vtEnabled, d.vtEnabled);
   out.notRunnableNotice    = bool(raw.notRunnableNotice, d.notRunnableNotice);     // next version (DOWNLOAD_SILENCE)
-  out.noFileTypeWarning    = bool(raw.noFileTypeWarning, d.noFileTypeWarning);
   out.shellScriptWarning   = bool(raw.shellScriptWarning, d.shellScriptWarning);
   out.autoAllow            = bool(raw.autoAllow, d.autoAllow);
   out.autoAllowThreshold   = clampInt(raw.autoAllowThreshold, AUTO_ALLOW_THRESHOLD_MIN, AUTO_ALLOW_THRESHOLD_MAX, d.autoAllowThreshold);
@@ -331,25 +331,11 @@ function moveUntouchedDnsDefaultV5(r) {
   if (dns.first === old.first && dns.second === old.second) r.dns = { ...dns, ...defaultDns() };
 }
 
-// schema 5 → 6 (6.0.0): the old Show Matrix overrides — { "*": { [domain]: { script?, frame? } } }, always global and
-// for every level — become matrix rules with the same effect (owner 2026-12-04: converted, not dropped). Data already
-// in the list shape is left as it is (idempotent). COMPAT-REMOVE ≥6.2
-const V6_OLD_GLOBAL_KEY = "*";
-const V6_OLD_COLUMNS = Object.freeze({ script: COLUMN.SCRIPT, frame: COLUMN.FRAME });
-function matrixOverridesToRulesV6(r) {
-  const old = r.matrixRules;
-  if (Array.isArray(old) || !old || typeof old !== "object") return;
-  const byDomain = (old[V6_OLD_GLOBAL_KEY] && typeof old[V6_OLD_GLOBAL_KEY] === "object") ? old[V6_OLD_GLOBAL_KEY] : {};
-  const rules = [];
-  for (const [domain, entry] of Object.entries(byDomain)) {
-    if (!entry || typeof entry !== "object") continue;
-    for (const [oldKey, column] of Object.entries(V6_OLD_COLUMNS)) {
-      if (MATRIX_ACTIONS.has(entry[oldKey])) rules.push({ level: ANY_LEVEL, scope: SCOPE_GLOBAL, dest: domain, column, action: entry[oldKey] });
-    }
-  }
-  r.matrixRules = rules;
-}
-const MATRIX_ACTIONS = new Set(Object.values(MATRIX_ACTION));
+// schema 5 → 6 (6.0.0): the old Show Matrix overrides ({ "*": { [domain]: { script?, frame? } } }) were converted to matrix
+// rules. The conversion was removed in 6.2 as scheduled (owner 2026-12-09: "accepted loss" — a user updating straight
+// from 5.x loses those overrides; 6.0 / 6.1 users were converted already). The step stays in the list (schema
+// numbering); normalizeRules() drops an old-shape object.
+function schema6NoLongerConverted() { /* removed in 6.2 — see above */ }
 
 // schema 6 → 7 (next version): "Enable scam protection" unticked → its former rows stay off under their new switches.
 // Idempotent; a state with the scam switch on (or none stored) is left as it is.
@@ -367,7 +353,7 @@ export const STATE_MIGRATIONS = Object.freeze([
   Object.freeze({ to: 3, since: "4.3.2", run: untickNewDefaultOffV3 }),
   Object.freeze({ to: 4, since: "4.4.5", run: dropSharedSuffixLocksV4 }),
   Object.freeze({ to: 5, since: "4.5.8", run: moveUntouchedDnsDefaultV5 }),
-  Object.freeze({ to: 6, since: "6.0.0", run: matrixOverridesToRulesV6 }),
+  Object.freeze({ to: 6, since: "6.0.0", run: schema6NoLongerConverted }),
   Object.freeze({ to: 7, since: "next", run: splitScamSwitchV7 })
 ]);
 
