@@ -12,7 +12,7 @@ analysis documents in this folder.
 
 ---
 
-## Next version (work branch, from 6.1.2)
+## 6.2.0 (from 6.1.2)
 
 Platform rating system + audit fixes (design doc claude/platform-rating-system-design.md, review
 claude/security-performance-review-2026-12-09.md, owner decisions 2026-12-09). Extension zip changes; docs zip changes.
@@ -39,7 +39,7 @@ claude/security-performance-review-2026-12-09.md, owner decisions 2026-12-09). E
 - Gofile: "/download/" is a file address (Shared lists 2026.12.09).
 Known limits: line numbers in errors from the zip differ from the repo.
 
-**tools next version:** package-release.mjs --stage (M1-A); new test-warning-signs.mjs (+ redirect chain, CMS, Gofile);
+**tools 6.2.0:** package-release.mjs --stage (M1-A); new test-warning-signs.mjs (+ redirect chain, CMS, Gofile);
 test-redirect-chain download cases; e2e-flows 4-site download chain; test-site-scorer CMS pages; test-download-active-threat.mjs
 removed; e2e-popup on --headless=new (Playwright 1.63); terser 5.51.4 + playwright 1.63.0 pinned.
 

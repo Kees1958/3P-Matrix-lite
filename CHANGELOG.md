@@ -3,7 +3,7 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
-## Next version
+## 6.2.0
 
 **Warnings explain themselves**: each sign is listed in plain words, with a short line on why it counts. The score number is no longer shown.
 
