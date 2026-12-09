@@ -14,7 +14,6 @@ h1 { margin: 0; font-size: 24px; line-height: 1.25; font-weight: 700; color: var
 .dlg-signals { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--bright); }
 /* 6.2.0 — a sign's own explanation lines (platform upload barrier / malware check), under it */
 .dlg-sign-lines { margin: 2px 0 0; padding-left: 18px; list-style: circle; font-size: 12px; color: var(--muted, var(--bright)); }
-.dlg-checking { margin: 0; font-size: 12px; color: var(--dim); }
 .dlg-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .btn { border: none; border-radius: var(--radius); font-size: 14px; font-weight: 700; padding: 0 20px; height: 44px; cursor: pointer; color: var(--on-choice); }
 .btn:disabled { opacity: 0.5; cursor: wait; }

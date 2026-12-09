@@ -46,13 +46,13 @@ const CASES = Object.freeze([
   ["https://paypa1.com/",                        "PHISHING"],   // look-alike, unchanged
   ["https://www.paypal.com/",                    "NONE"],
 
-  // 6.2.0 — file links on platforms (protection level Smart, OS unknown = a direct threat). An archive on a platform
-  // is the platform alone (halved); a harmful file type adds its own sign; pages of github.com / gitlab.com get none.
+  // Next version (owner 2026-12-09): file links are download protection's job — the site check judges pages only, so a
+  // file address on a platform gets no site sign (the download check judges the file when it arrives).
   ["https://raw.githubusercontent.com/user/repo/main/payload.zip",        "NONE"],
   ["https://raw.githubusercontent.com/user/repo/main/README.md",         "NONE"],
-  ["https://github.com/user/repo/releases/download/v1.0/tool.exe",       "SUSPECT"],
+  ["https://github.com/user/repo/releases/download/v1.0/tool.exe",       "NONE"],
   ["https://github.com/user/repo/raw/main/dropper.rar",                  "NONE"],
-  ["https://github.com/user/repo/raw/main/install.sh",                   "SUSPECT"],
+  ["https://github.com/user/repo/raw/main/install.sh",                   "NONE"],
   ["https://github.com/user/repo/releases/download/v1.0/notes.txt",      "NONE"],
   ["https://github.com/user/repo/archive/refs/heads/main.zip",           "NONE"],
   ["https://github.com/user/repo/issues/42",                            "NONE"],
@@ -94,7 +94,10 @@ const CASES = Object.freeze([
 const LEVEL_CASES = Object.freeze([
   ["https://global-privacy-control.vercel.app/", "--DD", false],   // platform alone: strict levels only
   ["http://example.org/",                        "---D", false],   // plain HTTP alone: Strict only
-  ["https://cheap-shoes.top/",                   "DDDD", false],   // abused TLD (6.2.0: Mild's line is −30, as Smart)
+  ["https://cheap-shoes.top/",                   "--DD", false],   // abused TLD alone (next version: −20 → High / Strict)
+  ["https://cheap-shoes.top/", "DDDD", false, { initiator: "https://mail.google.com" }],   // abused TLD + chat link: every level
+  ["https://rabobank-veilig.click/",             "DDDD", true],    // next version: brand + abused TLD = impersonation
+  ["https://my.synology.me:5001/",               "----", false],   // next version: device-vendor DDNS + its port
   ["https://203.0.113.9/",                       "DDDD", false],   // bare IP
   ["https://paypa1.com/",                        "DDDD", true],    // impersonation: every level
   ["https://paypal-login.vercel.app/",           "DDDD", true],
@@ -124,7 +127,7 @@ function ok(name, cond, detail) {
 
 // 1. single source
 const SHARED = Object.freeze({
-  IP_HOST: "IP_HOST_PENALTY", TLD_BASE: "HOST_TLD_BASE_SCORE", DOMAIN_LIST_BASE: "HOST_DOMAIN_BASE_SCORE",
+  IP_HOST: "IP_HOST_PENALTY", DOMAIN_LIST_BASE: "HOST_DOMAIN_BASE_SCORE",
   HOST_LIST_BASE: "HOST_LIST_BASE_SCORE", SKETCHY_URL_BASE: "HOST_SKETCHY_URL_BASE",
   LOOKALIKE_BRAND: "LOOKALIKE_BRAND_SCORE", LOOKALIKE_SITE: "LOOKALIKE_SITE_SCORE",
   PLATFORM_SOLO_DIVISOR: "RISKY_HOSTING_SOLO_DIVISOR",
@@ -157,11 +160,11 @@ ok("combine() never mutates its input", plain.entries.every((e) => e.score < 0 &
 const LEVELS = Object.freeze([LEVEL.MILD, LEVEL.SMART, LEVEL.HIGH, LEVEL.STRICT]);
 ok("every warning level has a dialog threshold", LEVELS.every((l) => typeof SITE_DIALOG_FROM[l] === "number"));
 ok("level 1 (allow all) never opens the dialog", dialogDecision(scoreLocal("https://paypa1.com/"), LEVEL.ALLOW_ALL).warn === false);
-for (const [url, expect, exception] of LEVEL_CASES) {
-  const local = scoreLocal(url);
+for (const [url, expect, exception, context = {}] of LEVEL_CASES) {
+  const local = scoreLocal(url, context);
   const got = LEVELS.map((l) => (dialogDecision(local, l).warn ? DIALOG_MARK : "-")).join("");
   const exc = dialogDecision(local, LEVEL.MILD).exceptions.length > 0;
-  ok(`${url} dialog per level ${expect}${exception ? " (exception)" : ""}`, got === expect && exc === exception,
+  ok(`${url}${context.initiator ? " (from webmail)" : ""} dialog per level ${expect}${exception ? " (exception)" : ""}`, got === expect && exc === exception,
      `got ${got}, exception ${exc}, score ${local.score}`);
 }
 // 6.2.0 — a level-1 hard fact is always red (PHISHING), whatever the score.

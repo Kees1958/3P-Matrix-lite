@@ -33,7 +33,7 @@
 //   contentModes         { [level]: CONTENT_MODE } — the popup's CODE | ALL per level (6.0.0); absent = DEFAULT_CONTENT_MODES
 //   theme                THEME value (6.0.0): Auto follows the system, Light / Dark keep that theme
 //   downloads            warnRiskyDownloads (4.3.0, DownloadSentinel settings) — defaults DOWNLOAD_DEFAULTS:
-//                        { vtApiKey, vtEnabled, silentWhenInconclusive, autoAllow, autoAllowThreshold, fpReductionLevel,
+//                        { vtApiKey, vtEnabled, notRunnableNotice, noFileTypeWarning, shellScriptWarning, autoAllow, autoAllowThreshold, fpReductionLevel,
 //                          trustedDomains[], warningColor{r,g,b}, warningTitle, vtKeyPromptDismissed,
 //                          (4.3.4's trustAiDownloads dropped in 4.3.6: not copied, so it disappears on load) }
 //                        A new key, not a changed shape: older states simply get the defaults (no
@@ -257,7 +257,9 @@ function normalizeDownloads(raw) {
   const out = defaultDownloads();
   out.vtApiKey             = isValidVtKey(raw.vtApiKey) ? raw.vtApiKey : d.vtApiKey;
   out.vtEnabled            = bool(raw.vtEnabled, d.vtEnabled);
-  out.silentWhenInconclusive = bool(raw.silentWhenInconclusive, d.silentWhenInconclusive);
+  out.notRunnableNotice    = bool(raw.notRunnableNotice, d.notRunnableNotice);     // next version (DOWNLOAD_SILENCE)
+  out.noFileTypeWarning    = bool(raw.noFileTypeWarning, d.noFileTypeWarning);
+  out.shellScriptWarning   = bool(raw.shellScriptWarning, d.shellScriptWarning);
   out.autoAllow            = bool(raw.autoAllow, d.autoAllow);
   out.autoAllowThreshold   = clampInt(raw.autoAllowThreshold, AUTO_ALLOW_THRESHOLD_MIN, AUTO_ALLOW_THRESHOLD_MAX, d.autoAllowThreshold);
   out.fpReductionLevel     = FP_LEVELS.has(raw.fpReductionLevel) ? raw.fpReductionLevel : d.fpReductionLevel;

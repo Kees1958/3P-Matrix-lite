@@ -24,6 +24,8 @@
 //   setVtKey(state, key)                — Options VirusTotal key: "" clears it (and VT off), a valid key
 //                                         sets it (and VT on) — DownloadSentinel's own rule; else throws
 //   dismissVtKeyPrompt(state)           — "don't show this again"
+//   silenceDownloadKind(state, kind)    — next version: a DOWNLOAD_SILENCE switch off ("don't warn me about this
+//                                         again" on the warning page); throws on any other kind
 //
 // Two independent "trusted" ideas, kept apart on purpose:
 //   - the 3P Matrix allow list (sites locked at level 1) is about the PAGE: no protection there, so no
@@ -32,7 +34,8 @@
 //     SharePoint …), checked on every page.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { BUILTIN_TRUSTED_DOWNLOAD_DOMAINS, DOWNLOAD_BLOCK_REASON, DOWNLOAD_BLOCK_EXEMPT_LEVELS, DOWNLOAD_PAGE_TRUST_LEVELS } from "../data/constants.js";
+import { BUILTIN_TRUSTED_DOWNLOAD_DOMAINS, DOWNLOAD_BLOCK_REASON, DOWNLOAD_BLOCK_EXEMPT_LEVELS, DOWNLOAD_PAGE_TRUST_LEVELS,
+         DOWNLOAD_SILENCE } from "../data/constants.js";
 import { BUILTIN_ALL } from "../data/builtin-domains.js";
 import { PROTECTION_KEY } from "../data/protections.js";
 import { isValidVtKey } from "../data/state-storage.js";
@@ -57,7 +60,9 @@ export function dsSettingsView(state) {
     virusTotalEnabled:    d.vtEnabled,
     vtApiKey:             d.vtApiKey,
     isVtApiKeySet:        vtKeyIsSet(state),
-    silentWhenInconclusive: d.silentWhenInconclusive,
+    notRunnableNotice:    d.notRunnableNotice,          // next version: the DOWNLOAD_SILENCE switches
+    noFileTypeWarning:    d.noFileTypeWarning,
+    shellScriptWarning:   d.shellScriptWarning,
     autoAllow:            d.autoAllow,
     autoAllowThreshold:   d.autoAllowThreshold,
     fpReductionLevel:     d.fpReductionLevel,
@@ -155,7 +160,7 @@ export function shouldOfferVtKey(state) {
 // ── Mutations (pure — background.js runs them inside mutate(), normalizeState() validates again) ────
 // Fields Options may change. vtApiKey is NOT here: it has its own message (setVtKey), so a key can never
 // be overwritten by a settings form that does not show it.
-const EDITABLE = Object.freeze(["vtEnabled", "silentWhenInconclusive", "autoAllow", "autoAllowThreshold", "fpReductionLevel",
+const EDITABLE = Object.freeze(["vtEnabled", "notRunnableNotice", "noFileTypeWarning", "shellScriptWarning", "autoAllow", "autoAllowThreshold", "fpReductionLevel",
                                 "trustAppStores", "warningColor", "warningTitle",     // 5.1.3: trusted domains → the allow list
                                 "vtKeyInBackup"]);                                   // next version (owner 2026-12-03)
 
@@ -165,6 +170,9 @@ export function applyDownloadSettings(state, patch) {
   if (unknown.length) throw new Error(`not editable: ${unknown.join(", ")}`);
   if (patch.trustAppStores !== undefined && typeof patch.trustAppStores !== "boolean") throw new Error("bad app-store choice");
   if (patch.vtKeyInBackup !== undefined && typeof patch.vtKeyInBackup !== "boolean") throw new Error("bad backup-key choice");
+  for (const k of Object.values(DOWNLOAD_SILENCE)) {
+    if (patch[k] !== undefined && typeof patch[k] !== "boolean") throw new Error(`bad choice: ${k}`);
+  }
   Object.assign(state.downloads, patch);
 }
 
@@ -177,3 +185,10 @@ export function setVtKey(state, key) {
 }
 
 export function dismissVtKeyPrompt(state) { state.downloads.vtKeyPromptDismissed = true; }
+
+// Next version (owner 2026-12-09) — "don't warn me about this again" from the download warning page: `kind` is one of
+// DOWNLOAD_SILENCE's switch names; anything else is refused (the page cannot set other settings this way).
+export function silenceDownloadKind(state, kind) {
+  if (!Object.values(DOWNLOAD_SILENCE).includes(kind)) throw new Error("unknown silence choice");
+  state.downloads[kind] = false;
+}

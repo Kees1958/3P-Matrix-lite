@@ -12,6 +12,40 @@ analysis documents in this folder.
 
 ---
 
+## Next version (after the 6.2.0 test build) — the points rule, pages-only site check (owner 2026-12-09)
+
+Design and every decision: project doc `claude/warning-redesign-2026-12-09.md`. Why: the dry test of DownloadSentinel
+with the 6.2.0 lib showed the file-type sign working as a base score — every program plus ONE small sign (GitHub,
+HTTP, SourceForge) crossed the line. Downloads now count signs (points) instead of summing a score; the site check
+keeps its scores (its own dry test: 44 normal / 25 attack addresses — points were worse there).
+
+- **lib WarnPolicy** — points rule (`SIGN_POINTS`, `WARN_FROM_POINTS` 2, RDAP 2/1, `SIGN_GROUPS`), outcomes WARN /
+  NOTICE / QUIET with a reason; hard facts unchanged plus `BrandOnAbusedTld` (impersonation). Removed:
+  `DOWNLOAD_WARN_FROM`, `youngDomainOnly()`, the per-level `windowHint()`.
+- **lib ScoringEngineV2** — the file type is the base value (direct −25, action −15, none 0 with an explanation line;
+  `noFileType`, `quiet`); `extFromMime()`; base value alone → Probably Safe. Removed: FP-level scaling, the platform
+  deflator, the ClassicLure sign. **DeliveryContext** — no per-level strategy. **DangerousExts** — Unix scripts do not
+  run on a standard Windows (`installNote()`), `SHELL` list. **DeviceVendorHosts** (new) — NAS / router DDNS.
+- **Label follows the decision** — `WarnPolicy.CONFIG.LABEL` / `downloadDecision().label` → `record.decisionLabel`;
+  ui/download-warning.js shows and colours it (VirusTotal's own rating stays in its box).
+- **core/download-guard.js** — `warnDecision(record)` (points), `silenceKindFor()`, the notice in a small window
+  (`DOWNLOAD_NOTICE_WINDOW`); settings snapshot without fpLevel / silentWhenInconclusive / deflator.
+- **core/site-scorer.js** — the file-link part removed (file type, lure words, disguised names, platform file
+  addresses, classic lure); `PLATFORM_DEFLATOR` and `peekUserOs()` removed; HaGeZi TLD −30, alone −20
+  (`ABUSED_TLD`, `ABUSED_TLD_ALONE`); brand + abused TLD hard fact; vendor DDNS gives no sign and its ports are
+  usual; `warningView()` for the warning page.
+- **core/online-checks.js** — `evaluateSite()` and its score cache removed (decision B); `MSG_EVALUATE_SITE` returns
+  the local view; the warning page lost "Checking domain age and threat-intel DNS…" and the Options link.
+- **State** — `silentWhenInconclusive` dropped by normalizeDownloads; new `notRunnableNotice`, `noFileTypeWarning`,
+  `shellScriptWarning` (DOWNLOAD_SILENCE, default on); `MSG_DISMISS_DOWNLOAD` takes an optional `silence`
+  (validated by `silenceDownloadKind()`). Protections page: the three switches and one window sentence.
+- **Lists** 2026.12.09 (e503483): Brands + office365 / sharepoint; Curated DDNS pages.dev / workers.dev 90 → 85; list
+  titles "Curated DDNS", "HaGeZi TLD with exceptions", "Combined hosts".
+
+- **tools:** test-warning-signs.mjs rewritten for the points rule and the pages-only site check; test-site-scorer.mjs
+  (file links → none, TLD alone High/Strict, brand + TLD, NAS); test-dns-block-styles.mjs tests `checkDns()`;
+  e2e-flows.mjs download-settings block (no "Silent when inconclusive", the three switches).
+
 ## 6.2.0 (from 6.1.2)
 
 Platform rating system + audit fixes (design doc claude/platform-rating-system-design.md, review

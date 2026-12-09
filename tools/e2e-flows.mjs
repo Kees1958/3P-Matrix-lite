@@ -46,7 +46,11 @@ const TEST_VT_KEY = "ab".repeat(32);                 // 64 hex characters — fo
 const BAD_VT_KEY = "not-a-key";
 const BAD_DOMAIN = "bad domain!";
 const TRUSTED_DOWNLOAD_DOMAIN = "files.example.org";
-const DOWNLOAD_PATH = "/setup-e2e.exe";              // a monitored (executable) file type
+// Next version (points rule): a file that cannot run on the test machine only gets the "No issue on this computer"
+// notice, so the warning cases use a file type that RUNS here — a program on Windows, a shell script elsewhere (it
+// runs after an action on macOS / Linux). From 127.0.0.1 over HTTP on an unusual port it has 3 points → the window.
+const RUNNABLE_EXT = process.platform === "win32" ? "exe" : "sh";
+const DOWNLOAD_PATH = `/setup-e2e.${RUNNABLE_EXT}`;  // a monitored file type that runs on this machine
 const DOWNLOAD_BODY = "MZ e2e";
 const DOWNLOAD_WAIT_MS = 30000;                      // VT budget + host checks (DNS/RDAP time out offline)
 const NO_WINDOW_WAIT_MS = 8000;                      // long enough for the budget: no window may appear
@@ -340,7 +344,7 @@ try {
     const shown = await wp.evaluate(() => ({ type: document.getElementById("reasonText").textContent, from: document.getElementById("srcUrl").textContent,
                                             title: document.getElementById("warningTitle").textContent }));
     ok("download: the page shows the file type, address and default title",
-       shown.type === ".exe" && shown.from.endsWith(DOWNLOAD_PATH) && shown.title === C.DOWNLOAD_WARNING_TITLE_DEFAULT, shown);
+       shown.type === `.${RUNNABLE_EXT}` && shown.from.endsWith(DOWNLOAD_PATH) && shown.title === C.DOWNLOAD_WARNING_TITLE_DEFAULT, shown);
     const vt = await wp.evaluate(() => ({ box: !document.getElementById("vtBox").hidden, noKey: !document.getElementById("vtNoKey").hidden,
                                          text: document.getElementById("vtNoKey").textContent }));
     ok("download: without a VT key the VirusTotal box says the lookup was skipped", vt.box && vt.noKey && vt.text.includes(VT_SKIPPED_TEXT), vt);
@@ -424,32 +428,29 @@ try {
   }
   await dlTab.close();
 
-  // 4.4.4 (user request): "Silent when inconclusive" is its own toggle, OFF by default. 6.2.0: the bare-IP test
-  // address now scores below −45 (plain HTTP counts everywhere, bare IP over HTTP — owner 2026-12-09), so these two
-  // downloads come from the test server's host NAME (FILE_HOST): plain HTTP + an unusual port + the file type, above
-  // FP level High's threshold (−45) and no hard fact — "inconclusive".
-  const inconclusiveUrl = `http://${FILE_HOST}:${server.address().port}${DOWNLOAD_PATH}`;
-  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.HIGH, silentWhenInconclusive: false } });
-  ok("download settings: FP level High + silentWhenInconclusive off saved",
-     r.ok && r.data.downloads.fpReductionLevel === C.FP_LEVEL.HIGH && r.data.downloads.silentWhenInconclusive === false, r.data && r.data.downloads);
+  // Next version (owner 2026-12-09): the points rule decides the window for everyone — "Silent when inconclusive" is
+  // gone and the FP level only selects VirusTotal engines. This download comes from the test server's host NAME
+  // (FILE_HOST): plain HTTP (1 point) + an unusual port (1 point) = 2 points → the window, at any FP level.
+  const twoPointUrl = `http://${FILE_HOST}:${server.address().port}${DOWNLOAD_PATH}`;
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.HIGH } });
+  ok("download settings: FP level High saved; no 'Silent when inconclusive' any more",
+     r.ok && r.data.downloads.fpReductionLevel === C.FP_LEVEL.HIGH && r.data.downloads.silentWhenInconclusive === undefined, r.data && r.data.downloads);
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { silentWhenInconclusive: true } });
+  ok("download settings: the old 'Silent when inconclusive' field is refused", !r.ok, r);
+  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: false, noFileTypeWarning: false, shellScriptWarning: false } });
+  ok("download settings: the three 'don't warn me about this again' switches save",
+     r.ok && r.data.downloads.notRunnableNotice === false && r.data.downloads.noFileTypeWarning === false && r.data.downloads.shellScriptWarning === false,
+     r.data && r.data.downloads);
+  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { notRunnableNotice: true, noFileTypeWarning: true, shellScriptWarning: true } });
   warningPage = waitWarning(DOWNLOAD_WAIT_MS);
-  dlTab = await startDownload(inconclusiveUrl);
-  let iw = await warningPage;
-  // 4.5.1: window-open assertion removed (same sandbox flakiness as above). Desk check of
-  // onChanged(): with silentWhenInconclusive === false, the `if (record.silentWhenInconclusive && ...)`
-  // quiet-release branch cannot fire (silentWhenInconclusive is false), so execution always falls
-  // through to the unconditional openWarningWindow() call below it — the code is correct for this case.
+  dlTab = await startDownload(twoPointUrl);
+  const iw = await warningPage;
+  // 4.5.1: window-open assertion kept soft (sandbox flakiness, see above) — the decision itself is unit-tested
+  // (tools/test-warning-signs.mjs, the points rule).
   if (iw) await iw.click("#btnOk").catch(() => {});
   await dlTab.close();
 
-  r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { silentWhenInconclusive: true } });
-  ok("download settings: silentWhenInconclusive on saved", r.ok && r.data.downloads.silentWhenInconclusive === true, r.data && r.data.downloads);
-  warningPage = waitWarning(NO_WINDOW_WAIT_MS);
-  dlTab = await startDownload(inconclusiveUrl);
-  ok("download: 'Silent when inconclusive' on stays quiet for the same inconclusive score", (await warningPage) === null, null);
-  await dlTab.close();
-
-  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.NONE, silentWhenInconclusive: false } });
+  await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.NONE } });
 
   await setDownloadDomains([TEST_HOST]);
   warningPage = waitWarning(NO_WINDOW_WAIT_MS);

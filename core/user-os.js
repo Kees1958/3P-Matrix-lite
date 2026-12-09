@@ -1,13 +1,11 @@
 // ── core/user-os.js ───────────────────────────────────────────────────────────
 // The user's operating system, as Chrome reports it (chrome.runtime.getPlatformInfo().os: win · mac · linux · cros ·
 // android …) — never the user-agent text, which a website can fake (6.2.0, owner 2026-12-09).
-// Used by: core/apply-manager.js (macOS-only page scripts, 5.1.5) and the 6.2.0 file-type × OS sign (site check and
-// download check).
+// Used by: core/apply-manager.js (macOS-only page scripts, 5.1.5) and the 6.2.0 file-type × OS sign (download check;
+// next version: the site check no longer judges files, so peekUserOs() is gone).
 //
 // Public interface:
 //   userOs()      — Promise<string|null>: asked once per service-worker life; null when Chrome cannot say
-//   peekUserOs()  — string|null|undefined: the answer when already known (undefined = not asked yet) — for synchronous
-//                   callers (core/site-scorer.js); call userOs() once at start-up so it is known
 //
 // State owned: _os (one string, set once). Guard: a failed call is remembered as null (unknown) — the callers then
 // treat the OS as unknown (the safe side: "OS unknown counts as a direct threat"), never guess one.
@@ -28,4 +26,3 @@ export function userOs() {
   return _asking;
 }
 
-export function peekUserOs() { return _os; }

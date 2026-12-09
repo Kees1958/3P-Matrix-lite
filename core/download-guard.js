@@ -29,11 +29,13 @@
 //   blockedAction(downloadId, act, state) — notice button: OK (discard) or DOWNLOAD_ANYWAY (continue the held
 //                                     download; warnRiskyDownloads then always checks it)
 //
-// 6.2.0 (owner 2026-12-09, design doc claude/platform-rating-system-design.md): the click flag, the user's OS and the
-// platform deflator of the page the file comes from (its protection level, option a) go INTO the shared engine — "no
-// click" is a real sign there, the file type is judged against the OS, the platform rating is deflated. The active-
-// threat floor (data/active-threat-hosts.js) and the extensionless-binary always-warn are gone. The decision is
-// WarnPolicy's: the setting's line, the level-1 hard facts, and the "very new domain as the ONLY sign" owner rule.
+// 6.2.0 (owner 2026-12-09, design doc claude/platform-rating-system-design.md): the click flag and the user's OS go
+// INTO the shared engine — "no click" is a real sign there, the file type is judged against the OS. The active-threat
+// floor (data/active-threat-hosts.js) and the extensionless-binary always-warn are gone.
+// Next version (owner 2026-12-09, project doc claude/warning-redesign-2026-12-09.md §I): the decision is WarnPolicy's
+// POINTS RULE — the file type is the base value, other signs give 2/1/0 points, 2 points open the window, a hard fact
+// always does; a file that cannot run on this computer gets a light notice; no platform deflator and no FP-level
+// scaling for downloads (the FP level only selects the VirusTotal engines); "Silent when inconclusive" is gone.
 //
 // blockRiskyDownloads "Block risky downloads" (4.3.2, off by default): a monitored file type (the same
 // classifyDownload() gate as warnRiskyDownloads) from a page outside safer regions (level 3) or from any page
@@ -90,10 +92,9 @@ import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";  
 import { dsSettingsView, vtKeyIsSet, isDownloadCheckActive, isTrustedDownload, shouldOfferVtKey,
          downloadBlockReason, downloadSiteHost, isPageMadeDownload } from "./download-settings.js";
 import { BLOCKED_DOWNLOAD_ACTION, MSG_DOWNLOAD_VT_UPDATE } from "../data/message-types.js";
-import { DOWNLOAD_GESTURE, PLATFORM_DEFLATOR, LEVEL } from "../data/constants.js";
+import { DOWNLOAD_GESTURE, DOWNLOAD_SILENCE, DOWNLOAD_NOTICE_WINDOW } from "../data/constants.js";
 import { startedWithoutClick } from "./download-gesture.js";   // 5.1.3
 import { sitesForDownload } from "./redirect-chain.js";           // next version: redirect chain as a download sign
-import { effectiveLevel } from "./policy.js";                    // 6.2.0 — the source page's level (platform deflator)
 import { userOs } from "./user-os.js";                           // 6.2.0 — file type × OS
 import { DangerousExts } from "../lib/downloadsentinel/util/DangerousExts.js";
 import { libLookups } from "./online-checks.js";                 // 6.2.0 — one lookup for sites, downloads, Tamper Guard
@@ -231,8 +232,11 @@ export function dismiss(downloadId) { release(downloadId, "user dismissed"); }
 function settingsSnapshot(state) {
   const s = dsSettingsView(state);
   return {
-    fpLevel:            s.fpReductionLevel,
-    silentWhenInconclusive: s.silentWhenInconclusive,
+    // Next version (owner 2026-12-09): the FP level only selects VirusTotal engines (read when VirusTotal is asked);
+    // the "don't warn me about this again" switches (DOWNLOAD_SILENCE) decide the notice / no-file-type / .sh cases.
+    notRunnableNotice:  s.notRunnableNotice,
+    noFileTypeWarning:  s.noFileTypeWarning,
+    quietExts:          s.shellScriptWarning ? [] : DangerousExts.SHELL.list.slice(),
     autoAllow:          s.autoAllow,
     autoAllowThreshold: s.autoAllowThreshold,
     vtApiKeySet:        vtKeyIsSet(state),
@@ -246,21 +250,14 @@ function emptyVt() {
            vtRawStats: null, vtFilteredStats: null, vtFpLevel: null };
 }
 
-// 4.4.0: last argument = DS 3.5.0 downloadContext { visibleExt, isUnknownBinary, fpLevel } from the record;
-// 6.2.0: + { os, platformDeflator, noClick } (DownloadShape.contextOf reads them from the record).
+// 4.4.0: last argument = DS 3.5.0 downloadContext { visibleExt, isUnknownBinary } from the record;
+// 6.2.0: + { os, noClick } (DownloadShape.contextOf reads them from the record); next version: + quietExts.
 // 6.2.0: + lookups — the ONE domain-age / DNS lookup and its answer memory, shared with the site check and Tamper Guard.
 function hostReputation(r, ext, totalBytes, obfuscation, filename, sizeKnown, isLinuxLauncher) {
   return BrowserProtection.checkHostReputation(
     r.url, r.fileType, ext, r.mime, totalBytes, r.originalUrl, r.isScript, obfuscation,
     FilenameAnalysis.getDoubleExtension(filename), isLinuxLauncher, filename, sizeKnown, r.referrer,
     { first: r.dnsFirst, second: r.dnsSecond }, { ...DownloadShape.contextOf(r), lookups: libLookups() });
-}
-
-// 6.2.0 — the platform deflator of the page the file comes from (option a, owner 2026-12-09): its protection level.
-function platformDeflatorFor(state, item) {
-  const host = downloadSiteHost(item);
-  const level = host ? effectiveLevel(state, host) : LEVEL.MILD;
-  return PLATFORM_DEFLATOR[level] ?? PLATFORM_DEFLATOR[LEVEL.MILD];
 }
 
 function applyVtResult(r, result) {
@@ -313,7 +310,7 @@ function startCheck(item, state) {
     ...emptyVt(),
     hostDone: false, hostResult: null,
     noClick: null,                                                  // 5.1.3: true = started without a click (unknown: null)
-    os: null, platformDeflator: platformDeflatorFor(state, item),   // 6.2.0 (os: set before the host check)
+    os: null,                                                       // 6.2.0: set before the host check
     redirectSites: sitesForDownload(item),                          // next version: read at the start, while the hops are known
     ...settingsSnapshot(state)
   };
@@ -348,15 +345,21 @@ function startCheck(item, state) {
 // ── DS 3.3.0 item 16: a VirusTotal verdict that arrives after the first timeout already said "unknown" ──
 // Window still open → push it live into the page (MSG_DOWNLOAD_VT_UPDATE). Window already closed → reopen
 // only when the verdict is WORSE than what the user saw; otherwise release silently.
-// 4.4.1 — WarnPolicy's download decision for a record and a combined score (one place for both callers).
-// 6.2.0: + the "very new domain as the ONLY sign" owner rule (file type × OS, and whether the user started it).
-function warnDecision(record, combined) {
+// 4.4.1 — WarnPolicy's download decision for a record (one place for every caller).
+// Next version (owner 2026-12-09): the points rule — the file type is the base value, other signs give 2/1/0 points,
+// 2 points → the window; a file that cannot run here → the notice; no file type (Windows) → the window.
+function warnDecision(record) {
   const entries = (record.hostVerdict ?? record.hostResult)?.breakdown;   // 5.0.4: the verdict used
-  const ext = record.isUnknownBinary ? "" : (record.confirmedExt || record.ext || "");
-  const userStarted = record.noClick === true ? false : record.noClick === false ? true : null;
-  const youngOnly = WarnPolicy.youngDomainOnly({ entries, runClass: DangerousExts.runClass(ext, record.os), userStarted });
-  return WarnPolicy.downloadDecision({ combinedScore: combined, fpLevel: record.fpLevel, entries,
-    vtMalicious: record.vtRawStats?.malicious, youngOnly });
+  return WarnPolicy.downloadDecision({ entries, vtMalicious: record.vtRawStats?.malicious,
+    notRunnableNotice: record.notRunnableNotice !== false, noFileTypeWarning: record.noFileTypeWarning !== false });
+}
+
+// Next version — which "don't warn me about this again" switch the page offers for this decision (null = none).
+function silenceKindFor(record, decision) {
+  if (decision.reason === WarnPolicy.REASON.NOT_RUNNABLE) return DOWNLOAD_SILENCE.NOT_RUNNABLE;
+  if (decision.reason === WarnPolicy.REASON.NO_FILE_TYPE) return DOWNLOAD_SILENCE.NO_FILE_TYPE;
+  const ext = String(record.confirmedExt || record.ext || "").toLowerCase();
+  return DangerousExts.SHELL.set.has(ext) ? DOWNLOAD_SILENCE.SHELL_SCRIPTS : null;
 }
 
 function handleLateVtResult(downloadId, result) {
@@ -364,10 +367,13 @@ function handleLateVtResult(downloadId, result) {
   if (!record) return;                                             // released for good (sweep / erase)
   applyVtResult(record, result);
   const previous = record.combinedScore;                          // undefined while the page has not opened yet
-  const { combined, scaledHostScore, fpMultiplier, vtUnknown, hostVerdict } = computeCombinedScore(record);
+  const { combined, vtUnknown, hostVerdict } = computeCombinedScore(record);
   record.hostVerdict = hostVerdict;   // 5.0.4 (DS 3.5.6): VirusTotal's answer picks the host verdict — before any reader
   if (previous === undefined) return;                              // onChanged has not decided yet: it will use this
-  Object.assign(record, { combinedScore: combined, scaledHostScore, fpMultiplier, vtUnknown });
+  Object.assign(record, { combinedScore: combined, vtUnknown });
+  const decision = warnDecision(record);
+  Object.assign(record, { decisionOutcome: decision.outcome, decisionReason: decision.reason,
+                          decisionLabel: decision.label, silenceKind: silenceKindFor(record, decision) });
   if (!record.windowClosed) {
     chrome.runtime.sendMessage({ type: MSG_DOWNLOAD_VT_UPDATE, downloadId, record: JSON.parse(JSON.stringify(record)) })
       .catch(() => { /* the page closed in between — its window-close release handles the record */ });
@@ -375,24 +381,21 @@ function handleLateVtResult(downloadId, result) {
   }
   // Escalation only. 4.4.1: a download that was quiet (record.quiet) opens only when the new verdict now warrants a
   // window (warnDecision); a dismissed window reopens when the verdict got worse, as before.
-  const escalate = record.quiet ? warnDecision(record, combined).warn : combined < previous;
+  const escalate = record.quiet ? decision.warn : combined < previous;
   if (escalate) { record.windowClosed = false; record.quiet = false; openWarningWindow(downloadId); }
   else releaseAll(downloadId, "late VirusTotal result — no escalation");
 }
 
-// DownloadSentinel computeCombinedScore(): VirusTotal unknown → negative heuristic signals scaled by the FP
-// level; combined = VT + (scaled) host, clamped to the score range. 4.4.0: the scaling itself is DS 3.5.0's
-// shared ScoringEngineV2.scaleHostScoreForUnknownVt() (same function DS and its fp-sweep use).
+// DownloadSentinel computeCombinedScore(): combined = VT + host, clamped to the score range — the LABEL only
+// (next version: no FP-level scaling any more; the points rule decides the window).
 // 5.0.4 (DS 3.5.6) — the host verdict that applies is chosen here (ScoringEngineV2.hostVerdict): VirusTotal unknown →
 // heuristics only, small signals add up on a dubious source; VirusTotal known → unchanged.
 function computeCombinedScore(record) {
   const vtUnknown = record.vtDone && record.vtScore === null;
   const hostVerdict = ScoringEngineV2.hostVerdict(record.hostResult, vtUnknown);
   const hostScore = hostVerdict?.score ?? 0;
-  const { scaled: scaledHostScore, multiplier: fpMultiplier } =
-    ScoringEngineV2.scaleHostScoreForUnknownVt(hostScore, record.fpLevel, vtUnknown);
-  const combined = Math.max(COMBINED_MIN, Math.min(COMBINED_MAX, (record.vtScore ?? 0) + scaledHostScore));
-  return { combined, scaledHostScore, fpMultiplier, vtUnknown, hostVerdict };
+  const combined = Math.max(COMBINED_MIN, Math.min(COMBINED_MAX, (record.vtScore ?? 0) + hostScore));
+  return { combined, vtUnknown, hostVerdict };
 }
 
 // ── Late entry: the filename was unknown at onCreated (redirect chains, e.g. Google Drive) ──────────
@@ -415,7 +418,7 @@ async function lateEntryRecord(item, state) {
     sizeKnown: true,                                               // complete: fileSize is final
     ...emptyVt(), vtDone: true, vtUnknown: true,                   // no budget left for VirusTotal
     hostDone: false, hostResult: null, noClick: null,
-    os: null, platformDeflator: platformDeflatorFor(state, item),   // 6.2.0
+    os: null,                                                       // 6.2.0
     redirectSites: sitesForDownload(item),                          // next version (0 when the hops are gone)
     ...settingsSnapshot(state),
     state: CHROME_DOWNLOAD_COMPLETE, lateEntry: true, obfuscation
@@ -480,35 +483,35 @@ export async function onChanged(delta, state) {
     record.sizeKnown = true;
   }
 
-  const { combined, scaledHostScore, fpMultiplier, vtUnknown, hostVerdict } = computeCombinedScore(record);
+  const { combined, vtUnknown, hostVerdict } = computeCombinedScore(record);
   record.hostVerdict = hostVerdict;   // 5.0.4 (DS 3.5.6): VirusTotal's answer picks the host verdict — before any reader
 
   // Stored before the auto-allow decision too: a late VirusTotal verdict (item 16) compares against it, so
   // a silently allowed file still gets a window when VirusTotal later says it is worse.
-  Object.assign(record, { confirmedExt, confirmedFilename, scaledHostScore, combinedScore: combined,
-                          fpMultiplier, vtUnknown, state: CHROME_DOWNLOAD_COMPLETE });
-  // 6.2.0: no "always warn" for an extensionless binary any more (an OS-aware sign) — "Silent when probably safe" applies.
-  // A level-1 hard fact (known bad, imitation, disguised file) always gets the window, whatever the score.
-  const decision = warnDecision(record, combined);
+  Object.assign(record, { confirmedExt, confirmedFilename, combinedScore: combined, vtUnknown,
+                          state: CHROME_DOWNLOAD_COMPLETE });
+  // Next version (owner 2026-12-09) — the points rule (lib WarnPolicy): WARN → the window; NOTICE → the light
+  // "No issue on this computer" notice (same page, notice look); QUIET → release() — which keeps the record while a
+  // silent VirusTotal retry is still running, so a late verdict that now warrants a window still opens it
+  // (handleLateVtResult, record.quiet). A hard fact always gets the window, whatever the score.
+  const decision = warnDecision(record);
+  Object.assign(record, { decisionOutcome: decision.outcome, decisionReason: decision.reason,
+                          decisionLabel: decision.label, silenceKind: silenceKindFor(record, decision) });
   if (!decision.hardFact && record.autoAllow && combined >= record.autoAllowThreshold) { release(delta.id, "auto-allowed"); return; }
-  // 4.4.1 (DS 3.5.2 WarnPolicy): staged by the FP reduction level — the window opens when the combined score is at or
-  // below the level's threshold, or when a download exception applies (known bad, impersonation, the file itself,
-  // chat/webmail link, very new domain). Otherwise quiet: release() — which keeps the record while a silent
-  // VirusTotal retry is still running, so a late verdict that now crosses the line still opens the window
-  // (handleLateVtResult, record.quiet).
-  // 4.4.4 (user request, "Silent when inconclusive"): this whole staged-quiet behaviour is now its own
-  // toggle, separate from "Silent when probably safe" above — off means every download that reaches this
-  // point (not auto-allowed, no exception) always gets the window, whatever its score.
-  if (record.silentWhenInconclusive && !decision.warn) {
+  if (decision.outcome === WarnPolicy.OUTCOME.QUIET) {
     record.quiet = true;
-    release(delta.id, "quiet: below the warning threshold, no exception");
+    release(delta.id, `quiet: ${decision.reason}`);
     return;
   }
 
   await openWarningWindow(delta.id);
 }
 
-function openWarningWindow(downloadId) { return openWindow(DOWNLOAD_WARNING_PAGE, downloadId, null); }
+// Next version: the notice outcome opens the same page in a small window (the page shows its notice look).
+function openWarningWindow(downloadId) {
+  const notice = _pending.get(downloadId)?.decisionOutcome === WarnPolicy.OUTCOME.NOTICE;
+  return openWindow(DOWNLOAD_WARNING_PAGE, downloadId, notice ? DOWNLOAD_NOTICE_WINDOW : null);
+}
 
 // size null = maximized (DownloadSentinel's warning page); else { width, height }.
 // Returns the window id, or null when it did not open. track = a warnRiskyDownloads warning window (tracked in

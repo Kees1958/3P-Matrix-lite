@@ -302,8 +302,10 @@ export const SCORE = Object.freeze({
   IP_HOST:              DS_SCORING.IP_HOST_PENALTY,          // first-party host is a bare public IP address
   NON_STANDARD_PORT:    -15,   // first-party URL uses an explicit port outside USUAL_PORTS
   PLAIN_HTTP:           -15,   // first-party page over plain HTTP
-  SPAM_TLD_RISK:         60,   // 0-100 risk fed into the TLD family for HaGeZi-listed TLDs (→ −30)
-  TLD_BASE:             DS_SCORING.HOST_TLD_BASE_SCORE,
+  // Next version (owner 2026-12-09): HaGeZi TLD with exceptions — every listed TLD the same weight; when it is the
+  // only sign (nothing ≤ the stacking level next to it) it weighs less, so it warns at High and Strict only.
+  ABUSED_TLD:           -30,
+  ABUSED_TLD_ALONE:     -20,
   DOMAIN_LIST_BASE:     DS_SCORING.HOST_DOMAIN_BASE_SCORE,
   HOST_LIST_BASE:       DS_SCORING.HOST_LIST_BASE_SCORE,
   SKETCHY_URL_BASE:     DS_SCORING.HOST_SKETCHY_URL_BASE,
@@ -322,10 +324,9 @@ export const SCORE = Object.freeze({
   // 5.1.3 — a download that started without a click on the page that started it (core/download-gesture.js). 6.2.0: a
   // real sign in the shared engine (lib ScoringEngineV2 NO_CLICK_SCORE, −20 — owner 2026-12-09), single source.
   DOWNLOAD_NO_CLICK:    DS_SCORING.NO_CLICK_SCORE,
-  // 6.2.0 — the link to this page was opened from a chat or webmail page (shared weights, lib ScoringEngineV2): an
-  // ordinary page −16; a FILE on a file-sharing platform = the classic lure −30 (the platform then counts in full).
+  // 6.2.0 — the link to this page was opened from a chat or webmail page (shared weight, lib ScoringEngineV2): −16.
+  // (Next version: the classic lure is gone — the file-link part of the site check is removed.)
   MESSAGE_ORIGIN:       DS_SCORING.MESSAGE_ORIGIN_SCORE,
-  CLASSIC_LURE:         DS_SCORING.CLASSIC_LURE_SCORE,
   // 6.2.0 — the registered domain starts with "www-" (a level-1 hard fact: always warns, red).
   WWW_DOMAIN:           DS_SCORING.LOOKALIKE_SITE_SCORE,
   // Next version (owner 2026-12-07) — a page opened from a WordPress system folder (lib SketchyUrlCheck
@@ -355,16 +356,8 @@ export const SITE_DIALOG_FROM = Object.freeze({
 });
 // Next version — redirect chains (core/redirect-chain.js): sites counted per chain, and the most hops kept per tab.
 export const REDIRECT_CHAIN = Object.freeze({ MIN_SITES: DS_SCORING.REDIRECT_CHAIN_MIN_SITES, MAX_HOPS: 25 });   // MIN_SITES: lib (sites AND downloads)
-// 6.2.0 (owner 2026-12-09, design doc claude/platform-rating-system-design.md) — the protection level as a DEFLATOR of
-// the platform rating: a platform sign counts rating × 0.5 ÷ this. Downloads use the level of the page the file comes
-// from (option a). Level 1 never checks; a forced check there uses Mild's.
-export const PLATFORM_DEFLATOR = Object.freeze({
-  [LEVEL.ALLOW_ALL]: 1.7,
-  [LEVEL.MILD]:      1.7,
-  [LEVEL.SMART]:     1.4,
-  [LEVEL.HIGH]:      1.1,
-  [LEVEL.STRICT]:    1.0
-});
+// (Next version, owner 2026-12-09: PLATFORM_DEFLATOR is gone — downloads decide by points, and the site check no
+//  longer rates platform file addresses.)
 export const SEVERITY = Object.freeze({ NONE: "none", SUSPECT: "suspect", PHISHING: "phishing" });
 export const RDAP_YOUNG_DAYS  = DS_APP.RDAP_YOUNG_DAYS;    // 4.4.1: from DS (single source)
 export const RDAP_RECENT_DAYS = DS_APP.RDAP_RECENT_DAYS;
@@ -604,6 +597,8 @@ export const DOWNLOAD_ID_PARAM       = "downloadId";     // download warning pag
 export const VT_KEY_PROMPT_PAGE      = "ui/vt-key-prompt.html";
 export const DOWNLOAD_BLOCKED_PAGE   = "ui/download-blocked.html";   // blockRiskyDownloads notice (4.3.2)
 export const DOWNLOAD_BLOCKED_WINDOW = Object.freeze({ width: 520, height: 400 });
+// Next version — the light "No issue on this computer" notice (download-warning page, notice look): a small window.
+export const DOWNLOAD_NOTICE_WINDOW = Object.freeze({ width: 560, height: 460 });
 export const DOWNLOAD_BLOCK_REASON   = Object.freeze({ LEVEL: "level", OUTSIDE_SAFER: "outside-safer", HIGH_RISK: "high-risk" }); // blockRiskyDownloads: why (4.7.0: HIGH_RISK — alsoHighRisk, the referrer is a known high-risk host, independent of the level slider)
 // 4.5.5 — blockRiskyDownloads lane (core/download-guard.js): a blocked download is HELD (paused, or finished but
 // unopened) while its notice is open — never cancelled before the user chose. OK / closing the notice / the
@@ -644,14 +639,22 @@ export const DOWNLOAD_WARNING_TITLE_DEFAULT = DS_APP.WARNING_TITLE_DEFAULT;
 export const DOWNLOAD_WARNING_TITLE_MAX = 80;                              // characters (DS options input maxlength)
 export const RGB_CHANNEL_MAX = 255;                                       // warning page colour: 0 … 255 per channel
 // Defaults of state.downloads (data/state-storage.js). DownloadSentinel's own defaults (its util/Settings.js, not vendored).
+// Next version (owner 2026-12-09) — the "don't warn me about this again" choices of the download warning page:
+// kind (sent by the page) → the state.downloads switch it turns off. Options shows the same switches.
+export const DOWNLOAD_SILENCE = Object.freeze({
+  NOT_RUNNABLE:  "notRunnableNotice",
+  NO_FILE_TYPE:  "noFileTypeWarning",
+  SHELL_SCRIPTS: "shellScriptWarning"
+});
 export const DOWNLOAD_DEFAULTS = Object.freeze({
   vtApiKey:             "",                              // "" = no VirusTotal key
   vtEnabled:            true,                            // VirusTotal check on (needs a key)
-  // 4.4.4 (user request): splits the FP-reduction staged threshold (WarnPolicy, 4.4.1) out from
-  // "Silent when probably safe" below — OFF by default (user decision): every monitored download
-  // that is not auto-allowed above and has no exception gets a warning window, whatever its score
-  // (pre-4.4.1 behaviour), until the user explicitly ticks this on.
-  silentWhenInconclusive: false,                         // "Silent when inconclusive"
+  // Next version (owner 2026-12-09): "Silent when inconclusive" is gone — the points rule (lib WarnPolicy) always
+  // decides: fewer than 2 points = quiet. The three switches below are the "don't warn me about this again" choices
+  // (DOWNLOAD_SILENCE), each on by default and offered on the warning page itself.
+  notRunnableNotice:    true,                            // notice "No issue on this computer" (file cannot run here)
+  noFileTypeWarning:    true,                            // Windows: warn about a file without any file type
+  shellScriptWarning:   true,                            // macOS/Linux: .sh and other shell scripts get the base value
   autoAllow:            false,                           // "Silent when probably safe"
   autoAllowThreshold:   DS_APP.AUTO_ALLOW_THRESHOLD_DEFAULT,
   fpReductionLevel:     FP_LEVEL.MEDIUM,

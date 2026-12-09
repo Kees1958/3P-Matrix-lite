@@ -138,7 +138,7 @@ function applyPageScamLayout() {
   if (pageScam.cont) $("btnContinue").textContent = pageScam.cont;
   if (pageScam.canTrust === false) $("btnTrust").hidden = true;
   if (pageScam.note) $("warnNote").textContent = pageScam.note;
-  if (!pageScam.scoreSite) { $("warnScore").hidden = true; $("warnChecking").hidden = true; }
+  if (!pageScam.scoreSite) $("warnScore").hidden = true;
 }
 
 async function action(kind) {
@@ -167,7 +167,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("btnBack").addEventListener("click", () => action(M.WARNING_ACTION.GO_BACK));
   $("btnTrust").addEventListener("click", () => action(M.WARNING_ACTION.TRUST));
   $("btnContinue").addEventListener("click", () => action(M.WARNING_ACTION.CONTINUE_ONCE));
-  $("optionsLink").addEventListener("click", (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
   $("btnBack").focus();
 
   if (pageScam && !pageScam.scoreSite) return;            // 4.7.0: deviceCode — the page is real, no score to fetch
@@ -183,8 +182,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (e) {
     $("warnScore").textContent = "check unavailable";
     console.warn(LOG_PREFIX, "warning: evaluate", e);     // visible: "score unavailable" above
-  } finally {
-    $("warnChecking").hidden = true;
   }
 });
 

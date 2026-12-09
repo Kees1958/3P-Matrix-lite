@@ -18,7 +18,8 @@
 
 import * as M from "../data/message-types.js";
 import { LOG_PREFIX, VT_JOIN_URL, DOWNLOAD_ID_PARAM, DECIMAL_RADIX, VT_GUI_URL_PREFIX, VT_GUI_URL_SUFFIX, VT_GUI_HOME_URL, HYBRID_ANALYSIS_URL, FP_LEVEL,
-         DOWNLOAD_WARNING_TITLE_DEFAULT } from "../data/constants.js";
+         DOWNLOAD_WARNING_TITLE_DEFAULT, DOWNLOAD_SILENCE } from "../data/constants.js";
+import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";   // next version: outcome / reason names
 import { SCORING_CONFIG } from "../lib/downloadsentinel/protection/ScoringEngineV2.js";
 import { UrlUtils } from "../lib/downloadsentinel/util/UrlUtils.js";
 import { showError, releaseStatus } from "./status-line.js";
@@ -27,7 +28,6 @@ import { applyCachedTheme } from "./theme.js";
 applyCachedTheme();                       // 6.0.0: light / dark as chosen in the popup (first paint)
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
-const SCORE_MIN = -100, SCORE_MAX = 100;           // DownloadSentinel's combined score range (−100 … +100)
 const LABEL_MAX = 200;                             // longest label shown (DownloadSentinel sanitizeLabel)
 // Keep printable ASCII + Latin-1/Extended-A/B, and (4.4.0, DS 3.5.0) typographic dashes U+2010–2015, quotes
 // U+2018–201F, ellipsis U+2026, arrow U+2192 — the em dash in "was hidden — no extension" used to be deleted.
@@ -68,6 +68,22 @@ const VT_BUTTON = Object.freeze({ VT: "Check download at VT", HYBRID: "Check dow
 const GONE_TEXT = "Download no longer active — you can close this window.";
 const NO_HEURISTIC_SIGNALS = "Heuristics found no alarming signals";
 const BUTTON_IDS = Object.freeze(["btnOk", "btnVt", "btnAlwaysIgnore"]);   // 5.1.3: + Always ignore
+// Next version (owner 2026-12-09) — the points rule's page looks. OUTCOME/REASON values: lib WarnPolicy.
+const OUTCOME_NOTICE = WarnPolicy.OUTCOME.NOTICE;
+const REASON_NO_FILE_TYPE = WarnPolicy.REASON.NO_FILE_TYPE;
+const BASE_SOURCE = WarnPolicy.CONFIG.BASE_SOURCE;                 // the file-type row (its line explains the notice)
+const NOTICE = Object.freeze({
+  TITLE: "No issue on this computer",
+  BUTTON: "OK",
+  FALLBACK: "This file type cannot run on this computer."
+});
+const OK_BUTTON_TEXT = "Proceed anyway";
+// "Don't warn me about this again" — the text per DOWNLOAD_SILENCE kind (the service worker picks the kind).
+const SILENCE_TEXT = Object.freeze({
+  [DOWNLOAD_SILENCE.NOT_RUNNABLE]:  "Don't show this notice again for files that cannot run on this computer",
+  [DOWNLOAD_SILENCE.NO_FILE_TYPE]:  "Don't warn me again about files without a file type",
+  [DOWNLOAD_SILENCE.SHELL_SCRIPTS]: "Don't warn me again about shell scripts (.sh)"
+});
 
 // ── Page state ───────────────────────────────────────────────────────────────
 let lastRecord = null;
@@ -98,7 +114,6 @@ function riskOfClassification(c) {
 }
 
 function setRisk(el, risk) { el.classList.remove(...RISK_CLASSES); el.classList.add(risk); }
-function clampScore(n) { return Math.max(SCORE_MIN, Math.min(SCORE_MAX, n)); }
 function li(text, cls) { const e = document.createElement("li"); e.textContent = text; if (cls) e.className = cls; return e; }
 // 6.2.0 — a sign with its own explanation lines (the platform's upload barrier / malware check) under it.
 function signLi(row) {
@@ -115,7 +130,6 @@ function signLi(row) {
 function vtKnown(r) { return typeof r.vtScore === "number"; }
 // 5.0.4 (DS 3.5.6) — the host verdict that was used (VirusTotal unknown → heuristics only); older records: hostResult.
 function hostOf(r) { return r.hostVerdict ?? r.hostResult ?? null; }
-function hostScoreOf(r) { const h = hostOf(r); return h && typeof h.score === "number" ? h.score : null; }
 
 // ── Look (Options → Personalize) ─────────────────────────────────────────────
 function applyLook(look) {
@@ -136,16 +150,15 @@ function renderDisclaimer(r) {
 // ── Scores ───────────────────────────────────────────────────────────────────
 // 6.2.0 (owner 2026-12-09, design §5c level 5): users see the signs and their one-line explanations, never the
 // calculation — the score bar and the score rows stay hidden; the score only colours the title (its risk class).
+// Next version (owner 2026-12-09): the colour follows the DECISION's label (WarnPolicy), never the score — a label never
+// says more than the window does.
 function renderScores(r) {
-  const vt = vtKnown(r) ? r.vtScore : null;
-  const host = hostScoreOf(r);
   $("worstScoreBox").hidden = true;
   $("vtScoreRow").hidden = true;
   $("hostScoreRow").hidden = true;
-  if (vt === null && host === null) return;
-  const combined = clampScore((vt ?? 0) + (host ?? 0));
-  setRisk($("warningTitle"), riskOf(combined));
-  setRisk($("hostLabel"), riskOf(combined));
+  if (!r.decisionLabel) return;
+  setRisk($("warningTitle"), riskOfClassification(r.decisionLabel));
+  setRisk($("hostLabel"), riskOfClassification(r.decisionLabel));
 }
 
 // ── VirusTotal box ───────────────────────────────────────────────────────────
@@ -191,9 +204,8 @@ function renderVt(r) {
     const days = Math.round(age);
     list.append(li(`First submitted to VT: ${days} day${days === 1 ? "" : "s"} ago`));
   }
-  // The classification line only when the summary box above does not already say it in VT words.
-  const summaryNotInVtWords = !hostOf(r) || (hostScoreOf(r) ?? 0) < 0;   // DS: topBoxIsVtText inverted
-  if (r.vtBreakdown && r.vtBreakdown.detection && summaryNotInVtWords) {
+  // Next version: the summary box shows the decision's label, so VirusTotal's own rating line is always shown here.
+  if (r.vtBreakdown && r.vtBreakdown.detection) {
     const risk = riskOf(r.vtScore);
     $("vtClassificationLine").textContent = VT_RATING_TEXT[risk] || "";
     setRisk($("vtClassificationLine"), risk);
@@ -205,19 +217,11 @@ function renderVt(r) {
 function renderHost(r) {
   const h = hostOf(r);
   if (!h) return;
-  const vt = vtKnown(r) ? r.vtScore : null;
-  if (h.score === null && vt !== null) { $("hostBox").hidden = true; }
-  else {
-    $("hostBox").hidden = false;
-    if (vt !== null) {
-      const risk = riskOf(clampScore(vt + (hostScoreOf(r) ?? 0)));
-      $("hostResult").textContent = VT_RATING_TEXT[risk] || "";
-      setRisk($("hostResult"), risk);
-    } else {
-      $("hostResult").textContent = sanitizeLabel(h.label || h.classification || "See heuristics below");
-      setRisk($("hostResult"), riskOfClassification(h.classification));
-    }
-  }
+  // Next version: the summary line is the decision's label (WarnPolicy) — VirusTotal's own verdict is in its box.
+  $("hostBox").hidden = false;
+  const label = r.decisionLabel || h.classification || "See heuristics below";
+  $("hostResult").textContent = sanitizeLabel(label);
+  setRisk($("hostResult"), riskOfClassification(label));
 
   const list = $("hostDetailsList");
   list.replaceChildren();
@@ -254,6 +258,30 @@ function onLiveUpdate(msg, sender) {
   render({ ...lastModel, record: msg.record });
 }
 
+// Next version — the file-type line of the record (the notice and the "no file type" warning explain themselves by it).
+function baseLine(r) {
+  const row = (hostOf(r)?.breakdown || []).find((x) => x && x.source === BASE_SOURCE);
+  return row ? sanitizeLabel(row.label) : "";
+}
+
+// Next version — the notice look ("No issue on this computer"): title + the file-type line, an OK button, no checks.
+function renderNotice(r) {
+  $("warningTitle").textContent = NOTICE.TITLE;
+  document.title = `3P Matrix — ${NOTICE.TITLE}`;
+  setRisk($("warningTitle"), RISK.SAFE);
+  $("warningSubtitle").textContent = baseLine(r) || NOTICE.FALLBACK;
+  for (const id of ["vtBox", "hostBox", "heuristicsBox", "worstScoreBox", "btnVt", "btnAlwaysIgnore", "disclaimerText"]) $(id).hidden = true;
+  $("btnOk").textContent = NOTICE.BUTTON;
+  $("btnOk").classList.replace("btn-risky", "btn-safe");
+  $("btnOk").focus();
+}
+
+function renderSilence(r) {
+  const text = SILENCE_TEXT[r.silenceKind];
+  $("silenceRow").hidden = !text;
+  if (text) $("silenceText").textContent = text;
+}
+
 function render(model) {
   lastModel = model;
   const r = model.record;
@@ -261,6 +289,13 @@ function render(model) {
   applyLook(model.look);
   $("srcUrl").textContent = (r.url || "Unknown URL").replace(URL_CUT_RE, "");
   $("reasonText").textContent = r.confirmedExt || r.ext ? `.${r.confirmedExt || r.ext}` : "Unknown";
+  renderSilence(r);
+  if (r.decisionOutcome === OUTCOME_NOTICE) { renderNotice(r); return; }
+  // A late VirusTotal verdict can turn a notice into a warning: restore the warning look.
+  for (const id of ["btnVt", "btnAlwaysIgnore"]) $(id).hidden = false;
+  $("btnOk").textContent = OK_BUTTON_TEXT;
+  $("btnOk").classList.replace("btn-safe", "btn-risky");
+  if (r.decisionReason === REASON_NO_FILE_TYPE && baseLine(r)) $("warningSubtitle").textContent = baseLine(r);
   renderDisclaimer(r);
   renderVt(r);
   renderHost(r);
@@ -282,7 +317,10 @@ async function finish(openUrl, alwaysIgnore = false) {
   busy = true;
   setButtons(true);
   try {
-    const res = await chrome.runtime.sendMessage({ type: alwaysIgnore ? M.MSG_DOWNLOAD_ALWAYS_IGNORE : M.MSG_DISMISS_DOWNLOAD });
+    // Next version: the ticked "don't warn me about this again" goes with the dismiss (the service worker validates it).
+    const silence = !alwaysIgnore && !$("silenceRow").hidden && $("silenceBox").checked ? lastRecord?.silenceKind : undefined;
+    const msg = alwaysIgnore ? { type: M.MSG_DOWNLOAD_ALWAYS_IGNORE } : { type: M.MSG_DISMISS_DOWNLOAD, silence };
+    const res = await chrome.runtime.sendMessage(msg);
     if (!res || !res.ok) throw new Error(res && res.error || "no response");
     if (openUrl) await chrome.tabs.create({ url: openUrl });
     window.close();

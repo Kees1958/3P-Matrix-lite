@@ -43,7 +43,6 @@ import { effectiveLevel, isProtectionActive, isAllowedFor } from "./policy.js";
 import { ALLOW_CATEGORY } from "../data/allow-categories.js";
 import { scoreLocal, dialogDecision } from "./site-scorer.js";
 import { setRisk } from "./badge.js";
-import { userOs } from "./user-os.js";
 import { parseHttpUrl, registeredDomain, isInDomainList } from "../util/domain.js";
 
 // tabId → site[] allowed once ("Continue once"). Bounded by open tabs (releaseTab on tabs.onRemoved).
@@ -101,8 +100,8 @@ export async function checkNavigation(details, state, warn = true, context = {})
   const once = _allowedOnce.map.get(details.tabId);
   if (once && once.includes(site)) return;                          // keep the risk colour, no dialog
 
-  // 6.2.0: the site's level (platform deflator), the page that started the navigation (chat/webmail sign), the OS.
-  const fullContext = { ...context, level, initiator: context.initiator ?? details.initiator ?? null, os: await userOs() };
+  // 6.2.0: the site's level and the page that started the navigation (chat/webmail sign).
+  const fullContext = { ...context, level, initiator: context.initiator ?? details.initiator ?? null };
   const local = scoreLocal(details.url, fullContext);
   if (!local) { setRisk(details.tabId, site, SEVERITY.NONE); return; }
   const decision = dialogDecision(local, level);                 // 4.4.1: staged by level, hard facts always open it

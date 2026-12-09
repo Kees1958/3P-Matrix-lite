@@ -1,12 +1,14 @@
-#!/usr/bin/env node
 // ── test-warning-signs.mjs ───────────────────────────────────────────────────
 // 6.2.0 (owner 2026-12-09) — the warning logic redesign, tested on the REAL code with the design's own simulation
-// cases (project doc claude/platform-rating-system-design.md §6a + the owner's decisions N1–N3, 10:31, 10:40):
-//   - site check (core/site-scorer.js scoreLocal + dialogDecision) per protection level Mild · Smart · High · Strict
-//   - download check (lib ScoringEngineV2.evaluateHostReputation + WarnPolicy.downloadDecision), setting MEDIUM,
-//     VirusTotal unknown, per protection level of the page the file comes from (the platform deflator, option a)
-//   - the "very new domain as the ONLY sign" owner rule; level-1 hard facts are red; no network (lookups stubbed)
-// Expected outcome per level: "W" warning, "R" red warning, "-" nothing. Scores are never typed here.
+// cases (project doc claude/platform-rating-system-design.md §6a + the owner's decisions N1–N3, 10:31, 10:40).
+// Next version (owner 2026-12-09, project doc claude/warning-redesign-2026-12-09.md):
+//   - site check (core/site-scorer.js scoreLocal + dialogDecision) per protection level Mild · Smart · High · Strict —
+//     pages only (the file-link part is gone), HaGeZi TLD with exceptions, brand + abused TLD = hard fact, device-
+//     vendor DDNS (NAS / router) gives no sign
+//   - download check (lib ScoringEngineV2.evaluateHostReputation + WarnPolicy.downloadDecision): the POINTS RULE, the
+//     same for every level and FP setting, VirusTotal unknown; one outcome per case
+// Site outcome per level: "W" warning, "R" red warning, "-" nothing. Download outcome: "W" warning window, "R" red
+// (hard fact), "N" notice "No issue on this computer", "-" quiet. Scores are never typed here.
 //
 // Usage:  node --import ./psl-node.mjs test-warning-signs.mjs --extension ..
 // Exit:   0 = all pass · 1 = a case failed · 2 = did not run (C38)
@@ -20,56 +22,50 @@ const HERE_DIR = dirname(fileURLToPath(import.meta.url));
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
 const EXIT = Object.freeze({ OK: 0, FAILED: 1, DID_NOT_RUN: 2 });
-const OUT = Object.freeze({ WARN: "W", RED: "R", NONE: "-" });
+const OUT = Object.freeze({ WARN: "W", RED: "R", NOTICE: "N", NONE: "-" });
 const LEVELS = Object.freeze(["MILD", "SMART", "HIGH", "STRICT"]);
 const GMAIL = "https://mail.google.com";
 const GMAIL_PAGE = "https://mail.google.com/mail/u/0/";
-const SETTING = "MEDIUM";
 const DNS_RESOLVED = Object.freeze([{ status: "ALLOWED", score: 0 }]);
 const YOUNG_RDAP_DAYS = 10;
 // [name, url, context, expected Mild/Smart/High/Strict]
 const SITE_CASES = Object.freeze([
-  ["raw GitHub README.md",              "https://raw.githubusercontent.com/a/b/main/README.md", {},               "---W"],
-  ["GitHub release .exe, Windows",      "https://github.com/a/b/releases/download/v1/tool.exe", { os: "win" },    "WWWW"],
-  ["GitHub release .exe, Linux",        "https://github.com/a/b/releases/download/v1/tool.exe", { os: "linux" },  "--WW"],
-  ["URLhaus …/init money, Windows (N1)", "https://raw.githubusercontent.com/Im-Hassan-wd/my-money-client/refs/heads/master/init", { os: "win" }, "--WW"],
-  ["URLhaus …/init money, Linux",       "https://raw.githubusercontent.com/Im-Hassan-wd/my-money-client/refs/heads/master/init", { os: "linux" }, "WWWW"],
-  ["URLhaus …/nft-card-new/init, Linux","https://raw.githubusercontent.com/peak-maks/nft-card-new/refs/heads/master/init", { os: "linux" }, "WWWW"],
-  ["\"Download ZIP\" (codeload)",       "https://codeload.github.com/a/b/zip/refs/heads/main", { os: "win" },     "---W"],
-  [".jar from GitHub",                  "https://github.com/a/b/releases/download/v1/tool.jar", { os: "win" },    "WWWW"],
-  [".dmg on Windows",                   "https://github.com/a/b/releases/download/v1/tool.dmg", { os: "win" },    "---W"],
-  ["GitHub repo page (N2: no sign)",    "https://github.com/a/crack-keygen", { os: "win" },                       "----"],
-  ["chat link → GitHub .exe (classic lure)", "https://github.com/a/b/releases/download/v1/tool.exe", { os: "win", initiator: GMAIL }, "WWWW"],
-  ["Gmail → ordinary site",             "https://example.com/", { os: "win", initiator: GMAIL },                  "---W"],
-  ["chat link → GitHub repo page (no classic lure for pages)", "https://github.com/a/b", { os: "win", initiator: GMAIL }, "---W"],
-  ["raw GitHub \"crack\" .exe",         "https://raw.githubusercontent.com/a/crack-tool/main/crack.exe", { os: "win" }, "WWWW"],
-  ["raw GitHub \"payment-sdk\" README (E8)", "https://raw.githubusercontent.com/a/payment-sdk/main/README.md", { os: "win" }, "--WW"],
-  ["MEGA share page (pages kind: no sign)", "https://mega.nz/file/abc#key", { os: "win" },                   "----"],
-  ["Gofile share page (pages kind: no sign)", "https://gofile.io/d/abc", { os: "win" },                       "----"],
-  ["Gofile file link .exe, Windows (/download/ = file address)", "https://store1.gofile.io/download/web/abc/tool.exe", { os: "win" }, "WWWW"],
-  ["\"www-\" domain (hard fact)",       "https://www-featherwallet.com/", { os: "win" },                          "RRRR"],
+  ["raw GitHub README.md (a file address: download protection's job)", "https://raw.githubusercontent.com/a/b/main/README.md", {}, "----"],
+  ["GitHub release .exe link (download protection's job)", "https://github.com/a/b/releases/download/v1/tool.exe", {}, "----"],
+  ["GitHub repo page (N2: no sign)",    "https://github.com/a/crack-keygen", {},                                  "----"],
+  ["Gmail → ordinary site",             "https://example.com/", { initiator: GMAIL },                             "---W"],
+  ["MEGA share page (no sign)",         "https://mega.nz/file/abc#key", {},                                       "----"],
+  ["\"www-\" domain (hard fact)",       "https://www-featherwallet.com/", {},                                     "RRRR"],
+  ["abused TLD alone (.top)",           "https://keygen-crack.top/", {},                                          "--WW"],
+  ["abused TLD + chat link",            "https://keygen-crack.top/", { initiator: GMAIL },                        "WWWW"],
+  ["brand + abused TLD (hard fact)",    "https://rabobank-veilig.click/", {},                                     "RRRR"],
+  ["brand on its own domain, no abused TLD", "https://www.paypal-community.com/", {},                            "----"],
+  ["home NAS on Synology DDNS + its port", "https://my.synology.me:5001/", {},                                    "----"],
+  ["office365 on an open platform (hard fact)", "https://office365-auth.firebaseapp.com/", {},                  "RRRR"],
+  ["Curated DDNS (duckdns)",            "https://invoice-portal.duckdns.org/", {},                                "RRRR"],
 ]);
-// [name, url, options, expected Mild/Smart/High/Strict] — options: os, noClick, referrer, tld, young, filename,
-// redirectSites
+// [name, url, options, expected] — options: os, noClick, referrer, tld, young, filename, redirectSites, mime
 const DOWNLOAD_CASES = Object.freeze([
-  ["GitHub .exe, Windows",              "https://release-assets.githubusercontent.com/x/tool.exe", {},          "WWWW"],
-  ["GitHub .exe, Linux",                "https://release-assets.githubusercontent.com/x/tool.exe", { os: "linux" }, "----"],
-  ["URLhaus …/init money, Windows (N1, cluster removed)", "https://raw.githubusercontent.com/Im-Hassan-wd/my-money-client/refs/heads/master/init", {}, "----"],
-  ["URLhaus …/init money, Linux",       "https://raw.githubusercontent.com/Im-Hassan-wd/my-money-client/refs/heads/master/init", { os: "linux" }, "WWWW"],
-  ["\"Download ZIP\", clicked",         "https://codeload.github.com/a/b/zip/refs/heads/main", { filename: "b-main.zip" }, "----"],
-  [".zip from an abused TLD",           "https://files.example.top/a.zip", { tld: "top" },                     "WWWW"],
-  [".jar from GitHub",                  "https://release-assets.githubusercontent.com/x/tool.jar", {},          "WWWW"],
-  ["chat link → GitHub .exe",           "https://release-assets.githubusercontent.com/x/tool.exe", { referrer: GMAIL_PAGE }, "WWWW"],
-  ["no-click .zip from GitHub (D2, −20)", "https://codeload.github.com/a/b/zip/refs/heads/main", { noClick: true, filename: "b-main.zip" }, "WWWW"],
-  [".dmg on Windows from GitHub",       "https://release-assets.githubusercontent.com/x/tool.dmg", {},          "----"],
-  ["no-click .exe from any site (N3)",  "https://example.com/tool.exe", { noClick: true },                      "WWWW"],
-  ["very new domain only: .exe, Windows, clicked", "https://new-site.com/tool.exe", { young: true },            "WWWW"],
-  ["very new domain only: .exe, Linux, clicked",   "https://new-site.com/tool.exe", { young: true, os: "linux" }, "----"],
-  ["very new domain only: .zip, no click",         "https://new-site.com/a.zip", { young: true, noClick: true }, "WWWW"],
-  ["very new domain only: .zip, clicked",          "https://new-site.com/a.zip", { young: true },             "----"],
-  ["redirect chain (4 sites) alone: .pdf",          "https://example.com/doc.pdf", { redirectSites: 4 },       "----"],
-  ["redirect chain (3 sites) + .exe, Windows",      "https://example.com/tool.exe", { redirectSites: 3 },      "----"],
-  ["redirect chain (4 sites) + .exe, Windows",      "https://example.com/tool.exe", { redirectSites: 4 },      "WWWW"],
+  ["vendor .exe, Windows (base value only)",  "https://dl.example-vendor.com/tool.exe", {},                     "-"],
+  ["GitHub .exe, Windows (1 point)",          "https://release-assets.githubusercontent.com/x/tool.exe", {},   "-"],
+  ["chat link → GitHub .exe (2 points)",      "https://release-assets.githubusercontent.com/x/tool.exe", { referrer: GMAIL_PAGE }, "W"],
+  ["GitHub .exe, Linux (cannot run → notice)", "https://release-assets.githubusercontent.com/x/tool.exe", { os: "linux" }, "N"],
+  [".sh on Windows (cannot run → notice)",    "https://raw.githubusercontent.com/a/b/main/install.sh", {},     "N"],
+  [".sh on Linux from GitHub (1 point)",       "https://raw.githubusercontent.com/a/b/main/install.sh", { os: "linux" }, "-"],
+  [".sh on Linux from GitHub + chat",          "https://raw.githubusercontent.com/a/b/main/install.sh", { os: "linux", referrer: GMAIL_PAGE }, "W"],
+  ["no file type, Windows (warning)",          "https://example.com/download/7741", { filename: "7741" },      "W"],
+  ["no file type, Linux (base value only)",    "https://example.com/download/7741", { filename: "7741", os: "linux" }, "-"],
+  ["no extension, server says .exe (MIME)",    "https://example.com/download/7741", { filename: "7741", mime: "application/x-msdownload" }, "-"],
+  ["\"Download ZIP\", clicked",                 "https://codeload.github.com/a/b/zip/refs/heads/main", { filename: "b-main.zip" }, "-"],
+  [".zip from an abused TLD",                 "https://files.example.top/a.zip", { tld: "top" },               "-"],
+  ["no-click .exe from any site (1 point)",    "https://example.com/tool.exe", { noClick: true },              "-"],
+  ["no-click .exe from GitHub (2 points)",     "https://release-assets.githubusercontent.com/x/tool.exe", { noClick: true }, "W"],
+  ["very new domain .exe (2 points)",          "https://new-site.com/tool.exe", { young: true },               "W"],
+  ["very new domain .exe, Linux (cannot run)", "https://new-site.com/tool.exe", { young: true, os: "linux" },  "N"],
+  ["redirect chain (4 sites) + .exe (1 point)", "https://example.com/tool.exe", { redirectSites: 4 },          "-"],
+  ["redirect chain (4 sites) + .exe from GitHub", "https://release-assets.githubusercontent.com/x/tool.exe", { redirectSites: 4 }, "W"],
+  ["invoice.pdf.exe (hard fact)",              "https://example.com/invoice.pdf.exe", {},                      "R"],
+  ["Discord attachment .exe from a chat",      "https://cdn.discordapp.com/attachments/1/2/Nitro.exe", { referrer: "https://discord.com/channels/1/2" }, "W"],
 ]);
 
 function arg(name) { const i = process.argv.indexOf(`--${name}`); return i === -1 ? null : process.argv[i + 1]; }
@@ -80,7 +76,7 @@ if (!existsSync(join(ext, "manifest.json"))) {
 }
 const load = (p) => import(pathToFileURL(join(ext, p)).href);
 const { scoreLocal, dialogDecision } = await load("core/site-scorer.js");
-const { LEVEL, PLATFORM_DEFLATOR, SCORE } = await load("data/constants.js");
+const { LEVEL } = await load("data/constants.js");
 const { ScoringEngineV2 } = await load("lib/downloadsentinel/protection/ScoringEngineV2.js");
 const { WarnPolicy } = await load("lib/downloadsentinel/protection/WarnPolicy.js");
 const { StagingCheck } = await load("lib/downloadsentinel/protection/StagingCheck.js");
@@ -88,6 +84,7 @@ const { SketchyUrlCheck } = await load("lib/downloadsentinel/protection/SketchyU
 const { RiskyHostingSites } = await load("lib/downloadsentinel/util/RiskyHostingSites.js");
 const { SuspiciousTlds } = await load("lib/downloadsentinel/util/SuspiciousTlds.js");
 const { DangerousExts } = await load("lib/downloadsentinel/util/DangerousExts.js");
+const { DeviceVendorHosts } = await load("lib/downloadsentinel/util/DeviceVendorHosts.js");
 const { FilenameAnalysis } = await load("lib/downloadsentinel/util/FilenameAnalysis.js");
 const { APP } = await load("lib/downloadsentinel/util/AppConstants.js");
 
@@ -108,11 +105,12 @@ for (const [name, url, ctx, expected] of SITE_CASES) {
   ok(`${name}: ${expected}`, got === expected, `got ${got}`);
 }
 
-// ── Download check (no network: DNS resolves, domain age given) ──────────────
-function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tld = null, young = false, filename, redirectSites = 0 } = {}, levelKey) {
+// ── Download check (no network: DNS resolves, domain age given) — the points rule ──────────────────────
+function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tld = null, young = false, filename, redirectSites = 0,
+                               mime = "application/octet-stream" } = {}) {
   const host = new URL(url).hostname;
   const name = filename ?? decodeURIComponent(url.split("/").pop());
-  const c = FilenameAnalysis.classifyDownload(url, url, name, "application/octet-stream");
+  const c = FilenameAnalysis.classifyDownload(url, url, name, mime);
   if (!c) return OUT.NONE;
   const fileExt = c.isUnknownBinary ? "" : c.ext;
   const category = c.isScript ? "script" : (c.fileType === FilenameAnalysis.FILE_TYPE.UNKNOWN_BINARY ? FilenameAnalysis.FILE_TYPE.EXECUTABLE : c.fileType);
@@ -123,18 +121,17 @@ function downloadOutcome(url, { os = "win", noClick = false, referrer = null, tl
     stagingFormat: StagingCheck.checkFormat({ ext: c.ext, totalBytes: 0, sizeKnown: false }),
     sketchyUrl: SketchyUrlCheck.check(url), mimeResult: null, sizeResult: null,
     riskyHosting: RiskyHostingSites.lookup(host), url, originalUrl: url, fileType: c.fileType, filename: name,
-    referrer, isUnknownBinary: c.isUnknownBinary, fpLevel: SETTING, totalBytes: 0,
-    ext: fileExt, os, platformDeflator: PLATFORM_DEFLATOR[LEVEL[levelKey]], noClick, redirectSites });
+    doubleExt: FilenameAnalysis.getDoubleExtension(name),
+    referrer, isUnknownBinary: c.isUnknownBinary, totalBytes: 0, ext: fileExt, os, noClick, redirectSites, mime });
   const verdict = ScoringEngineV2.hostVerdict(result, true);
-  const { scaled } = ScoringEngineV2.scaleHostScoreForUnknownVt(verdict.score, SETTING, true);
-  const youngOnly = WarnPolicy.youngDomainOnly({ entries: verdict.breakdown, runClass: DangerousExts.runClass(fileExt, os), userStarted: !noClick });
-  const d = WarnPolicy.downloadDecision({ combinedScore: scaled, fpLevel: SETTING, entries: verdict.breakdown, youngOnly });
+  const d = WarnPolicy.downloadDecision({ entries: verdict.breakdown });
+  if (d.outcome === WarnPolicy.OUTCOME.NOTICE) return OUT.NOTICE;
   if (!d.warn) return OUT.NONE;
-  return d.hardFact || scaled < SCORE.PHISHING_BELOW ? OUT.RED : OUT.WARN;
+  return d.hardFact ? OUT.RED : OUT.WARN;
 }
-console.log("download check, setting MEDIUM, VirusTotal unknown (source level Mild · Smart · High · Strict):");
+console.log("download check (points rule, VirusTotal unknown — the same at every level):");
 for (const [name, url, opts, expected] of DOWNLOAD_CASES) {
-  const got = LEVELS.map((key) => downloadOutcome(url, opts, key)).join("");
+  const got = downloadOutcome(url, opts);
   ok(`${name}: ${expected}`, got === expected, `got ${got}`);
 }
 
@@ -155,6 +152,13 @@ ok("sys is a harmful extension", DangerousExts.DANGEROUS.set.has("sys"));
 ok("OS: .exe runs directly on Windows, not on Linux", DangerousExts.runClass("exe", "win") === DangerousExts.RUN.DIRECT && DangerousExts.runClass("exe", "linux") === DangerousExts.RUN.NONE);
 ok("OS: .deb is direct on Linux, an extra step on ChromeOS", DangerousExts.runClass("deb", "linux") === DangerousExts.RUN.DIRECT && DangerousExts.runClass("deb", "cros") === DangerousExts.RUN.ACTION);
 ok("OS unknown counts as a direct threat", DangerousExts.runClass("exe", null) === DangerousExts.RUN.DIRECT);
+ok("OS (next version): Unix scripts cannot run on a standard Windows; they can after an action on Linux",
+   DangerousExts.runClass("sh", "win") === DangerousExts.RUN.NONE && DangerousExts.runClass("py", "win") === DangerousExts.RUN.NONE &&
+   DangerousExts.runClass("sh", "linux") === DangerousExts.RUN.ACTION && DangerousExts.installNote("sh") !== null);
+ok("device-vendor DDNS: synology.me with its port 5001; not a look-alike host", DeviceVendorHosts.isVendorHost("my.synology.me")
+   && DeviceVendorHosts.usualPortsFor("my.synology.me").includes(5001) && !DeviceVendorHosts.isVendorHost("synology.me.evil.example"));
+ok("points: the base value never counts, two small signs warn", WarnPolicy.pointsOf([{ source: "FileType", score: -25 }]) === 0
+   && WarnPolicy.downloadDecision({ entries: [{ source: "RiskyHosting", score: -25 }, { source: "MessageOrigin", score: -16 }] }).warn);
 const gh = RiskyHostingSites.lookup("github.com");
 ok("github.com: a platform with its own pages — only file paths count", !!gh && RiskyHostingSites.isFileAddress(gh, "/a/b/releases/download/v1/x.exe") && !RiskyHostingSites.isFileAddress(gh, "/a/b"));
 ok("platform rating carries its two explanation lines", !!gh && gh.lines.length === 2);

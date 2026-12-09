@@ -16,7 +16,10 @@ import * as M from "../data/message-types.js";
 import { DNS_NONE, VT_JOIN_URL, VT_API_KEY_RE, FP_LEVEL_ORDER, AUTO_ALLOW_THRESHOLD_MIN,
          AUTO_ALLOW_THRESHOLD_MAX, DOWNLOAD_DEFAULTS, DOWNLOAD_WARNING_TITLE_DEFAULT,
          DOWNLOAD_WARNING_TITLE_MAX, RGB_CHANNEL_MAX, DECIMAL_RADIX,
-         IMPORT_FILE_MAX_BYTES, BYTES_PER_MEBIBYTE, LEVEL, MY_RULES_HASH, SAFER_REGIONS_LEVELS } from "../data/constants.js";
+         IMPORT_FILE_MAX_BYTES, BYTES_PER_MEBIBYTE, LEVEL, MY_RULES_HASH, SAFER_REGIONS_LEVELS,
+         DOWNLOAD_SILENCE } from "../data/constants.js";
+// Next version — the "don't warn me about this again" switches: the checkbox ids are the state.downloads keys.
+const DOWNLOAD_SILENCE_IDS = Object.freeze(Object.values(DOWNLOAD_SILENCE));
 import { PROTECTION_TAB, SCAM_LIST_ORDER, SCAM_GROUPS, PROTECTIONS, SCOPE } from "../data/protections.js";
 import { fillDerivedText } from "./derived-text.js";
 import { showStatus, showError, releaseStatus } from "./status-line.js";
@@ -336,7 +339,7 @@ function renderDownloads() {
   const d = model.downloads;
   $("vtApiKeyInput").value = "";
   $("vtApiKeyInput").placeholder = d.vtKeySet ? VT_KEY_SET_PLACEHOLDER : VT_KEY_EMPTY_PLACEHOLDER;
-  $("silentWhenInconclusive").checked = d.silentWhenInconclusive;
+  for (const id of DOWNLOAD_SILENCE_IDS) $(id).checked = d[id];   // next version: the DOWNLOAD_SILENCE switches
   $("autoAllow").checked = d.autoAllow;
   $("autoAllowThreshold").value = String(d.autoAllowThreshold);
   $("autoAllowRow").hidden = !d.autoAllow;
@@ -367,7 +370,7 @@ function readDownloadForm() {
   return {
     settings: {
       // vtEnabled is set solely by saveVtKey()/MSG_SET_VT_KEY now — not part of this form's patch.
-      silentWhenInconclusive: $("silentWhenInconclusive").checked,
+      ...Object.fromEntries(DOWNLOAD_SILENCE_IDS.map((id) => [id, $(id).checked])),   // next version
       autoAllow: $("autoAllow").checked,
       autoAllowThreshold: Number.isInteger(threshold)
         ? Math.min(AUTO_ALLOW_THRESHOLD_MAX, Math.max(AUTO_ALLOW_THRESHOLD_MIN, threshold))

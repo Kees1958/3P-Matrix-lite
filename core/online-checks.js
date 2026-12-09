@@ -1,13 +1,10 @@
 // ── core/online-checks.js ─────────────────────────────────────────────────────
-// Stage 2 — ONLINE checks, run only for sites stage 1 already found suspicious.
+// ONLINE checks: domain age (RDAP) and the DNS threat-intel resolvers, for downloads and Tamper Guard.
 // Only the registered domain / hostname leaves the machine.
+// Next version (owner 2026-12-09, decision B): the site warning no longer uses them — they only ran after the
+// warning had already been decided, so evaluateSite() and its score cache are gone.
 //
 // Public interface:
-//   evaluateSite(local, dnsSettings) — Promise<full result>
-//       local       = core/site-scorer.js scoreLocal() result (must be non-null)
-//       dnsSettings = state.dns { first, second }
-//     → { site, host, score, severity, signals[], checks: { rdap, dns: [] } }
-//   clearScoreCache()                — release the in-memory cache
 //   checkRdap(site) / checkDns(providerId, host) — the ONE domain-age / DNS lookup (sites, downloads, Tamper
 //                                      Guard), with the shared 6 h answer memory and the skip rules (6.2.0)
 //   clearLookupCache()               — release the shared answer memory
@@ -17,15 +14,13 @@
 // Guards:
 //   - every network call has a hard timeout (AbortController) and can only fail
 //     to "unavailable" — an unreachable check is NEVER reported as safe
-//   - results are cached per registered domain (cap SCORE_CACHE_CAP, TTL
-//     SCORE_CACHE_TTL_MS, oldest evicted first)
+//   - answers are kept in the shared lookup memory (capped, TTL — see the lookup section)
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  SCORE, RDAP_URL, RDAP_TIMEOUT_MS, RDAP_YOUNG_DAYS, RDAP_RECENT_DAYS, DNS_TIMEOUT_MS,
-  DNS_PROVIDER, DNS_NONE, DNS_BLOCK_STYLE, SCORE_CACHE_CAP, SCORE_CACHE_TTL_MS, LOG_PREFIX
+  SCORE, RDAP_URL, RDAP_TIMEOUT_MS, RDAP_YOUNG_DAYS, DNS_TIMEOUT_MS,
+  DNS_PROVIDER, DNS_NONE, DNS_BLOCK_STYLE, SCORE_CACHE_CAP, SCORE_CACHE_TTL_MS
 } from "../data/constants.js";
-import { combine, severityOf } from "./site-scorer.js";
 import { isIpHost, isInDomainList } from "../util/domain.js";
 import { BUILTIN_ALL } from "../data/builtin-domains.js";
 import { RiskyHostingSites } from "../lib/downloadsentinel/util/RiskyHostingSites.js";
@@ -302,74 +297,6 @@ async function fetchDns(providerId, host) {
   } catch (e) {
     return { ...base, status: CHECK_STATUS.UNAVAILABLE, reason: e && e.name === "AbortError" ? "timeout" : "network error — your own DNS may block it" };
   }
-}
-
-// ── Cache (guarded: capped, TTL, oldest evicted) ─────────────────────────────
-const _cache = new Map();   // site → { at, result }
-function cacheGet(site) {
-  const hit = _cache.get(site);
-  if (!hit) return null;
-  if (Date.now() - hit.at > SCORE_CACHE_TTL_MS) { _cache.delete(site); return null; }
-  return hit.result;
-}
-function cachePut(site, result) {
-  _cache.delete(site);
-  _cache.set(site, { at: Date.now(), result });
-  while (_cache.size > SCORE_CACHE_CAP) _cache.delete(_cache.keys().next().value);
-}
-export function clearScoreCache() { _cache.clear(); }
-
-// ── Public ───────────────────────────────────────────────────────────────────
-export async function evaluateSite(local, dnsSettings) {
-  const key = `${local.host}|${dnsSettings.first}|${dnsSettings.second}`;
-  const cached = cacheGet(key);
-  if (cached) return cached;
-
-  const [rdap, dns1, dns2] = await Promise.all([
-    checkRdap(local.site),
-    checkDns(dnsSettings.first, local.host),
-    checkDns(dnsSettings.second, local.host)
-  ]);
-
-  const entries = local.entries.slice();
-  const signals = [];
-  if (rdap.status === CHECK_STATUS.ALLOWED) {
-    const age = rdap.ageDays;
-    const ageScore = age < RDAP_YOUNG_DAYS ? SCORE.RDAP_YOUNG : age < RDAP_RECENT_DAYS ? SCORE.RDAP_RECENT : 0;
-    if (ageScore < 0) entries.push({ score: ageScore, label: `Domain registered ${age} days ago (RDAP)`, source: "RDAP" });
-    signals.push(`Domain registered ${age} days ago (RDAP)`);
-  } else if (rdap.status === CHECK_STATUS.UNAVAILABLE) {
-    signals.push(`Domain age unavailable (${rdap.reason})`);
-  } else if (rdap.status === CHECK_STATUS.NO_DATE) {
-    entries.push({ score: SCORE.RDAP_NO_DATE, label: "Domain age not published by the registry (RDAP)", source: "RDAP" });
-    signals.push("Domain age not published by the registry — treated as recent (RDAP)");
-  } else if (rdap.status === CHECK_STATUS.NOT_APPLICABLE) {
-    signals.push(`Domain age ${rdap.reason}`);
-  }
-
-  let { score, hardFact } = combine(entries);
-  [[dns1, "first"], [dns2, "second"]].forEach(([r, which]) => {
-    if (r.status === CHECK_STATUS.BLOCKED) { score = SCORE.DNS_BLOCKED; hardFact = true; signals.push(`Blocked by ${r.label} — ${which} DNS check`); }
-    else if (r.status === CHECK_STATUS.ALLOWED) signals.push(`Clean on ${r.label} — ${which} DNS check`);
-    else if (r.status === CHECK_STATUS.UNAVAILABLE) signals.push(`${r.label} check unavailable (${r.reason})`);
-  });
-  // 6.2.0 (design §5c level 5) — what the warning shows: the signs that CONTRIBUTED, worst first, one line each, plus
-  // the platform's own explanation lines; never the calculation. `signals` keeps the full list for diagnostics.
-  const contributing = entries.filter((e) => e.score < 0).sort((a, b) => a.score - b.score)
-    .map((e) => ({ label: e.label, lines: (e.meta && Array.isArray(e.meta.lines)) ? e.meta.lines : [] }));
-  // 6.2.0 (owner 2026-12-09): the service's short name (DNS_PROVIDER name); a cached answer may predate the field.
-  const serviceName = (r) => (Object.values(DNS_PROVIDER).find((p) => p.id === r.provider) || {}).name || r.label;
-  const blockedBy = [dns1, dns2].filter((r) => r.status === CHECK_STATUS.BLOCKED)
-    .map((r) => ({ label: `${serviceName(r)} threat-intelligence classifies this site as malicious.`, lines: [] }));
-  const result = {
-    site: local.site, host: local.host, score, severity: severityOf(score, hardFact), hardFact,
-    signs: [...blockedBy, ...contributing],
-    signals: [...local.signals, ...signals],
-    checks: { rdap, dns: [dns1, dns2] }
-  };
-  cachePut(key, result);
-  if (score !== local.score) console.info(LOG_PREFIX, `online checks moved ${local.host} from ${local.score} to ${score}`);
-  return result;
 }
 
 // ── 6.2.0 — the download check's lookups, through the ONE lookup above ──────

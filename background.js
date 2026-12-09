@@ -46,9 +46,8 @@ import { effectiveLevel } from "./core/policy.js";
 import { applyState, applySessionRules, getCompiledRules } from "./core/apply-manager.js";
 import { matchOutcome } from "./core/rule-matcher.js";
 import { computeSaferRegions, editSaferRegions } from "./core/safer-regions.js";
-import { scoreLocal } from "./core/site-scorer.js";
+import { scoreLocal, warningView } from "./core/site-scorer.js";
 import { userOs } from "./core/user-os.js";
-import { evaluateSite, clearScoreCache } from "./core/online-checks.js";
 import { popupModel, rulesModel, optionsModel } from "./core/view-models.js";
 import { toggleLock, parseAllowListText, replaceAllowList, addToAllowList } from "./core/site-locks.js";
 import { clickEdit, saveScope, revertScope, editsToReach, saveAll } from "./core/matrix-model.js";   // 6.0.0 — the popup matrix
@@ -72,7 +71,7 @@ import * as Downloads from "./core/download-guard.js";
 import * as Exfil from "./core/exfil-guard.js";                 // 4.6.0 — exfiltration block → site warning
 import { leaveSite } from "./core/leave-site.js";               // 4.6.0 — "Go back" that leaves the site
 import { passwordFormDecision, fakeWindowDecision } from "./core/password-form.js"; // 4.6.0 warnPasswordForms; 4.7.0 blockFakeSignInWindow
-import { applyDownloadSettings, setVtKey, dismissVtKeyPrompt } from "./core/download-settings.js";
+import { applyDownloadSettings, setVtKey, dismissVtKeyPrompt, silenceDownloadKind } from "./core/download-settings.js";
 import { toSettingsFile, fromSettingsFile, summarize } from "./data/settings-io.js";
 import * as Tamper from "./core/tamper-guard.js";                 // 5.1.0 — Tamper Guard decisions
 Tamper.setMarkSink(Badge.setTamperRating);                        // 5.1.3 — the page's tamper rating on the badge ("?" / "!")
@@ -155,7 +154,7 @@ function syncTabBand(tabId, url) {
     .catch((e) => console.error(LOG_PREFIX, "tab band:", e));
 }
 
-// 6.2.0 — ask the OS once at start, so the synchronous site checks (popup, Tamper Guard hosts) know it (core/user-os.js).
+// 6.2.0 — ask the OS once at start (core/user-os.js): the download check's file type × OS sign needs it.
 userOs();
 
 // Every SW start: the session rules Chrome kept are still there, the in-memory assignment is not.
@@ -480,9 +479,10 @@ const HANDLERS = {
     const target = warningTarget(msg, sender);
     const tp = parseHttpUrl(target);
     const remembered = sender.tab && tp ? Guard.warningContext(sender.tab.id, registeredDomain(tp.host)) : null;
-    const local = scoreLocal(target, remembered || { level: tp ? effectiveLevel(state, tp.host) : undefined, os: await userOs() });
+    const local = scoreLocal(target, remembered || { level: tp ? effectiveLevel(state, tp.host) : undefined });
     if (!local) return null;
-    const full = await evaluateSite(local, state.dns);
+    // Next version (owner 2026-12-09, decision B): the warning shows the address signs only — no online checks.
+    const full = warningView(local);
     if (sender.tab) {
       Badge.setRisk(sender.tab.id, full.site, full.severity);
       // 4.7.0: a PHISHING verdict (or a cleared one) changes the alsoHighRisk tab band — re-apply.
@@ -608,7 +608,13 @@ const HANDLERS = {
   // ── Download protection (warnRiskyDownloads) ──
   [M.MSG_GET_DOWNLOAD_CHECK]: async (msg, sender) => Downloads.pageModel(downloadTarget(sender), await loadState()),
 
-  [M.MSG_DISMISS_DOWNLOAD]: async (msg, sender) => { Downloads.dismiss(downloadTarget(sender)); return true; },
+  [M.MSG_DISMISS_DOWNLOAD]: async (msg, sender) => {
+    const id = downloadTarget(sender);
+    // Next version: "don't warn me about this again" — only a DOWNLOAD_SILENCE switch (silenceDownloadKind refuses others).
+    if (msg.silence !== undefined) await mutate((s) => silenceDownloadKind(s, msg.silence));
+    Downloads.dismiss(id);
+    return true;
+  },
 
   // blockRiskyDownloads notice
   [M.MSG_GET_BLOCKED_DOWNLOAD]: async (msg, sender) => Downloads.blockedModel(downloadTarget(sender, DOWNLOAD_BLOCKED_PAGE)),
@@ -655,7 +661,6 @@ const HANDLERS = {
 
   [M.MSG_SET_DNS]: async (msg) => {
     const { state } = await mutate((s) => { s.dns = { first: msg.first, second: msg.second }; });
-    clearScoreCache();                                      // results depend on the chosen resolvers
     return optionsModel(state);
   },
 
@@ -684,7 +689,6 @@ const HANDLERS = {
       if (!s.downloads.vtApiKey) s.downloads.vtApiKey = keepVtKey;
       s.safeZone.tlds = await computeSaferRegions(s.safeZone);       // recomputed for this browser's languages
     });
-    clearScoreCache();
     return { ...optionsModel(state), summary: summarize(state) };
   },
 
@@ -693,7 +697,6 @@ const HANDLERS = {
       Object.assign(s, defaultState());
       s.safeZone.tlds = await computeSaferRegions(s.safeZone);
     });
-    clearScoreCache();
     return optionsModel(state);
   }
 };
