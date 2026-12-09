@@ -44,6 +44,9 @@ const SITE_CASES = Object.freeze([
   ["chat link → GitHub repo page (no classic lure for pages)", "https://github.com/a/b", { os: "win", initiator: GMAIL }, "---W"],
   ["raw GitHub \"crack\" .exe",         "https://raw.githubusercontent.com/a/crack-tool/main/crack.exe", { os: "win" }, "WWWW"],
   ["raw GitHub \"payment-sdk\" README (E8)", "https://raw.githubusercontent.com/a/payment-sdk/main/README.md", { os: "win" }, "--WW"],
+  ["MEGA share page (pages kind: no sign)", "https://mega.nz/file/abc#key", { os: "win" },                   "----"],
+  ["Gofile share page (pages kind: no sign)", "https://gofile.io/d/abc", { os: "win" },                       "----"],
+  ["Gofile file link .exe, Windows (/download/ = file address)", "https://store1.gofile.io/download/web/abc/tool.exe", { os: "win" }, "WWWW"],
   ["\"www-\" domain (hard fact)",       "https://www-featherwallet.com/", { os: "win" },                          "RRRR"],
 ]);
 // [name, url, options, expected Mild/Smart/High/Strict] — options: os, noClick, referrer, tld, young, filename
