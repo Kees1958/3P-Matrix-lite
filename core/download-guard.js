@@ -29,8 +29,11 @@
 //   blockedAction(downloadId, act, state) — notice button: OK (discard) or DOWNLOAD_ANYWAY (continue the held
 //                                     download; warnRiskyDownloads then always checks it)
 //
-// Also exported, but NOT part of the above (background.js never calls it) — test-only access to a
-// pure function, per C42: withNoClickSignal(result) (5.1.3) and applyActiveThreatFloor(result, urls) — urls = [final address, original link] (4.5.9). See tools/test-download-active-threat.mjs.
+// 6.2.0 (owner 2026-12-09, design doc claude/platform-rating-system-design.md): the click flag, the user's OS and the
+// platform deflator of the page the file comes from (its protection level, option a) go INTO the shared engine — "no
+// click" is a real sign there, the file type is judged against the OS, the platform rating is deflated. The active-
+// threat floor (data/active-threat-hosts.js) and the extensionless-binary always-warn are gone. The decision is
+// WarnPolicy's: the setting's line, the level-1 hard facts, and the "very new domain as the ONLY sign" owner rule.
 //
 // blockRiskyDownloads "Block risky downloads" (4.3.2, off by default): a monitored file type (the same
 // classifyDownload() gate as warnRiskyDownloads) from a page outside safer regions (level 3) or from any page
@@ -87,10 +90,12 @@ import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";  
 import { dsSettingsView, vtKeyIsSet, isDownloadCheckActive, isTrustedDownload, shouldOfferVtKey,
          downloadBlockReason, downloadSiteHost, isPageMadeDownload } from "./download-settings.js";
 import { BLOCKED_DOWNLOAD_ACTION, MSG_DOWNLOAD_VT_UPDATE } from "../data/message-types.js";
-import { SCORE, DOWNLOAD_NO_CLICK_LABEL, DOWNLOAD_GESTURE } from "../data/constants.js";
+import { DOWNLOAD_GESTURE, PLATFORM_DEFLATOR, LEVEL } from "../data/constants.js";
 import { startedWithoutClick } from "./download-gesture.js";   // 5.1.3
-import { parseHttpUrl } from "../util/domain.js";
-import { matchActiveThreatDelivery, activeThreatLabel, ACTIVE_THREAT_SIGNAL_SOURCE, ACTIVE_THREAT_NOTE_SIGNAL_SOURCE, PLATFORM_SIGNAL_SOURCE } from "../data/active-threat-hosts.js";   // 4.5.1 — see applyActiveThreatFloor() below
+import { effectiveLevel } from "./policy.js";                    // 6.2.0 — the source page's level (platform deflator)
+import { userOs } from "./user-os.js";                           // 6.2.0 — file type × OS
+import { DangerousExts } from "../lib/downloadsentinel/util/DangerousExts.js";
+import { libLookups } from "./online-checks.js";                 // 6.2.0 — one lookup for sites, downloads, Tamper Guard
 import { createSessionMap } from "./session-map.js";
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
@@ -240,90 +245,21 @@ function emptyVt() {
            vtRawStats: null, vtFilteredStats: null, vtFpLevel: null };
 }
 
-// 4.5.1 (C21 — ported, not reinvented): the exact same active-threat floor core/site-scorer.js
-// applies for the SITE-visit warning, applied here too for the DOWNLOAD warning — the only other
-// place in this codebase that scores a URL's host (C39a consumer inventory: confirmed no third
-// place does). Applied AFTER DownloadSentinel's own evaluateHostReputation() result comes back,
-// never fed into its internal CombinationScoring call, for the identical reason site-scorer.js's
-// comment gives: an unregistered family degrades to NEUTRAL and is silently dropped the moment any
-// other family-grouped signal (riskyHosting, present for nearly every one of these hosts already)
-// is also there — traced in ScoringEngineV2.evaluateHostReputation() before writing this, not
-// assumed from site-scorer.js's case alone.
-// Exported (only) so a unit test can exercise this pure function directly, without mocking the
-// rest of this module's chrome.downloads plumbing — see tools/test-download-active-threat.mjs.
-// 4.5.9 (C21 — ported from DownloadSentinel 3.5.4 util/ActiveThreatHosts.js firstHit/isCountedNegative):
-// `urls` = candidates in order — the final address first, then the original link; the first match decides.
-// A GitHub release link (github.com/…/releases/download/v1/tool.exe) redirects to a
-// release-assets.githubusercontent.com path WITHOUT an extension, so the final address alone missed it.
-function firstActiveThreatHit(urls) {
-  for (const candidate of Array.isArray(urls) ? urls : [urls]) {
-    const p = parseHttpUrl(candidate);
-    const hit = p && matchActiveThreatDelivery(p.host, p.pathname);
-    if (hit) return { p, hit };
-  }
-  return null;
-}
-// A row that counts as an alarming signal: negative and not `explained` (shown, never counted — DeliveryContext).
-function isCountedNegative(e) { return !!e && e.score < 0 && !e.explained; }
-
-// 5.1.3 — "Download started without a click on the page" (core/download-gesture.js): an addend to the host score, in both
-// host verdicts; classification and headline rebuilt like the floor below. A hard-rule verdict keeps its own.
-export const NO_CLICK_SIGNAL_SOURCE = "DownloadNoClick";
-export function withNoClickSignal(result) {
-  if (!result) return result;
-  if (result.heuristicsOnly) {
-    const { heuristicsOnly, ...vtKnown } = result;
-    return { ...withNoClickSignal(vtKnown), heuristicsOnly: withNoClickSignal(heuristicsOnly) };
-  }
-  const entries = [...(Array.isArray(result.breakdown) ? result.breakdown : []),
-                   { score: SCORE.DOWNLOAD_NO_CLICK, label: DOWNLOAD_NO_CLICK_LABEL, source: NO_CLICK_SIGNAL_SOURCE }];
-  const score = Math.max(SCORE.FLOOR, (result.score ?? 0) + SCORE.DOWNLOAD_NO_CLICK);
-  if (result.hardRuleApplied) return { ...result, breakdown: entries };
-  const classification = ScoringEngineV2.classifyByScore(score);
-  const signalCount = entries.filter(isCountedNegative).length;
-  return { ...result, score, classification, label: ScoringEngineV2.heuristicLabel(signalCount, classification), breakdown: entries };
-}
-
-export function applyActiveThreatFloor(result, urls) {
-  const found = firstActiveThreatHit(urls);
-  if (!found) return result;
-  // 5.0.4 (DS 3.5.6) — both host verdicts (ScoringEngineV2.hostVerdict) get the same floor.
-  if (result?.heuristicsOnly) {
-    const { heuristicsOnly, ...vtKnown } = result;
-    return { ...applyActiveThreatFloor(vtKnown, urls), heuristicsOnly: applyActiveThreatFloor(heuristicsOnly, urls) };
-  }
-  const { p, hit } = found;
-  // 4.5.8: one fact, one signal — the platform row (halved or not) is left out, as in core/site-scorer.js: both
-  // describe this host, and this line is the stronger, more specific statement.
-  const breakdown = (Array.isArray(result?.breakdown) ? result.breakdown : []).filter((e) => e?.source !== PLATFORM_SIGNAL_SOURCE);
-  const entries = [...breakdown, { score: SCORE.ACTIVE_THREAT_HOST, label: activeThreatLabel(p.host, p.pathname), source: ACTIVE_THREAT_SIGNAL_SOURCE }];
-  // Same sole-signal guard as site-scorer.js: the disclaimer only applies when nothing else about
-  // this download is also alarming (a real person can trigger the "Download ZIP" shape themselves).
-  // `explained: true` — NOT copied from site-scorer.js's shape, because ui/download-warning.js is a
-  // DIFFERENT renderer with its own rule: it only shows a score-0 row when explained is set (checked
-  // first, before score > 0/< 0), otherwise drops it silently. DeliveryContext.js already establishes
-  // `explained` as "shown, but doesn't count as a negative signal" in this codebase — the same meaning
-  // this note needs, not a repurposing of it.
-  if (hit.note && !breakdown.some(isCountedNegative)) {
-    entries.push({ score: 0, label: hit.note, source: ACTIVE_THREAT_NOTE_SIGNAL_SOURCE, explained: true });
-  }
-  // 4.5.8: the verdict follows the floored score — classification and headline are rebuilt with DownloadSentinel's own
-  // classifyByScore()/heuristicLabel(), so the warning never says "probably safe" above this line. A hard-rule
-  // verdict (DNS block) keeps its own headline: it is already the worst class.
-  const score = Math.min(result?.score ?? 0, SCORE.ACTIVE_THREAT_HOST);
-  if (result?.hardRuleApplied) return { ...result, score, breakdown: entries };
-  const classification = ScoringEngineV2.classifyByScore(score);
-  const signalCount = entries.filter(isCountedNegative).length;
-  return { ...result, score, classification, label: ScoringEngineV2.heuristicLabel(signalCount, classification), breakdown: entries };
-}
-
-// 4.4.0: last argument = DS 3.5.0 downloadContext { visibleExt, isUnknownBinary, fpLevel } from the record.
+// 4.4.0: last argument = DS 3.5.0 downloadContext { visibleExt, isUnknownBinary, fpLevel } from the record;
+// 6.2.0: + { os, platformDeflator, noClick } (DownloadShape.contextOf reads them from the record).
+// 6.2.0: + lookups — the ONE domain-age / DNS lookup and its answer memory, shared with the site check and Tamper Guard.
 function hostReputation(r, ext, totalBytes, obfuscation, filename, sizeKnown, isLinuxLauncher) {
   return BrowserProtection.checkHostReputation(
     r.url, r.fileType, ext, r.mime, totalBytes, r.originalUrl, r.isScript, obfuscation,
     FilenameAnalysis.getDoubleExtension(filename), isLinuxLauncher, filename, sizeKnown, r.referrer,
-    { first: r.dnsFirst, second: r.dnsSecond }, DownloadShape.contextOf(r))
-    .then((result) => applyActiveThreatFloor(result, [r.url, r.originalUrl]));   // 4.5.9: original link too
+    { first: r.dnsFirst, second: r.dnsSecond }, { ...DownloadShape.contextOf(r), lookups: libLookups() });
+}
+
+// 6.2.0 — the platform deflator of the page the file comes from (option a, owner 2026-12-09): its protection level.
+function platformDeflatorFor(state, item) {
+  const host = downloadSiteHost(item);
+  const level = host ? effectiveLevel(state, host) : LEVEL.MILD;
+  return PLATFORM_DEFLATOR[level] ?? PLATFORM_DEFLATOR[LEVEL.MILD];
 }
 
 function applyVtResult(r, result) {
@@ -376,20 +312,25 @@ function startCheck(item, state) {
     ...emptyVt(),
     hostDone: false, hostResult: null,
     noClick: null,                                                  // 5.1.3: true = started without a click (unknown: null)
+    os: null, platformDeflator: platformDeflatorFor(state, item),   // 6.2.0 (os: set before the host check)
     ...settingsSnapshot(state)
   };
   _pending.set(item.id, record);
   armSweep();
 
-  // 5.1.3: the click flag asked at the download's start (askClick; waits ≤ DOWNLOAD_GESTURE.TIMEOUT_MS), with the host check.
-  Promise.all([hostReputation(record, c.ext, record.totalBytes, null, record.filename, record.sizeKnown, c.isLinuxLauncher),
-               clickFlag(item.id)])
-    .then(([hostResult, noClick]) => {
+  // 5.1.3: the click flag asked at the download's start (askClick; waits ≤ DOWNLOAD_GESTURE.TIMEOUT_MS). 6.2.0: it and
+  // the OS are known BEFORE the host check — both are signs inside the shared engine now.
+  Promise.all([clickFlag(item.id), userOs()])
+    .then(([noClick, os]) => {
+      record.noClick = noClick;
+      record.os = os;
+      return hostReputation(record, c.ext, record.totalBytes, null, record.filename, record.sizeKnown, c.isLinuxLauncher);
+    })
+    .then((hostResult) => {
       const r = _pending.get(item.id);
       if (!r) return;
-      r.noClick = noClick;
       r.hostDone = true;
-      r.hostResult = noClick === true ? withNoClickSignal(hostResult) : hostResult;
+      r.hostResult = hostResult;
     })
     .catch((e) => console.warn(LOG_PREFIX, "download host reputation:", e));
 
@@ -406,9 +347,14 @@ function startCheck(item, state) {
 // Window still open → push it live into the page (MSG_DOWNLOAD_VT_UPDATE). Window already closed → reopen
 // only when the verdict is WORSE than what the user saw; otherwise release silently.
 // 4.4.1 — WarnPolicy's download decision for a record and a combined score (one place for both callers).
+// 6.2.0: + the "very new domain as the ONLY sign" owner rule (file type × OS, and whether the user started it).
 function warnDecision(record, combined) {
-  return WarnPolicy.downloadDecision({ combinedScore: combined, fpLevel: record.fpLevel,
-    entries: (record.hostVerdict ?? record.hostResult)?.breakdown, vtMalicious: record.vtRawStats?.malicious });   // 5.0.4: the verdict used
+  const entries = (record.hostVerdict ?? record.hostResult)?.breakdown;   // 5.0.4: the verdict used
+  const ext = record.isUnknownBinary ? "" : (record.confirmedExt || record.ext || "");
+  const userStarted = record.noClick === true ? false : record.noClick === false ? true : null;
+  const youngOnly = WarnPolicy.youngDomainOnly({ entries, runClass: DangerousExts.runClass(ext, record.os), userStarted });
+  return WarnPolicy.downloadDecision({ combinedScore: combined, fpLevel: record.fpLevel, entries,
+    vtMalicious: record.vtRawStats?.malicious, youngOnly });
 }
 
 function handleLateVtResult(downloadId, result) {
@@ -467,13 +413,12 @@ async function lateEntryRecord(item, state) {
     sizeKnown: true,                                               // complete: fileSize is final
     ...emptyVt(), vtDone: true, vtUnknown: true,                   // no budget left for VirusTotal
     hostDone: false, hostResult: null, noClick: null,
+    os: null, platformDeflator: platformDeflatorFor(state, item),   // 6.2.0
     ...settingsSnapshot(state),
     state: CHROME_DOWNLOAD_COMPLETE, lateEntry: true, obfuscation
   };
-  const [hostResult, noClick] = await Promise.all([
-    hostReputation(record, c.ext, record.totalBytes, obfuscation, filename, true, c.isLinuxLauncher), clickFlag(downloadId)]);
-  record.noClick = noClick;                                        // 5.1.3 (issue 6): asked at the start (askClick)
-  record.hostResult = noClick === true ? withNoClickSignal(hostResult) : hostResult;
+  [record.noClick, record.os] = await Promise.all([clickFlag(downloadId), userOs()]);   // 5.1.3 (issue 6) / 6.2.0
+  record.hostResult = await hostReputation(record, c.ext, record.totalBytes, obfuscation, filename, true, c.isLinuxLauncher);
   record.hostDone = true;
   _pending.set(downloadId, record);
   armSweep();
@@ -527,7 +472,7 @@ export async function onChanged(delta, state) {
   if ((obfuscation || sizeNewlyKnown || shapeChanged) && record.hostDone) {
     const recheck = await hostReputation(record, confirmedExt, confirmedTotalBytes, obfuscation,
                                          confirmedFilename, true, confirmedExt === DOWNLOAD_EXT_DESKTOP);
-    record.hostResult = record.noClick === true ? withNoClickSignal(recheck) : recheck;   // 5.1.3: keep the signal
+    record.hostResult = recheck;                                   // 6.2.0: the click flag is inside (record.noClick)
     record.totalBytes = confirmedTotalBytes;
     record.sizeKnown = true;
   }
@@ -539,9 +484,10 @@ export async function onChanged(delta, state) {
   // a silently allowed file still gets a window when VirusTotal later says it is worse.
   Object.assign(record, { confirmedExt, confirmedFilename, scaledHostScore, combinedScore: combined,
                           fpMultiplier, vtUnknown, state: CHROME_DOWNLOAD_COMPLETE });
-  // 4.4.0: an extensionless generic binary (R1) always gets the window (DS APP.EXTENSIONLESS_BINARY_ALWAYS_WARN).
-  const mustWarn = DownloadShape.mustAlwaysWarn(record);
-  if (!mustWarn && record.autoAllow && combined >= record.autoAllowThreshold) { release(delta.id, "auto-allowed"); return; }
+  // 6.2.0: no "always warn" for an extensionless binary any more (an OS-aware sign) — "Silent when probably safe" applies.
+  // A level-1 hard fact (known bad, imitation, disguised file) always gets the window, whatever the score.
+  const decision = warnDecision(record, combined);
+  if (!decision.hardFact && record.autoAllow && combined >= record.autoAllowThreshold) { release(delta.id, "auto-allowed"); return; }
   // 4.4.1 (DS 3.5.2 WarnPolicy): staged by the FP reduction level — the window opens when the combined score is at or
   // below the level's threshold, or when a download exception applies (known bad, impersonation, the file itself,
   // chat/webmail link, very new domain). Otherwise quiet: release() — which keeps the record while a silent
@@ -550,7 +496,7 @@ export async function onChanged(delta, state) {
   // 4.4.4 (user request, "Silent when inconclusive"): this whole staged-quiet behaviour is now its own
   // toggle, separate from "Silent when probably safe" above — off means every download that reaches this
   // point (not auto-allowed, no exception) always gets the window, whatever its score.
-  if (!mustWarn && record.silentWhenInconclusive && !warnDecision(record, combined).warn) {
+  if (record.silentWhenInconclusive && !decision.warn) {
     record.quiet = true;
     release(delta.id, "quiet: below the warning threshold, no exception");
     return;

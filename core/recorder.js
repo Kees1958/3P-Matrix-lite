@@ -19,16 +19,17 @@
 //                     RECORDER_DURATION_MS after the last watch, or tab closed → released.
 // Guards / bounded state (memory only — a service-worker restart ends recording; the popup's next open starts it again):
 //   at most RECORDER_TABS_MAX tabs (oldest released), RECORDER_HOSTS_PER_TAB hosts per tab (oldest dropped);
-//   one expiry timer per tab, cleared on release; the webRequest listeners exist only while a tab is recorded.
+//   one expiry timer per tab, cleared on release; 6.2.0 (review L1): one webRequest listener pair PER recorded tab,
+//   filtered to that tab (filter.tabId) — the service worker no longer sees every request of every tab while recording;
+//   the pair is removed with the tab (release).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { COLUMN_OF_TYPE, RECORDER_TABS_MAX, RECORDER_HOSTS_PER_TAB, RECORDER_DURATION_MS, CHROME_BLOCKED_BY_CLIENT_ERROR } from "../data/constants.js";
 
 const MAIN_FRAME = "main_frame";
-const LISTEN_FILTER = Object.freeze({ urls: ["<all_urls>"] });
+const ALL_URLS = Object.freeze(["<all_urls>"]);
 
-const _tabs = new Map();          // tabId → { pageHost, timer, hosts: Map<host, { counts, blocked, samples }> }
-let _listening = false;
+const _tabs = new Map();          // tabId → { pageHost, timer, hosts: Map<host, { counts, blocked, samples }>, listeners }
 
 function isTabId(id) { return Number.isInteger(id) && id >= 0; }
 function hostOf(url) {
@@ -59,28 +60,29 @@ function onErrorOccurred(d) {
   if (h) h.blocked[column] = (h.blocked[column] || 0) + 1;
 }
 
-function ensureListeners() {
-  if (_listening) return;
-  chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest, LISTEN_FILTER);
-  chrome.webRequest.onErrorOccurred.addListener(onErrorOccurred, LISTEN_FILTER);
-  _listening = true;
+// 6.2.0 (review L1) — the listener pair of ONE tab, filtered by Chrome to that tab's requests.
+function addListeners(tabId) {
+  const filter = { urls: [...ALL_URLS], tabId };
+  const listeners = { before: (d) => onBeforeRequest(d), error: (d) => onErrorOccurred(d) };
+  chrome.webRequest.onBeforeRequest.addListener(listeners.before, filter);
+  chrome.webRequest.onErrorOccurred.addListener(listeners.error, filter);
+  return listeners;
 }
 
-function releaseListenersIfIdle() {
-  if (!_listening || _tabs.size > 0) return;
+function removeListeners(listeners) {
+  if (!listeners) return;
   try {
-    chrome.webRequest.onBeforeRequest.removeListener(onBeforeRequest);
-    chrome.webRequest.onErrorOccurred.removeListener(onErrorOccurred);
+    chrome.webRequest.onBeforeRequest.removeListener(listeners.before);
+    chrome.webRequest.onErrorOccurred.removeListener(listeners.error);
   } catch { /* already gone */ }
-  _listening = false;
 }
 
 export function release(tabId) {
   const b = _tabs.get(tabId);
   if (!b) return;
   clearTimeout(b.timer);
+  removeListeners(b.listeners);                                   // released with the tab
   _tabs.delete(tabId);
-  releaseListenersIfIdle();
 }
 
 export function watch(tabId, pageHost) {
@@ -89,12 +91,11 @@ export function watch(tabId, pageHost) {
   if (b) clearTimeout(b.timer);
   else {
     if (_tabs.size >= RECORDER_TABS_MAX) release(_tabs.keys().next().value);   // guard: oldest tab out
-    b = { pageHost: pageHost || "", hosts: new Map(), timer: null };
+    b = { pageHost: pageHost || "", hosts: new Map(), timer: null, listeners: addListeners(tabId) };
     _tabs.set(tabId, b);
   }
   if (pageHost && b.pageHost !== pageHost) { b.pageHost = pageHost; b.hosts.clear(); }   // another page than recorded
   b.timer = setTimeout(() => release(tabId), RECORDER_DURATION_MS);
-  ensureListeners();
 }
 
 export function forgetBlocked() {

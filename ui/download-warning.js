@@ -98,9 +98,20 @@ function riskOfClassification(c) {
 }
 
 function setRisk(el, risk) { el.classList.remove(...RISK_CLASSES); el.classList.add(risk); }
-function signed(score) { return `${score >= 0 ? "+" : ""}${score}%`; }
 function clampScore(n) { return Math.max(SCORE_MIN, Math.min(SCORE_MAX, n)); }
 function li(text, cls) { const e = document.createElement("li"); e.textContent = text; if (cls) e.className = cls; return e; }
+// 6.2.0 — a sign with its own explanation lines (the platform's upload barrier / malware check) under it.
+function signLi(row) {
+  const e = li(sanitizeLabel(row.label));
+  const lines = row.meta && Array.isArray(row.meta.lines) ? row.meta.lines : [];
+  if (lines.length) {
+    const sub = document.createElement("ul");
+    sub.className = "dw-sign-lines";
+    sub.replaceChildren(...lines.map((t) => li(sanitizeLabel(t))));
+    e.append(sub);
+  }
+  return e;
+}
 function vtKnown(r) { return typeof r.vtScore === "number"; }
 // 5.0.4 (DS 3.5.6) — the host verdict that was used (VirusTotal unknown → heuristics only); older records: hostResult.
 function hostOf(r) { return r.hostVerdict ?? r.hostResult ?? null; }
@@ -123,21 +134,18 @@ function renderDisclaimer(r) {
 }
 
 // ── Scores ───────────────────────────────────────────────────────────────────
+// 6.2.0 (owner 2026-12-09, design §5c level 5): users see the signs and their one-line explanations, never the
+// calculation — the score bar and the score rows stay hidden; the score only colours the title (its risk class).
 function renderScores(r) {
   const vt = vtKnown(r) ? r.vtScore : null;
   const host = hostScoreOf(r);
-  if (vt === null && host === null) { $("worstScoreBox").hidden = true; return; }
+  $("worstScoreBox").hidden = true;
+  $("vtScoreRow").hidden = true;
+  $("hostScoreRow").hidden = true;
+  if (vt === null && host === null) return;
   const combined = clampScore((vt ?? 0) + (host ?? 0));
-  $("worstScoreBox").hidden = false;
-  const positive = combined >= 0;
-  $("worstScoreValue").textContent = signed(combined);
-  $("worstScoreValue").className = `dw-bar-value mono ${positive ? "positive" : "negative"}`;
-  $("worstScoreBarFill").className = `dw-bar-fill ${positive ? "positive" : "negative"}`;
-  $("worstScoreBarFill").style.width = `${Math.min(SCORE_MAX, Math.abs(combined))}%`;
   setRisk($("warningTitle"), riskOf(combined));
   setRisk($("hostLabel"), riskOf(combined));
-  if (vt !== null) { $("vtScoreRow").hidden = false; $("vtScoreValue").textContent = signed(vt); setRisk($("vtScoreValue"), riskOf(vt)); }
-  if (host !== null) { $("hostScoreRow").hidden = false; $("hostConfidenceValue").textContent = signed(host); setRisk($("hostConfidenceValue"), riskOf(host)); }
 }
 
 // ── VirusTotal box ───────────────────────────────────────────────────────────
@@ -226,7 +234,7 @@ function renderHost(r) {
     if (row.source === DNS_SOURCE) continue;
     if (row.explained) list.append(li(sanitizeLabel(row.label), ROW_CLASS.EXPLAINED));
     else if (row.score > 0) list.append(li(sanitizeLabel(row.label), ROW_CLASS.CREDIT));
-    else if (row.score < 0) list.append(li(sanitizeLabel(row.label)));
+    else if (row.score < 0) list.append(signLi(row));
   }
   // Domain age, unless the RDAP row above already said it.
   if (h.rdap && h.rdap.label && !rows.some((row) => row.source === RDAP_SOURCE && row.score < 0)) {

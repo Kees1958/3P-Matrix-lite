@@ -400,17 +400,19 @@ try {
   }
   await dlTab.close();
 
-  // 4.4.4 (user request): "Silent when inconclusive" is its own toggle, OFF by default. The test
-  // server (127.0.0.1) scores exactly the Medium line (comment above), so at FP level High
-  // (threshold −45) that score (−30) is "inconclusive" — not at or below the threshold, no exception.
+  // 4.4.4 (user request): "Silent when inconclusive" is its own toggle, OFF by default. 6.2.0: the bare-IP test
+  // address now scores below −45 (plain HTTP counts everywhere, bare IP over HTTP — owner 2026-12-09), so these two
+  // downloads come from the test server's host NAME (FILE_HOST): plain HTTP + an unusual port + the file type, above
+  // FP level High's threshold (−45) and no hard fact — "inconclusive".
+  const inconclusiveUrl = `http://${FILE_HOST}:${server.address().port}${DOWNLOAD_PATH}`;
   r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { fpReductionLevel: C.FP_LEVEL.HIGH, silentWhenInconclusive: false } });
   ok("download settings: FP level High + silentWhenInconclusive off saved",
      r.ok && r.data.downloads.fpReductionLevel === C.FP_LEVEL.HIGH && r.data.downloads.silentWhenInconclusive === false, r.data && r.data.downloads);
   warningPage = waitWarning(DOWNLOAD_WAIT_MS);
-  dlTab = await startDownload();
+  dlTab = await startDownload(inconclusiveUrl);
   let iw = await warningPage;
   // 4.5.1: window-open assertion removed (same sandbox flakiness as above). Desk check of
-  // onChanged(): with silentWhenInconclusive === false, the `if (!mustWarn && record.silentWhenInconclusive && ...)`
+  // onChanged(): with silentWhenInconclusive === false, the `if (record.silentWhenInconclusive && ...)`
   // quiet-release branch cannot fire (silentWhenInconclusive is false), so execution always falls
   // through to the unconditional openWarningWindow() call below it — the code is correct for this case.
   if (iw) await iw.click("#btnOk").catch(() => {});
@@ -419,7 +421,7 @@ try {
   r = await send({ type: M.MSG_SET_DOWNLOAD_SETTINGS, settings: { silentWhenInconclusive: true } });
   ok("download settings: silentWhenInconclusive on saved", r.ok && r.data.downloads.silentWhenInconclusive === true, r.data && r.data.downloads);
   warningPage = waitWarning(NO_WINDOW_WAIT_MS);
-  dlTab = await startDownload();
+  dlTab = await startDownload(inconclusiveUrl);
   ok("download: 'Silent when inconclusive' on stays quiet for the same inconclusive score", (await warningPage) === null, null);
   await dlTab.close();
 

@@ -67,7 +67,7 @@ const STEPS = Object.freeze([
   { id: "sensitive-paste",       what: "scam: card numbers, keys and your own country's ID numbers pasted into a message box — examples, check digits, country limit (next version)", script: "test-sensitive-paste.mjs" },
   { id: "recovery-phrase",       what: "scam: a wallet recovery phrase entered on a website — BIP-39 words, lengths, whitelist, page copies (next version)", script: "test-recovery-phrase.mjs" },
   { id: "redirect-chain",        what: "site check: redirect chains across many sites — server + script redirects, whitelist not counted, a small signal only (next version)", script: "test-redirect-chain.mjs" },
-  { id: "download-active-threat", what: "download check: active-threat floor is the ported site-scorer mechanism (C21), not reinvented (4.5.1)", script: "test-download-active-threat.mjs" },
+  { id: "warning-signs",         what: "6.2.0 warning logic: platform rating × deflator, file type × OS, lure words, chat/classic lure, no click, hard facts, very new domain rule — the design's simulation cases, site AND download (owner 2026-12-09)", script: "test-warning-signs.mjs" },
   { id: "vt-key-backup",         what: "\"Include the API key when saving settings\": on by default, off writes no key, the browser keeps its key (next version)", script: "test-vt-key-backup.mjs" },
   { id: "download-gesture",      what: "download check: the page asked for a click is the ONE tab showing it — every tab compared, several → unknown (next version)", script: "test-download-gesture.mjs" },
   { id: "large-binary",          what: "download check: large (32 MB) and huge (650 MB) extensionless binary from a file-sharing host (4.5.6, 4.5.8)", script: "test-large-binary.mjs" },

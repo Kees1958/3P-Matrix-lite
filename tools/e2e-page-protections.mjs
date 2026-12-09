@@ -86,9 +86,9 @@ function shippedMatch(file, re, what) {
   return m[1];
 }
 const DIALOGS_PER_PRESS = Number(shippedMatch("security/scam-guard-page.js", /const DIALOGS_PER_PRESS = (\d+);/, "DIALOGS_PER_PRESS"));
-const NOTICE_TITLE = shippedMatch("security/scam-guard-bridge.js", /title: '([^']+)'/, "the notice title");
-const CLICK_NOTICE_TITLE = shippedMatch("security/scam-guard-bridge.js", /title: '(Click ignored)'/, "the click-ignored notice title");
-const APPEAR_GUARD_MS = Number(shippedMatch("security/scam-guard-bridge.js", /const APPEAR_GUARD_MS = (\d+);/, "APPEAR_GUARD_MS"));
+const NOTICE_TITLE = shippedMatch("security/scam-guard-top.js", /title: '([^']+)'/, "the notice title");
+const CLICK_NOTICE_TITLE = shippedMatch("security/scam-guard-top.js", /title: '(Click ignored)'/, "the click-ignored notice title");
+const APPEAR_GUARD_MS = Number(shippedMatch("security/scam-guard-top.js", /const APPEAR_GUARD_MS = (\d+);/, "APPEAR_GUARD_MS"));
 const ALLOW_AT = Object.freeze({ x: 200, y: 140 });   // inside the /allow button
 const MOVE_AWAY_PX = 30;                              // a real mouse move before the second try
 // A hostile page: stops the scriptlet's event in the window capture phase before anything later can see it.

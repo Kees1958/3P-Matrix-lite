@@ -44,17 +44,21 @@ const base = { rdap: { status: "UNKNOWN", score: 0 }, domainHit: null, tldHit: n
                url: `https://${FILE_HOST}/attachments/1/2/d717ab737d`, fileType: "unknown-binary", isUnknownBinary: true };
 const run = (extra) => ScoringEngineV2.evaluateHostReputation({ ...base, ...extra });
 const entry = (r) => r.breakdown.find((b) => b.source === SOURCE) || {};
+// 6.2.0 (owner 2026-12-09) — the NORMAL tier is the OS-aware file-type sign now (an extensionless program: Windows
+// cannot start it, macOS/Linux need it made executable; OS unknown = a direct threat). Only large/huge stay Check 26.
+const FILE_TYPE_SOURCE = "FileType";
+const isNormalSignal = (r) => r.breakdown.some((b) => b.source === FILE_TYPE_SOURCE) && !r.breakdown.some((b) => b.source === SOURCE);
 const C = ScoringEngineV2.Classification;
 
 let r = run({ riskyHosting: risky, totalBytes: MIN });
 ok("at the size limit, from a file-sharing host → heavier signal + Probably Suspicious",
    entry(r).score === SCORING_CONFIG.LARGE_EXTENSIONLESS_BINARY_SCORE && r.classification === C.PROBABLY_SUSPICIOUS, r);
 r = run({ riskyHosting: risky, totalBytes: MIN - 1 });
-ok("just below the size limit → the normal signal", entry(r).score === SCORING_CONFIG.EXTENSIONLESS_BINARY_SCORE, r);
+ok("just below the size limit → the normal signal", isNormalSignal(r), r);
 r = run({ riskyHosting: risky, totalBytes: 0 });
-ok("size not known yet → the normal signal (re-scored at completion)", entry(r).score === SCORING_CONFIG.EXTENSIONLESS_BINARY_SCORE, r);
+ok("size not known yet → the normal signal (re-scored at completion)", isNormalSignal(r), r);
 r = run({ riskyHosting: null, totalBytes: MIN });
-ok("large, but not from a file-sharing host → the normal signal", entry(r).score === SCORING_CONFIG.EXTENSIONLESS_BINARY_SCORE, r);
+ok("large, but not from a file-sharing host → the normal signal", isNormalSignal(r), r);
 r = run({ riskyHosting: risky, totalBytes: MIN, isUnknownBinary: false });
 ok("a file with an extension is never touched", !r.breakdown.some((b) => b.source === SOURCE), r);
 
@@ -80,7 +84,7 @@ r = runSized(HUGE - 1);
 ok("just below the huge limit → large signal", entry(r).score === SCORING_CONFIG.LARGE_EXTENSIONLESS_BINARY_SCORE, r);
 r = runSized(HUGE + big, { riskyHosting: null });
 ok("huge but not from a file-sharing host → normal signal, VirusTotal-size signal kept",
-   entry(r).score === SCORING_CONFIG.EXTENSIONLESS_BINARY_SCORE && r.breakdown.some((b) => b.source === SIZE_SOURCE), r);
+   isNormalSignal(r) && r.breakdown.some((b) => b.source === SIZE_SOURCE), r);
 r = runSized(HUGE + big, { isUnknownBinary: false });
 ok("a file with an extension: VirusTotal-size signal kept, no Check 26", r.breakdown.some((b) => b.source === SIZE_SOURCE) && !r.breakdown.some((b) => b.source === SOURCE), r);
 

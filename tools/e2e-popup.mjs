@@ -73,8 +73,9 @@ async function main() {
   await new Promise((r) => server.listen(PORT, r));
   const profile = mkdtempSync(join(tmpdir(), "3pm-e2e-popup-"));
   const ctx = await chromium.launchPersistentContext(profile, {
-    executablePath: arg("chromium") || undefined, headless: true, ignoreHTTPSErrors: true, viewport: POPUP_VIEWPORT,
-    args: [`--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`,
+    // 6.2.0 (playwright 1.63): the new headless mode like the other e2e tests — the headless shell loads no extensions.
+    executablePath: arg("chromium") || undefined, headless: false, ignoreHTTPSErrors: true, viewport: POPUP_VIEWPORT,
+    args: ["--headless=new", `--disable-extensions-except=${EXT_DIR}`, `--load-extension=${EXT_DIR}`,
            "--host-resolver-rules=MAP * 127.0.0.1", "--ignore-certificate-errors", "--no-proxy-server", "--no-first-run"]
   }).catch((e) => didNotRun(e.message));
   try {

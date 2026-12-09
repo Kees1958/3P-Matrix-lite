@@ -7,11 +7,11 @@
 //   3. Brand name on a platform (paypal-login.vercel.app) is a signal of its own; an org page whose label IS
 //      the brand (microsoft.github.io) is not. Dynamic-DNS hosts are not softened.
 //   4. (4.4.1) Dialog staged by protection level (SITE_DIALOG_FROM) with WarnPolicy site exceptions:
-//      expected dialog yes/no per level, plus "badge only" (suspect severity, no dialog) at Mild.
-//   5. (4.5.0, C42) data/active-threat-hosts.js's matchActiveThreatDelivery(): host AND
-//      delivery-extension AND, for github.com/gitlab.com, a path-shape gate too; and the
-//      "Download ZIP" shape's false-positive disclaimer, shown only when ActiveThreatHost
-//      is the SOLE alarming signal on the site.
+//      expected dialog yes/no per level (6.2.0: Mild's line is −30; a hard fact is red).
+//   5. (6.2.0, owner 2026-12-09) the active-threat list is gone: file links on platforms are judged by the platform
+//      rating (×0.5 ÷ the level's deflator) + the file type × OS; a platform with its own pages (github.com, gitlab.com)
+//      counts only on its file paths; a "www-" domain is a level-1 hard fact (red). The full design cases are in
+//      test-warning-signs.mjs.
 // Expected severities only — scores are derived from the constants, never typed here.
 //
 // Usage:  node test-site-scorer.mjs --extension ../3P-Matrix
@@ -46,24 +46,18 @@ const CASES = Object.freeze([
   ["https://paypa1.com/",                        "PHISHING"],   // look-alike, unchanged
   ["https://www.paypal.com/",                    "NONE"],
 
-  // 4.5.0 (C42) — data/active-threat-hosts.js's matchActiveThreatDelivery(): host AND
-  // delivery-extension AND, for github.com/gitlab.com, a path-shape gate too. Every
-  // negative case confirms the gate, not just the host, is what's being tested — this
-  // is the real test that was missing (see C42's worked example: a prior session shipped
-  // this feature verified only by ad-hoc chat scripts, while the suite's own PASS was for
-  // unrelated cases that never touched this code). The archive/refs/heads "Download ZIP"
-  // case's disclaimer wording is checked separately below (section 5), since it depends
-  // on whether another signal is also present, not just on severity.
-  ["https://raw.githubusercontent.com/user/repo/main/payload.zip",        "SUSPECT"],  // CDN host, any path
-  ["https://raw.githubusercontent.com/user/repo/main/README.md",         "NONE"],     // same host, ordinary file read
-  ["https://github.com/user/repo/releases/download/v1.0/tool.exe",       "SUSPECT"],  // releases/download + ext
-  ["https://github.com/user/repo/raw/main/dropper.rar",                  "SUSPECT"],  // /raw/ + ext
-  ["https://github.com/user/repo/raw/main/install.sh",                   "NONE"],     // /raw/ but not a delivery ext
-  ["https://github.com/user/repo/releases/download/v1.0/notes.txt",      "NONE"],     // releases/download but not a delivery ext
-  ["https://github.com/user/repo/archive/refs/heads/main.zip",           "SUSPECT"],  // "Download ZIP" — included, with a false-positive disclaimer (see below)
-  ["https://github.com/user/repo/issues/42",                            "NONE"],     // ordinary browsing, bare github.com
-  ["https://gitlab.com/user/repo/-/raw/main/payload.zip",                "SUSPECT"],  // GitLab raw + ext
-  ["https://gitlab.com/user/repo/-/blob/main/README.md",                 "NONE"],     // GitLab, ordinary page, no raw path
+  // 6.2.0 — file links on platforms (protection level Smart, OS unknown = a direct threat). An archive on a platform
+  // is the platform alone (halved); a harmful file type adds its own sign; pages of github.com / gitlab.com get none.
+  ["https://raw.githubusercontent.com/user/repo/main/payload.zip",        "NONE"],
+  ["https://raw.githubusercontent.com/user/repo/main/README.md",         "NONE"],
+  ["https://github.com/user/repo/releases/download/v1.0/tool.exe",       "SUSPECT"],
+  ["https://github.com/user/repo/raw/main/dropper.rar",                  "NONE"],
+  ["https://github.com/user/repo/raw/main/install.sh",                   "SUSPECT"],
+  ["https://github.com/user/repo/releases/download/v1.0/notes.txt",      "NONE"],
+  ["https://github.com/user/repo/archive/refs/heads/main.zip",           "NONE"],
+  ["https://github.com/user/repo/issues/42",                            "NONE"],
+  ["https://gitlab.com/user/repo/-/raw/main/payload.zip",                "NONE"],
+  ["https://gitlab.com/user/repo/-/blob/main/README.md",                 "NONE"],
 
   // Next version (owner 2026-12-07) — hacked-WordPress pages (strong) and domain shape (small, never alone).
   ["https://bakery-example.com/wp-content/uploads/2024/secure/",          "SUSPECT"],  // a kit folder in uploads
@@ -83,8 +77,8 @@ const CASES = Object.freeze([
 const LEVEL_CASES = Object.freeze([
   ["https://global-privacy-control.vercel.app/", "--DD", false],   // platform alone: strict levels only
   ["http://example.org/",                        "---D", false],   // plain HTTP alone: Strict only
-  ["https://cheap-shoes.top/",                   "-DDD", false],   // abused TLD: badge only at Mild
-  ["https://203.0.113.9/",                       "-DDD", false],   // bare IP
+  ["https://cheap-shoes.top/",                   "DDDD", false],   // abused TLD (6.2.0: Mild's line is −30, as Smart)
+  ["https://203.0.113.9/",                       "DDDD", false],   // bare IP
   ["https://paypa1.com/",                        "DDDD", true],    // impersonation: every level
   ["https://paypal-login.vercel.app/",           "DDDD", true],
   ["https://login.duckdns.org/",                 "DDDD", false],   // score alone is enough
@@ -152,31 +146,15 @@ for (const [url, expect, exception] of LEVEL_CASES) {
   ok(`${url} dialog per level ${expect}${exception ? " (exception)" : ""}`, got === expect && exc === exception,
      `got ${got}, exception ${exc}, score ${local.score}`);
 }
-const shoes = scoreLocal("https://cheap-shoes.top/");
-ok("badge only at Mild: suspect severity, no dialog",
-   shoes.severity === SEVERITY.SUSPECT && dialogDecision(shoes, LEVEL.MILD).warn === false);
-
-// 5. "Download ZIP" disclaimer — shown only when ActiveThreatHost is the SOLE alarming
-// signal (a real person can trigger this exact shape themselves); suppressed the moment
-// anything else on the site is also alarming, since corroboration is what the note itself
-// says to watch for. Fault-verified by hand against this test file before it was trusted:
-// commenting out the "no other alarms" guard in core/site-scorer.js made the "corroborated"
-// case below fail (the note appeared even with a second signal present) — confirms this
-// case actually exercises the guard, not just the note's existence.
-const zipAlone = scoreLocal("https://github.com/user/repo/archive/refs/heads/main.zip");
-const zipNote = "Download ZIP";
-ok("Download ZIP disclaimer present when it's the only signal",
-   zipAlone.signals.some((s) => s.includes(zipNote)), zipAlone.signals.join(" | "));
-const zipCorroborated = scoreLocal("http://github.com/user/repo/archive/refs/heads/main.zip");   // + plain-HTTP signal
-ok("Download ZIP disclaimer suppressed once a second signal corroborates it",
-   zipCorroborated.severity === SEVERITY.SUSPECT && !zipCorroborated.signals.some((s) => s.includes(zipNote)),
-   zipCorroborated.signals.join(" | "));
+// 6.2.0 — a level-1 hard fact is always red (PHISHING), whatever the score.
+ok("hard fact (look-alike) is red", scoreLocal("https://paypa1.com/").severity === SEVERITY.PHISHING);
 
 // 5.1.3 (owner, 2026-11-24; URLhaus: www-featherwallet.com) — a registered domain starting with "www-" imitates
-// the real site's "www." and is suspicious on its own; a subdomain like that, or Google Translate's proxy, is not.
+// the real site's "www." — 6.2.0: a level-1 hard fact (always warns, red); a subdomain like that, or Google
+// Translate's proxy, is not.
 {
   const fake = scoreLocal("https://www-featherwallet.com/download/files/release.exe");
-  ok("\"www-\" registered domain: suspicious on its own", fake.severity === SEVERITY.SUSPECT, fake);
+  ok("\"www-\" registered domain: a hard fact (red)", fake.severity === SEVERITY.PHISHING && dialogDecision(fake, LEVEL.MILD).hardFact, fake.signals.join(" | "));
   ok("…a subdomain starting with www- (www-01.ibm.com) is not", scoreLocal("https://www-01.ibm.com/support/").severity === SEVERITY.NONE);
   ok("…Google Translate's proxy host (www-site-com.translate.goog) is not",
      scoreLocal("https://www-scribd-com.translate.goog/doc/1").severity === SEVERITY.NONE);

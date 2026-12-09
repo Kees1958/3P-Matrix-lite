@@ -23,6 +23,9 @@ import { pathToFileURL } from "node:url";
 const EXIT = Object.freeze({ OK: 0, FAILED: 1, DID_NOT_RUN: 2 });
 const PAGE_SCRIPT = "security/tamper-guard-page.js";
 const BRIDGE_SCRIPT = "security/tamper-guard-bridge.js";
+const DEEP_CHECK_SCRIPT = "security/tamper-deep-check.js";   // 6.2.0 (M1 C): loaded on demand
+const injected = [];                                         // chrome.scripting.executeScript calls (deep check)
+const flush = () => new Promise((r) => setTimeout(r, 0));     // the deep check sends after its injection resolves
 const TAB = Object.freeze({ A: 11, B: 12, C: 13, D: 14, E: 15, F: 16, G: 17, H: 18 });
 const ORDINARY = "https://news.example/article";
 const OTHER_HOST = "collector.example";
@@ -47,6 +50,7 @@ globalThis.chrome = {
   runtime: { id: "test", getURL: (p) => `chrome-extension://test/${p}`,
              sendMessage: async (msg) => { updates.push(msg); } },
   tabs: { sendMessage: async (tabId, msg) => { sent.push({ tabId, msg }); } },
+  scripting: { executeScript: async (inj) => { injected.push(inj); return []; } },   // 6.2.0 (M1 C): injected on demand
   windows: { create: async (o) => { const w = { id: nextWindow++, url: o.url }; windows.push(w); return w; },
              remove: async () => {} },
   storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } }
@@ -873,9 +877,10 @@ const ownRule = (k) => R.TAMPER_RULE_OF_OWN_WARNING[k];
   const def = R.TAMPER_RULE_BY_ID[T.KNOWN_ATTACK];
   ok("deep check: a page rule, keys detail, High on its own", R.TAMPER_PAGE_RULES.includes(T.KNOWN_ATTACK) &&
      G.ratingOf(def.points) === RT.HIGH && !def.context);
-  ok("deep check: the bridge's message type and token separator are the service worker's",
-     read(BRIDGE_SCRIPT).includes(`const MSG_TAMPER_DEEP_CHECK = '${M.MSG_TAMPER_DEEP_CHECK}';`) &&
-     read(BRIDGE_SCRIPT).includes(`TOKEN_SEPARATOR: '${KA.DEEP_TOKEN_SEPARATOR}'`));
+  ok("deep check: the on-demand file's message type and token separator are the service worker's",
+     read(DEEP_CHECK_SCRIPT).includes(`const MSG_TAMPER_DEEP_CHECK = '${M.MSG_TAMPER_DEEP_CHECK}';`) &&
+     read(DEEP_CHECK_SCRIPT).includes(`TOKEN_SEPARATOR: '${KA.DEEP_TOKEN_SEPARATOR}'`));
+  ok("deep check: no longer in the every-frame bridge (6.2.0, M1 C)", !read(BRIDGE_SCRIPT).includes("MSG_TAMPER_DEEP_CHECK"));
   // the matcher
   const optim = KS.KNOWN_ATTACKS.find((a) => a.id === "optimjack");
   ok("matcher: one host is enough", KA.matchAttacks(["host 1688360.cc"])[0] === optim.name);
@@ -896,9 +901,14 @@ const ownRule = (k) => R.TAMPER_RULE_OF_OWN_WARNING[k];
   G.onHello(s, sender(DT, WATCHED));
   ok("deep check: not on an ordinary watched page", deepSent(DT).length === 0);
   G.onReport(s, report(T.DATA_EDITED, D.KEYS, ["price"]), sender(DT, WATCHED));        // High: Suspicious or more
+  await flush();
   ok("deep check: starts once the page's rating is Suspicious, to the top frame", deepSent(DT).length === 1 &&
      Array.isArray(deepSent(DT)[0].msg.request.hosts));
+  const injectedDT = injected.filter((i) => i.target.tabId === DT);
+  ok("deep check: its file is injected first, into the top frame only (6.2.0, M1 C)", injectedDT.length === 1 &&
+     injectedDT[0].files.includes(DEEP_CHECK_SCRIPT) && injectedDT[0].target.frameIds.length === 1, injectedDT);
   G.onReport(s, report(T.DATA_EDITED, D.KEYS, ["balance"]), sender(DT, WATCHED));
+  await flush();
   ok("deep check: once per page", deepSent(DT).length === 1);
   G.onReport(s, report(T.KNOWN_ATTACK, D.KEYS, ["global _k7", "global _qxc", "host made-up.example"]), sender(DT, WATCHED));
   const ka = eventsFor(DT).find((e) => e.rule === T.KNOWN_ATTACK);
@@ -912,6 +922,7 @@ const ownRule = (k) => R.TAMPER_RULE_OF_OWN_WARNING[k];
   const DT3 = 9103, SUSPECT_URL = "https://odd-shop.example/home";
   G.setSiteRiskSource((tabId) => tabId === DT3 ? { site: "odd-shop.example", severity: C.SEVERITY.SUSPECT } : null);
   const helloDT3 = G.onHello(s, sender(DT3, SUSPECT_URL));
+  await flush();
   ok("deep check: a site rated Suspicious is armed and searched at hello", helloDT3.arm === true &&
      deepSent(DT3).length === 1 && armedFor(DT3), { helloDT3, sent: sent.filter((m) => m.tabId === DT3).map((m) => m.msg.type) });
   const DT4 = 9104;

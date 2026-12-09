@@ -8,6 +8,11 @@
 //       dnsSettings = state.dns { first, second }
 //     → { site, host, score, severity, signals[], checks: { rdap, dns: [] } }
 //   clearScoreCache()                — release the in-memory cache
+//   checkRdap(site) / checkDns(providerId, host) — the ONE domain-age / DNS lookup (sites, downloads, Tamper
+//                                      Guard), with the shared 6 h answer memory and the skip rules (6.2.0)
+//   clearLookupCache()               — release the shared answer memory
+//   libLookups()                     — 6.2.0: { rdap(domain), dns(providerId, host) } in the shared download
+//                                      library's result shapes, backed by checkRdap/checkDns (one lookup)
 //
 // Guards:
 //   - every network call has a hard timeout (AbortController) and can only fail
@@ -21,8 +26,12 @@ import {
   DNS_PROVIDER, DNS_NONE, DNS_BLOCK_STYLE, SCORE_CACHE_CAP, SCORE_CACHE_TTL_MS, LOG_PREFIX
 } from "../data/constants.js";
 import { combine, severityOf } from "./site-scorer.js";
-import { ACTIVE_THREAT_SIGNAL_SOURCE } from "../data/active-threat-hosts.js";
-import { isIpHost } from "../util/domain.js";
+import { isIpHost, isInDomainList } from "../util/domain.js";
+import { BUILTIN_ALL } from "../data/builtin-domains.js";
+import { RiskyHostingSites } from "../lib/downloadsentinel/util/RiskyHostingSites.js";
+import { SuspiciousDomains } from "../lib/downloadsentinel/util/SuspiciousDomains.js";
+import { RdapProtection } from "../lib/downloadsentinel/protection/RdapProtection.js";
+import { ReadCapped } from "../lib/downloadsentinel/util/ReadCapped.js";   // scoreAge() only (6.2.0 adapter)
 // Domain-age skip rule (platform subdomain / ccTLD without RDAP): DownloadSentinel's own module since 4.3.4
 // (DS 3.3.0 util/DomainAge.js — ported from 3P Matrix 4.3.0; one rule for sites and downloads).
 import { domainAgeNotApplicable } from "../lib/downloadsentinel/util/DomainAge.js";
@@ -31,6 +40,7 @@ import { domainAgeNotApplicable } from "../lib/downloadsentinel/util/DomainAge.j
 // NO_DATE (4.3.4): RDAP answered but publishes no registration date — scored SCORE.RDAP_NO_DATE (−10).
 export const CHECK_STATUS = Object.freeze({ BLOCKED: "blocked", ALLOWED: "allowed", UNAVAILABLE: "unavailable", SKIPPED: "skipped", NOT_APPLICABLE: "not-applicable", NO_DATE: "no-date" });
 const DAY_MS = 86400000;
+const WWW_PREFIX = "www.";                             // the listed site itself, also with "www." (6.2.0 skip rule)
 
 // ── Fetch with a hard timeout ────────────────────────────────────────────────
 // The timeout covers the WHOLE exchange: request, headers AND body. Until owner review 2026-12-03 the timer was
@@ -38,9 +48,11 @@ const DAY_MS = 86400000;
 // res.arrayBuffer() waiting with no limit. Now the caller passes `readBody` (how to read a 2xx body); it runs inside
 // the timer window and an abort also aborts the body read (AbortError → "timeout").
 // Returns { ok, status, body } — body is the parsed body for a 2xx answer, null otherwise (not read).
+// 6.2.0 (security review L2, rule C50): every body is read with a size cap (lib util/ReadCapped.js) — an over-long
+// answer fails like any unreadable one ("unavailable"), never as a verdict.
 const BODY_READER = Object.freeze({
-  JSON: (res) => res.json(),                            // RDAP
-  BINARY: (res) => res.arrayBuffer()                    // DNS-over-HTTPS wire format
+  JSON: (res) => ReadCapped.json(res, ReadCapped.LIMIT.RDAP),          // RDAP
+  BINARY: (res) => ReadCapped.bytes(res, ReadCapped.LIMIT.DOH)        // DNS-over-HTTPS wire format
 });
 async function fetchWithTimeout(url, init, timeoutMs, readBody) {
   const controller = new AbortController();
@@ -55,8 +67,56 @@ async function fetchWithTimeout(url, init, timeoutMs, readBody) {
 }
 
 // ── RDAP domain age ──────────────────────────────────────────────────────────
-export async function checkRdap(site) {   // 5.2.0 (T3): exported — core/tamper-guard.js reuses this as-is
-  if (!site || isIpHost(site)) return { status: CHECK_STATUS.SKIPPED };
+// 6.2.0 (owner 2026-12-09, design §5.4/§5.6) — ONE lookup for the site check, the download check and Tamper Guard:
+// checkRdap()/checkDns() below are the only network calls; the download check reaches them through libLookups()
+// (core/download-guard.js → lib BrowserProtection). Their answers are kept in one shared memory per domain for
+// LOOKUP_CACHE_TTL_MS; only definite answers are kept (a timeout or network error is asked again next time).
+// No lookup at all — the answer is always the same, so the call is wasted:
+//   domain age: a host on the built-in whitelist or on a platform list (its age is the platform's);
+//   DNS:        the built-in whitelist, and a listed platform's OWN host (a DNS blocklist cannot block one file on
+//               github.com without blocking GitHub). A user-made host there (x.duckdns.org) is still checked:
+//               a blocklist CAN block that one name.
+const LOOKUP_CACHE_TTL_MS = SCORE_CACHE_TTL_MS;        // 6 h, the agreed shared memory
+const LOOKUP_CACHE_CAP = SCORE_CACHE_CAP;
+const LOOKUP_KIND = Object.freeze({ RDAP: "rdap", DNS: "dns" });
+const LOOKUP_SKIP_REASON = Object.freeze({
+  WHITELIST: "not looked up (a site on the built-in whitelist)",
+  PLATFORM:  "not looked up (a platform where anyone can publish — its risk is the platform's own)"
+});
+const DEFINITE = Object.freeze(new Set([CHECK_STATUS.ALLOWED, CHECK_STATUS.BLOCKED, CHECK_STATUS.NO_DATE,
+                                        CHECK_STATUS.NOT_APPLICABLE, CHECK_STATUS.SKIPPED]));
+const _lookups = new Map();                            // "kind|key" → { at, result } (guard: TTL + cap, oldest first)
+function lookupCached(kind, key, run) {
+  const k = `${kind}|${key}`;
+  const hit = _lookups.get(k);
+  if (hit && Date.now() - hit.at <= LOOKUP_CACHE_TTL_MS) return Promise.resolve(hit.result);
+  if (hit) _lookups.delete(k);                         // expired: released
+  return run().then((result) => {
+    if (result && DEFINITE.has(result.status)) {
+      _lookups.set(k, { at: Date.now(), result });
+      while (_lookups.size > LOOKUP_CACHE_CAP) _lookups.delete(_lookups.keys().next().value);
+    }
+    return result;
+  });
+}
+export function clearLookupCache() { _lookups.clear(); }
+function isWhitelisted(host) { return isInDomainList(host, BUILTIN_ALL); }
+function isOnPlatformList(host) { return !!RiskyHostingSites.lookup(host) || !!SuspiciousDomains.lookup(host); }
+function isPlatformOwnHost(host) {
+  const risky = RiskyHostingSites.lookup(host);
+  if (risky && risky.host === host) return true;
+  const dom = SuspiciousDomains.lookup(host);
+  return !!dom && (dom.matchedDomain === host || host === WWW_PREFIX + dom.matchedDomain);
+}
+
+export function checkRdap(site) {   // 5.2.0 (T3): exported — core/tamper-guard.js reuses this as-is
+  if (!site || isIpHost(site)) return Promise.resolve({ status: CHECK_STATUS.SKIPPED });
+  if (isWhitelisted(site)) return Promise.resolve({ status: CHECK_STATUS.NOT_APPLICABLE, reason: LOOKUP_SKIP_REASON.WHITELIST });
+  if (isOnPlatformList(site)) return Promise.resolve({ status: CHECK_STATUS.NOT_APPLICABLE, reason: LOOKUP_SKIP_REASON.PLATFORM });
+  return lookupCached(LOOKUP_KIND.RDAP, site, () => fetchRdap(site));
+}
+
+async function fetchRdap(site) {
   const na = domainAgeNotApplicable(site);                 // platform subdomain / ccTLD without RDAP: no call
   if (na) return { status: CHECK_STATUS.NOT_APPLICABLE, reason: na.text };
   try {
@@ -196,7 +256,17 @@ function hasRpzSoa(provider, mnames) {
   return mnames.some((m) => m === suffix || m.endsWith(LABEL_SEPARATOR + suffix));
 }
 
-export async function checkDns(providerId, host) {   // 6.1.0: exported — core/tamper-guard.js reuses this as-is
+export function checkDns(providerId, host) {   // 6.1.0: exported — core/tamper-guard.js reuses this as-is
+  const provider = Object.values(DNS_PROVIDER).find((p) => p.id === providerId);
+  if (provider && providerId !== DNS_NONE && host && !isIpHost(host)) {
+    const base = { provider: provider.id, label: provider.label };
+    if (isWhitelisted(host)) return Promise.resolve({ ...base, status: CHECK_STATUS.NOT_APPLICABLE, reason: LOOKUP_SKIP_REASON.WHITELIST });
+    if (isPlatformOwnHost(host)) return Promise.resolve({ ...base, status: CHECK_STATUS.NOT_APPLICABLE, reason: LOOKUP_SKIP_REASON.PLATFORM });
+  }
+  return lookupCached(LOOKUP_KIND.DNS, `${providerId}|${host}`, () => fetchDns(providerId, host));
+}
+
+async function fetchDns(providerId, host) {
   const provider = Object.values(DNS_PROVIDER).find((p) => p.id === providerId);
   if (!provider || providerId === DNS_NONE) return { status: CHECK_STATUS.SKIPPED };
   const base = { provider: provider.id, label: provider.label };
@@ -277,22 +347,20 @@ export async function evaluateSite(local, dnsSettings) {
     signals.push(`Domain age ${rdap.reason}`);
   }
 
-  let { score } = combine(entries);
+  let { score, hardFact } = combine(entries);
   [[dns1, "first"], [dns2, "second"]].forEach(([r, which]) => {
-    if (r.status === CHECK_STATUS.BLOCKED) { score = SCORE.DNS_BLOCKED; signals.push(`Blocked by ${r.label} — ${which} DNS check`); }
+    if (r.status === CHECK_STATUS.BLOCKED) { score = SCORE.DNS_BLOCKED; hardFact = true; signals.push(`Blocked by ${r.label} — ${which} DNS check`); }
     else if (r.status === CHECK_STATUS.ALLOWED) signals.push(`Clean on ${r.label} — ${which} DNS check`);
     else if (r.status === CHECK_STATUS.UNAVAILABLE) signals.push(`${r.label} check unavailable (${r.reason})`);
   });
-  // 4.4.9: same floor as core/site-scorer.js scoreLocal() — re-applied here because this
-  // function recombines from local.entries via combine() itself, which would otherwise
-  // let CombinationScoring's family system (ActiveThreatHost has no family registered
-  // there on purpose — see data/active-threat-hosts.js) drop the signal again.
-  if (local.entries.some((e) => e.source === ACTIVE_THREAT_SIGNAL_SOURCE)) {
-    score = Math.min(score, SCORE.ACTIVE_THREAT_HOST);
-  }
-
+  // 6.2.0 (design §5c level 5) — what the warning shows: the signs that CONTRIBUTED, worst first, one line each, plus
+  // the platform's own explanation lines; never the calculation. `signals` keeps the full list for diagnostics.
+  const contributing = entries.filter((e) => e.score < 0).sort((a, b) => a.score - b.score)
+    .map((e) => ({ label: e.label, lines: (e.meta && Array.isArray(e.meta.lines)) ? e.meta.lines : [] }));
+  const blockedBy = [dns1, dns2].filter((r) => r.status === CHECK_STATUS.BLOCKED).map((r) => ({ label: `A threat-intelligence service (${r.label}) knows this site as malicious.`, lines: [] }));
   const result = {
-    site: local.site, host: local.host, score, severity: severityOf(score),
+    site: local.site, host: local.host, score, severity: severityOf(score, hardFact), hardFact,
+    signs: [...blockedBy, ...contributing],
     signals: [...local.signals, ...signals],
     checks: { rdap, dns: [dns1, dns2] }
   };
@@ -300,3 +368,32 @@ export async function evaluateSite(local, dnsSettings) {
   if (score !== local.score) console.info(LOG_PREFIX, `online checks moved ${local.host} from ${local.score} to ${score}`);
   return result;
 }
+
+// ── 6.2.0 — the download check's lookups, through the ONE lookup above ──────
+// The shared download library (lib BrowserProtection) takes { rdap, dns } in its own result shapes; these adapters
+// map this module's answers onto them, so a download, the site check and Tamper Guard share one lookup and one memory.
+const LIB_DNS_STATUS = Object.freeze({ BLOCKED: "BLOCKED", ALLOWED: "ALLOWED", SKIPPED: "SKIPPED", UNKNOWN: "UNKNOWN" });
+const LIB_RDAP_STATUS = Object.freeze({ NOT_APPLICABLE: "NOT_APPLICABLE", NO_DATE: "NO_DATE", UNKNOWN: "UNKNOWN",
+                                        YOUNG: "YOUNG_DOMAIN", ESTABLISHED: "ESTABLISHED_DOMAIN" });
+async function libRdap(domain) {
+  const r = await checkRdap(domain);
+  if (r.status === CHECK_STATUS.ALLOWED) {
+    const aged = RdapProtection.scoreAge(r.ageDays);
+    return { status: r.ageDays < RDAP_YOUNG_DAYS ? LIB_RDAP_STATUS.YOUNG : LIB_RDAP_STATUS.ESTABLISHED,
+             score: aged.score, label: aged.label, ageDays: r.ageDays };
+  }
+  if (r.status === CHECK_STATUS.NO_DATE) { const aged = RdapProtection.scoreAge(null); return { status: LIB_RDAP_STATUS.NO_DATE, score: aged.score, label: aged.label }; }
+  if (r.status === CHECK_STATUS.NOT_APPLICABLE) return { status: LIB_RDAP_STATUS.NOT_APPLICABLE, score: 0, label: r.reason || "" };
+  return { status: LIB_RDAP_STATUS.UNKNOWN, score: 0, label: r.reason || "domain age unavailable" };
+}
+async function libDns(providerId, host) {
+  const r = await checkDns(providerId, host);
+  const base = { provider: r.provider || providerId, providerLabel: r.label || null };
+  if (r.status === CHECK_STATUS.BLOCKED) return { ...base, status: LIB_DNS_STATUS.BLOCKED, score: SCORE.DNS_BLOCKED, label: `Confirmed malicious (blocked by ${r.label})` };
+  if (r.status === CHECK_STATUS.ALLOWED) return { ...base, status: LIB_DNS_STATUS.ALLOWED, score: 0, label: `Resolved (not on ${r.label} block list)` };
+  if (r.status === CHECK_STATUS.SKIPPED) return { ...base, status: LIB_DNS_STATUS.SKIPPED, score: 0, label: "DNS check disabled" };
+  return { ...base, status: LIB_DNS_STATUS.UNKNOWN, score: 0, label: r.reason || "no answer" };
+}
+const LIB_LOOKUPS = Object.freeze({ rdap: libRdap, dns: libDns });
+export function libLookups() { return LIB_LOOKUPS; }
+

@@ -8,7 +8,7 @@
 // unticked it in the popup. Inactive → nothing is scored, no dialog, neutral badge.
 // Stage 1 (local, ~0.4 ms) runs here. 4.4.1: the dialog opens when site-scorer dialogDecision() says so —
 // score at or below SITE_DIALOG_FROM[the site's level], or a site exception (known bad, impersonation);
-// the dialog page then asks for stage 2. A suspicious score below the line gets the orange badge only.
+// the dialog page then asks for stage 2. 6.2.0: below the line nothing is shown (no badge without a warning).
 //
 // Public interface:
 //   checkNavigation(details, state, warn = true) — 5.1.3: part of background.js's top-page request listener
@@ -25,6 +25,7 @@
 //                                     4.7.0: or a page-scam reason id (data/page-scam-reasons.js); `referrer` = the
 //                                     site that sent the user (device-code warning — display only)
 //   isAllowedOnce(tabId, site)      — 4.6.0: Promise<boolean> — "Continue once" given for this tab + site
+//   warningContext(tabId, site)     — 6.2.0: the scoring context of the warning this tab got for this site, or null
 //   4.6.0: skipped while core/leave-site.js walks the tab back (isLeaving) — passing the site's own pages on the
 //   way out must not reopen the warning.
 //
@@ -42,6 +43,7 @@ import { effectiveLevel, isProtectionActive, isAllowedFor } from "./policy.js";
 import { ALLOW_CATEGORY } from "../data/allow-categories.js";
 import { scoreLocal, dialogDecision } from "./site-scorer.js";
 import { setRisk } from "./badge.js";
+import { userOs } from "./user-os.js";
 import { parseHttpUrl, registeredDomain, isInDomainList } from "../util/domain.js";
 
 // tabId → site[] allowed once ("Continue once"). Bounded by open tabs (releaseTab on tabs.onRemoved).
@@ -55,6 +57,7 @@ export async function allowOnce(tabId, site) {
 }
 
 export function releaseTab(tabId) {
+  _warnContext.delete(tabId);                                  // 6.2.0: released with the tab
   _allowedOnce.ready().then(() => { if (_allowedOnce.map.delete(tabId)) _allowedOnce.save(); });
 }
 
@@ -63,6 +66,16 @@ export function warningUrlFor(url, reason = null, referrer = "", name = "") {
                 (referrer ? `&${WARNING_REFERRER_PARAM}=${encodeURIComponent(referrer)}` : "") +
                 (name ? `&${WARNING_NAME_PARAM}=${encodeURIComponent(name)}` : "");      // next version: paste warning
   return `${chrome.runtime.getURL(WARNING_PAGE)}?${WARNING_TARGET_PARAM}=${encodeURIComponent(url)}${extra}`;
+}
+
+// 6.2.0 — the context the warning was decided with (level, chat/webmail origin, redirect chain), per tab, so the
+// warning page (MSG_EVALUATE_SITE) shows the same signs. Memory only; bounded by open tabs (releaseTab), and one entry
+// per tab (the latest warning). Lost on a service-worker restart: the page then re-scores without the origin.
+const _warnContext = new Map();          // tabId → { site, context }
+function rememberContext(tabId, site, context) { _warnContext.set(tabId, { site, context }); }
+export function warningContext(tabId, site) {
+  const e = _warnContext.get(tabId);
+  return e && e.site === site ? e.context : null;
 }
 
 export async function isAllowedOnce(tabId, site) {
@@ -88,10 +101,15 @@ export async function checkNavigation(details, state, warn = true, context = {})
   const once = _allowedOnce.map.get(details.tabId);
   if (once && once.includes(site)) return;                          // keep the risk colour, no dialog
 
-  const local = scoreLocal(details.url, context);
+  // 6.2.0: the site's level (platform deflator), the page that started the navigation (chat/webmail sign), the OS.
+  const fullContext = { ...context, level, initiator: context.initiator ?? details.initiator ?? null, os: await userOs() };
+  const local = scoreLocal(details.url, fullContext);
   if (!local) { setRisk(details.tabId, site, SEVERITY.NONE); return; }
-  setRisk(details.tabId, site, local.severity);                // badge colour: severity, whatever the dialog decision
-  if (!warn || !dialogDecision(local, level).warn) return;      // 4.4.1: staged by level, exceptions always open it
+  const decision = dialogDecision(local, level);                 // 4.4.1: staged by level, hard facts always open it
+  // 6.2.0 (owner 2026-12-09): no badge without a warning — a finding is either worth a warning or shows nothing.
+  setRisk(details.tabId, site, decision.warn ? local.severity : SEVERITY.NONE);
+  if (!warn || !decision.warn) return;
+  rememberContext(details.tabId, site, fullContext);           // the warning page re-scores with the same context
 
   // Not silent: a failed redirect means the user was NOT warned (tab closed meanwhile is the usual cause).
   chrome.tabs.update(details.tabId, { url: warningUrlFor(details.url) }).catch((e) => console.warn(LOG_PREFIX, "warning redirect failed:", e));

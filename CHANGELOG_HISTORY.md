@@ -12,6 +12,30 @@ analysis documents in this folder.
 
 ---
 
+## Next version (work branch, from 6.1.2)
+
+Platform rating system + audit fixes (design doc claude/platform-rating-system-design.md, review
+claude/security-performance-review-2026-12-09.md, owner decisions 2026-12-09). Extension zip changes; docs zip changes.
+- Five levels: hard facts (WarnPolicy exception, always red) → signs → combining (C3/C4/C6 only; C1/C2/C5/C7,
+  HOST_AGE doubling and the WeakSignalCluster removed — owner option A) → decision line → presentation.
+- Platform rating −(barrier + check) from the shared RiskyHostingSites list (kinds uploads / pages / download-site /
+  purpose-built), ×0.5 ÷ PLATFORM_DEFLATOR per level, solo-halved. One fact per host: DomainList skipped when the
+  platform list covers it.
+- FileType sign by OS (core/user-os.js), DownloadNoClick −20, MessageOrigin, ClassicLure, CRYPTO_MONEY lure group,
+  NON_STANDARD_PORT in both checks; very-new-domain-only rule ignores FileType and DownloadNoClick.
+- One lookup: 6 h answer cache with skip rules in core/online-checks.js; lib gets injected lookups.
+- Audit: L1 per-tab recorder listeners; L2 ReadCapped for every online answer; active-threat host list deleted.
+- M1-A: tools/package-release.mjs --stage strips comments from security/*.js with terser (comment removal only,
+  node --check per file, partial stage removed on failure): 302 KB → 160 KB. The four page-script e2e suites pass on
+  the stripped copy. M1-B: scam-guard-top.js (double-click guard + notice) runs in the top frame only
+  (topIsolatedScripts). M1-C: tamper deep check injected on demand (security/tamper-deep-check.js).
+Known limits: line numbers in errors from the zip differ from the repo; redirect chain for downloads not built.
+
+**tools next version:** package-release.mjs --stage (M1-A); new test-warning-signs.mjs; test-download-active-threat.mjs
+removed; e2e-popup on --headless=new (Playwright 1.63); terser 5.51.4 + playwright 1.63.0 pinned.
+
+---
+
 ## 6.1.2 (2026-12-08)
 
 **Fake password field** (owner 2026-12-08). A text field whose typing CSS shows as dots (`-webkit-text-security`)

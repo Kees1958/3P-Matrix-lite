@@ -3,6 +3,22 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## Next version
+
+**Warnings explain themselves**: each sign is listed in plain words, with a short line on why it counts. The score number is no longer shown.
+
+**File-sharing sites are rated by how hard they make abuse** (sign-up, publisher checks, virus scans), instead of one fixed penalty. GitHub counts only for its download addresses.
+
+**Downloads: the file type counts by your system** — a Windows program weighs more on Windows than on a Mac or Linux. A download that starts without a click counts more.
+
+**Hard facts always warn**: a known bad site, a fake brand, or a disguised file name (double extension, reversed text).
+
+**Removed the "several small oddities together" rule.** A download from a very new domain with no other sign warns only for a program, or for an archive or document that started without a click.
+
+**Lighter pages**: some page code now runs only in the main page or only when needed, and the page scripts in the package carry no comments (about half the size).
+
+**Online answers are size-capped and looked up once**; per-tab listeners in the request recorder.
+
 ## 6.1.2
 
 **Fake password fields: a text field made to look like a password field now counts as one.**

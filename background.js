@@ -47,6 +47,7 @@ import { applyState, applySessionRules, getCompiledRules } from "./core/apply-ma
 import { matchOutcome } from "./core/rule-matcher.js";
 import { computeSaferRegions, editSaferRegions } from "./core/safer-regions.js";
 import { scoreLocal } from "./core/site-scorer.js";
+import { userOs } from "./core/user-os.js";
 import { evaluateSite, clearScoreCache } from "./core/online-checks.js";
 import { popupModel, rulesModel, optionsModel } from "./core/view-models.js";
 import { toggleLock, parseAllowListText, replaceAllowList, addToAllowList } from "./core/site-locks.js";
@@ -153,6 +154,9 @@ function syncTabBand(tabId, url) {
   loadState().then((state) => (TabLocks.assign(state, tabId, url) ? applySessionRules(state) : null))
     .catch((e) => console.error(LOG_PREFIX, "tab band:", e));
 }
+
+// 6.2.0 — ask the OS once at start, so the synchronous site checks (popup, Tamper Guard hosts) know it (core/user-os.js).
+userOs();
 
 // Every SW start: the session rules Chrome kept are still there, the in-memory assignment is not.
 loadState().then(async (state) => { await TabLocks.rebuild(state); await applySessionRules(state); })
@@ -472,7 +476,11 @@ const HANDLERS = {
 
   [M.MSG_EVALUATE_SITE]: async (msg, sender) => {
     const state = await loadState();
-    const local = scoreLocal(warningTarget(msg, sender));
+    // 6.2.0: re-scored with the context the warning was decided with (level, chat/webmail origin, redirect chain).
+    const target = warningTarget(msg, sender);
+    const tp = parseHttpUrl(target);
+    const remembered = sender.tab && tp ? Guard.warningContext(sender.tab.id, registeredDomain(tp.host)) : null;
+    const local = scoreLocal(target, remembered || { level: tp ? effectiveLevel(state, tp.host) : undefined, os: await userOs() });
     if (!local) return null;
     const full = await evaluateSite(local, state.dns);
     if (sender.tab) {

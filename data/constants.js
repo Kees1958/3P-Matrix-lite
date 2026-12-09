@@ -11,7 +11,7 @@
 // DownloadSentinel's own constants (vendored, lib/downloadsentinel — 3.5.2 since 3P Matrix 4.4.0; 3.3.1 in 4.3.7–4.3.x). Where 3P Matrix and DS share a
 // value (DNS providers, download defaults) it is taken FROM there, never re-typed (4.3.0, B2).
 import { APP as DS_APP } from "../lib/downloadsentinel/util/AppConstants.js";
-import { SCORING_CONFIG as DS_SCORING } from "../lib/downloadsentinel/protection/ScoringEngineV2.js";   // 4.4.0: single source for shared weights
+import { SCORING_CONFIG as DS_SCORING, SIGN_LABEL as DS_SIGN_LABEL } from "../lib/downloadsentinel/protection/ScoringEngineV2.js";   // 4.4.0: single source for shared weights
 
 // ── Identity ─────────────────────────────────────────────────────────────────
 export const LOG_PREFIX = "[3PMCF]";
@@ -230,7 +230,7 @@ export const EXFIL_METHODS = Object.freeze(["post", "put", "patch"]);
 // SCORE.PLAIN_HTTP / BLOCK_3P_HTTP, not by this list — this only judges an EXPLICIT port in the URL).
 // Single source of truth for both the scam-score port check (core/site-scorer.js) and the DNR port
 // block below (NON_STANDARD_PORT_REGEX, hand-derived from this list — see its own comment).
-export const USUAL_PORTS = Object.freeze([443, 8443]);
+export const USUAL_PORTS = DS_SCORING.USUAL_PORTS;   // 6.2.0: one list for the site AND download checks (lib ScoringEngineV2)
 export const CDN_HOST_MARKER = "cdn";                                          // L4 cdn allow: substring of the HOST name
 export const CDN_URL_FILTER_FALLBACK = "*" + CDN_HOST_MARKER + "*";               // L4 cdn allow when CDN_HOST_REGEX is unsupported (looser: whole URL)
 export const HTTP_URL_FILTER = "|http://";                                     // block3pHttp: plain-HTTP script/frame URLs
@@ -286,7 +286,8 @@ export const SCRIPT_ID_SUFFIX = Object.freeze({
   SAFER_LOCKED:   "-locked",                         // rescue registration: locked sites inside safer regions
   BUILTIN_LOCKED: "-builtin-locked",                 // rescue registration: built-in-whitelist sites locked at 5
   ISOLATED:       "-isolated",                        // 4.6.0: the ISOLATED-world twin of a registration (isolatedScripts)
-  HIGH_RISK:      "-highrisk"                          // 4.7.0: alsoHighRisk's extra registration, fixed to HIGH_RISK_HOSTNAMES, level-independent
+  HIGH_RISK:      "-highrisk",                         // 4.7.0: alsoHighRisk's extra registration, fixed to HIGH_RISK_HOSTNAMES, level-independent
+  TOP:            "-top"                               // 6.2.0 (M1 B): the main-page-only ISOLATED registration (topIsolatedScripts)
 });
 // 5.1.5 — chrome.runtime.getPlatformInfo().os value of macOS (data/protections.js macScripts).
 export const PLATFORM_OS_MAC = "mac";
@@ -316,20 +317,19 @@ export const SCORE = Object.freeze({
   RDAP_NO_DATE:         DS_APP.RDAP_NO_DATE_SCORE,  // 4.3.4: a real RDAP answer WITHOUT a registration date (DownloadSentinel 3.3.0 rule);
                                // a failed/unreachable lookup or no RDAP service at all stays 0
   DNS_BLOCKED:          -100,  // a threat-intel resolver blocks the domain (hard rule)
-  // 4.4.9: data/active-threat-hosts.js — a floor applied directly in core/site-scorer.js,
-  // only when BOTH the host matches AND the path looks like that campaign's delivery
-  // vehicle (RISKY_DELIVERY_EXT_RE — an archive/executable, not a source/content file);
-  // not run through the shared CombinationScoring family system; see that file's header
-  // for why. 4.5.8: −40 → −30 (user decision 2026-11-06) — the list is a dated snapshot, not a
-  // live feed. Exactly SUSPECT_AT: orange badge; crosses SITE_DIALOG_FROM at SMART/HIGH/STRICT,
-  // not MILD. Downloads: "Probably Inconclusive" alone (THRESHOLD_QUESTIONABLE). A floor, not an
-  // addend: other signals change the verdict only when they already score below it on their own.
-  ACTIVE_THREAT_HOST:   -30,
-  // 5.1.3 — a download that started without a click on the page that started it (core/download-gesture.js) — an
-  // addend to the download's host score, like the other small signals.
-  DOWNLOAD_NO_CLICK:    -15,
+  // (6.2.0: ACTIVE_THREAT_HOST is gone with data/active-threat-hosts.js — owner 2026-12-09: covered by the platform
+  //  rating + the file-type × OS sign; it used a copied extension list.)
+  // 5.1.3 — a download that started without a click on the page that started it (core/download-gesture.js). 6.2.0: a
+  // real sign in the shared engine (lib ScoringEngineV2 NO_CLICK_SCORE, −20 — owner 2026-12-09), single source.
+  DOWNLOAD_NO_CLICK:    DS_SCORING.NO_CLICK_SCORE,
+  // 6.2.0 — the link to this page was opened from a chat or webmail page (shared weights, lib ScoringEngineV2): an
+  // ordinary page −16; a FILE on a file-sharing platform = the classic lure −30 (the platform then counts in full).
+  MESSAGE_ORIGIN:       DS_SCORING.MESSAGE_ORIGIN_SCORE,
+  CLASSIC_LURE:         DS_SCORING.CLASSIC_LURE_SCORE,
+  // 6.2.0 — the registered domain starts with "www-" (a level-1 hard fact: always warns, red).
+  WWW_DOMAIN:           DS_SCORING.LOOKALIKE_SITE_SCORE,
   // Next version (owner 2026-12-07) — a page opened from a WordPress system folder (lib SketchyUrlCheck
-  // .hackedWordPressPage): a strong signal, warns on its own at every level (= SITE_DIALOG_FROM[MILD]), still
+  // .hackedWordPressPage): a strong signal, warns on its own at every level (≤ every SITE_DIALOG_FROM line), still
   // "suspicious" (not below PHISHING_BELOW). Downloads score files in such folders as a small signal instead
   // (SketchyUrlCheck item 9) — real WordPress sites serve their own files from wp-content/uploads.
   HACKED_WORDPRESS_PAGE: -45,
@@ -344,16 +344,26 @@ export const SCORE = Object.freeze({
 // site AND download checks).
 // 4.4.1 — site dialog (warnSuspiciousSites) staged by the site's protection level: the dialog opens when the local score
 // is at or below this value, or when a site exception applies (lib protection/WarnPolicy.js: known bad,
-// impersonation). Below the line but still SUSPECT (≤ SCORE.SUSPECT_AT) → orange badge only, no dialog.
+// impersonation). 6.2.0 (owner 2026-12-09): no badge without a warning — below the line nothing is shown.
 // Level 1 (allow all) never reaches the check (warnSuspiciousSites starts at level 2).
 export const SITE_DIALOG_FROM = Object.freeze({
-  [LEVEL.MILD]:   -45,
+  [LEVEL.MILD]:   -30,   // 6.2.0 (owner 2026-12-09, E9): was −45 — Mild was softened twice (deflator ÷1.7 and this line)
   [LEVEL.SMART]: -30,    // = SCORE.SUSPECT_AT, the pre-4.4.1 line for every level
   [LEVEL.HIGH]:   -20,
   [LEVEL.STRICT]: -15
 });
 // Next version — redirect chains (core/redirect-chain.js): sites counted per chain, and the most hops kept per tab.
 export const REDIRECT_CHAIN = Object.freeze({ MIN_SITES: 4, MAX_HOPS: 25 });
+// 6.2.0 (owner 2026-12-09, design doc claude/platform-rating-system-design.md) — the protection level as a DEFLATOR of
+// the platform rating: a platform sign counts rating × 0.5 ÷ this. Downloads use the level of the page the file comes
+// from (option a). Level 1 never checks; a forced check there uses Mild's.
+export const PLATFORM_DEFLATOR = Object.freeze({
+  [LEVEL.ALLOW_ALL]: 1.7,
+  [LEVEL.MILD]:      1.7,
+  [LEVEL.SMART]:     1.4,
+  [LEVEL.HIGH]:      1.1,
+  [LEVEL.STRICT]:    1.0
+});
 export const SEVERITY = Object.freeze({ NONE: "none", SUSPECT: "suspect", PHISHING: "phishing" });
 export const RDAP_YOUNG_DAYS  = DS_APP.RDAP_YOUNG_DAYS;    // 4.4.1: from DS (single source)
 export const RDAP_RECENT_DAYS = DS_APP.RDAP_RECENT_DAYS;
@@ -787,7 +797,7 @@ export const TAMPER_IBAN = Object.freeze({ MIN_CHARS: 15, MAX_CHARS: 34, DIVISOR
 // download protection could apply to and kept until the download is released — at most ENTRIES_MAX downloads at
 // once (oldest dropped: its signal becomes unknown, never a false "no click").
 export const DOWNLOAD_GESTURE = Object.freeze({ TIMEOUT_MS: 1000, ENTRIES_MAX: 200 });
-export const DOWNLOAD_NO_CLICK_LABEL = "Download started without a click on the page";
+export const DOWNLOAD_NO_CLICK_LABEL = DS_SIGN_LABEL.NO_CLICK;   // 6.2.0: the shared engine's line (single source)
 // Recognising a banking/payment page (core/tamper-guard.js sensitivePoints). Points per signal; the page counts as
 // sensitive at TAMPER_SENSITIVE_THRESHOLD. Every signal here is strong enough on its own. Words in the address are NOT
 // points (5.1.1): they only start the closer watching early (TAMPER_ADDRESS_WORDS below) — never make a page sensitive.
