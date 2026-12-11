@@ -470,6 +470,13 @@
         const setTimer = setTimeout;
         const strIndexOf = String.prototype.indexOf;
         const readyStateGet = getterOf(Document.prototype, 'readyState');
+        // 6.2.1 — the lure check reads the page text without documentation (articles, code, quotes, script data).
+        const createTreeWalker = Document.prototype.createTreeWalker;
+        const walkerNextNode = TreeWalker.prototype.nextNode;
+        const nodeValueGet = getterOf(Node.prototype, 'nodeValue');
+        const nodeTypeGet = getterOf(Node.prototype, 'nodeType');
+        const arrIncludes = Array.prototype.includes;
+        const arrJoin = Array.prototype.join;
 
         // ── CONFIG ───────────────────────────────────────────────────────
         // Only the start of the text is inspected: a ClickFix payload is a
@@ -506,6 +513,14 @@
         const LURE_MAX_CHECKS = 6;             // page-text reads per page (load, after load, after clicks), then stop
         const LURE_AFTER_LOAD_MS = 1500;       // second look: steps a script adds just after the page loaded
         const LURE_AFTER_CLICK_MS = 500;       // the steps usually appear when the fake checkbox is clicked
+        // 6.2.1 (owner 2026-12-11, false alarm on a GitHub changelog) — text inside these elements is never read for
+        // the lure steps: articles, code and quotes DESCRIBE ClickFix (changelogs, security news), script / style /
+        // template text is never shown. A real lure puts its steps in an overlay or dialog outside them; the
+        // clipboard-payload block above still stands on every page.
+        const LURE_SKIP_TAGS = Object.freeze([ 'article', 'pre', 'code', 'blockquote', 'script', 'style', 'template', 'noscript' ]);
+        const NODE_TYPE = Object.freeze({ ELEMENT: 1, TEXT: 3 });
+        const WALK_SHOW = 0x1 | 0x4;           // NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
+        const WALK = Object.freeze({ ACCEPT: 1, REJECT: 2 });  // NodeFilter.FILTER_ACCEPT / FILTER_REJECT (whole subtree)
         // Normalising (next version): characters that hide a command from a pattern, removed or made plain.
         const NORMALIZE_FORM = 'NFKC';
         const INVISIBLE_CHARS = /[\u00ad\u034f\u061c\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g;
@@ -816,12 +831,31 @@
             }
             return false;
         }
+        // 6.2.1 — the page text a visitor reads outside LURE_SKIP_TAGS, at most MAX_PAGE_TEXT_CHARS (bounded read; the
+        // walker and its parts are local and released when this returns).
+        function lureText() {
+            const root = doc.documentElement;
+            if ( !root ) { return ''; }
+            const skip = (node) => reflectApply(nodeTypeGet, node, []) === NODE_TYPE.ELEMENT &&
+                reflectApply(arrIncludes, LURE_SKIP_TAGS, [ toStr(reflectApply(localNameGet, node, [])) ]) ? WALK.REJECT : WALK.ACCEPT;
+            const walker = reflectApply(createTreeWalker, doc, [ root, WALK_SHOW, { acceptNode: skip } ]);
+            const parts = [];
+            let size = 0;
+            for ( let node = reflectApply(walkerNextNode, walker, []); node !== null && size < MAX_PAGE_TEXT_CHARS;
+                  node = reflectApply(walkerNextNode, walker, []) ) {
+                if ( reflectApply(nodeTypeGet, node, []) !== NODE_TYPE.TEXT ) { continue; }
+                const value = toStr(reflectApply(nodeValueGet, node, []) || '');
+                parts[parts.length] = value;
+                size += value.length;
+            }
+            return reflectApply(arrJoin, parts, [ ' ' ]);
+        }
         function checkLure() {
             lureTimer = false;
             if ( lureWarned || warned || lureChecks >= LURE_MAX_CHECKS ) { return; }
             lureChecks++;
             let text = '';
-            try { text = toStr(reflectApply(textContentGet, doc.documentElement || doc, []) || ''); }
+            try { text = lureText(); }
             catch { return; }
             const head = reflectApply(strReplace, lower(normalized(reflectApply(strSlice, text, [ 0, MAX_PAGE_TEXT_CHARS ]))), [ PLUS_SPACING, '+' ]);
             if ( !showsLureSteps(head) ) { return; }

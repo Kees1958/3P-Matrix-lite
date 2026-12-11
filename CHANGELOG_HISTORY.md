@@ -12,6 +12,12 @@ analysis documents in this folder.
 
 ---
 
+## 6.2.1 (2026-12-11) — ClickFix lure false alarm (owner 2026-12-11)
+
+security/scam-guard-page.js checkLure() reads the page text through lureText(): a TreeWalker (captured builtins) that skips LURE_SKIP_TAGS (article, pre, code, blockquote, script, style, template, noscript) and stops at MAX_PAGE_TEXT_CHARS. Cause: the 6.1.1 entry in CHANGELOG_HISTORY.md on github.com names the open, paste and check steps in one sentence (and GitHub repeats the file in script data). Quick fix on owner request, no test run. Tools 6.2.1: version only.
+
+Zips changed: extension, docs, tools.
+
 ## 6.2.0, part 2 — the points rule, pages-only site check (owner 2026-12-09; the 6.2.0 test build was not published)
 
 Design and every decision: project doc `claude/warning-redesign-2026-12-09.md`. Why: the dry test of DownloadSentinel

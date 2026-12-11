@@ -3,6 +3,10 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.2.1
+
+**Fewer false alarms from the ClickFix lure check**: pages that only describe ClickFix (articles, changelogs, code and quotes, such as security news or GitHub) no longer get the red "run a command" warning. Copying an attack command to the clipboard is still blocked everywhere.
+
 ## 6.2.0
 
 **Downloads: a warning only when it matters — the points rule.** A program or script is a starting point, not a warning. Serious signs give 2 points (a very new domain, a free DDNS address, a risky-host list, a disguised file type), small signs 1 (a file-sharing site such as GitHub, a link from a chat or webmail, HTTP, a redirect chain, a download without a click …). From 2 points the window opens; known threats and disguised files always warn. The same at every protection level and false-positive setting.
