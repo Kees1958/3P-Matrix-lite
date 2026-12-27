@@ -29,7 +29,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Which resource types an entry allows (DNR rules in core/rule-builder.js).
-const TYPE = Object.freeze({ BOTH: "both", SCRIPT: "script", FRAME: "frame" });
+// CODE_ONLY (next lists release, owner 2026-12-24): scripts and frames are allowed on other sites like BOTH, and that is all —
+// not in BUILTIN_ALL, so no trust for downloads, for a visit to the host itself, or for what its own pages do.
+const TYPE = Object.freeze({ BOTH: "both", SCRIPT: "script", FRAME: "frame", CODE_ONLY: "code-only" });
 
 // Categories: label (Show Matrix tooltip, JSON export), summary (popup "Trusted: …" line; "" = not named there).
 export const BUILTIN_GROUP = Object.freeze({
@@ -499,7 +501,9 @@ const PLATFORM = Object.freeze([
   ["gfx.ms", TYPE.SCRIPT, "Microsoft sign-in / Office static assets"],
   ["githubassets.com", TYPE.SCRIPT, "GitHub static assets (never user files)"],
   ["gstatic.com", TYPE.BOTH, "Google static assets (reCAPTCHA, fonts, sign-in)"],
-  ["office.net", TYPE.SCRIPT, "Microsoft Office CDN"]
+  ["office.net", TYPE.SCRIPT, "Microsoft Office CDN"],
+  ["sfx.ms", TYPE.BOTH, "OneDrive / Office web app assets"],
+  ["svc.ms", TYPE.CODE_ONLY, "SharePoint / OneDrive service hosts — they also serve user files, so scripts and frames only"]
 ]);
 
 // Removed (4.5.6 review) or rejected as candidates (4.5.7: uBD's whitelist diff) — host → why. Kept so a
@@ -585,15 +589,15 @@ export const BUILTIN_ENTRIES = Object.freeze(TABLES.flatMap(([group, rows]) =>
 
 function hostsOf(type) { return Object.freeze(BUILTIN_ENTRIES.filter((e) => e.type === type).map((e) => e.host).sort()); }
 
-export const BUILTIN_BOTH = hostsOf(TYPE.BOTH);                 // script AND frame allowed
+export const BUILTIN_BOTH = Object.freeze([...hostsOf(TYPE.BOTH), ...hostsOf(TYPE.CODE_ONLY)].sort());   // script AND frame allowed
 export const BUILTIN_SCRIPT_ONLY = hostsOf(TYPE.SCRIPT);
 export const BUILTIN_FRAME_ONLY = hostsOf(TYPE.FRAME);
 // 4.2: payment hosts only (any type) — the Scam protection bundle's trustedExempt list (was blockPaymentHandlers's).
 export const BUILTIN_PAYMENT = Object.freeze(PAYMENT.map(([host]) => host).sort());
 // 4.6.0: sign-in services — a password form on another site may legitimately send to them (warnPasswordForms).
 export const BUILTIN_SIGN_IN = Object.freeze(SIGN_IN.map(([host]) => host).sort());
-// Every built-in host (any type) — used to skip first-party scoring.
-export const BUILTIN_ALL = Object.freeze([...BUILTIN_BOTH, ...BUILTIN_SCRIPT_ONLY, ...BUILTIN_FRAME_ONLY]);
+// Every built-in host that is trusted as a whole (not CODE_ONLY) — used to skip first-party scoring and for download trust.
+export const BUILTIN_ALL = Object.freeze([...hostsOf(TYPE.BOTH), ...BUILTIN_SCRIPT_ONLY, ...BUILTIN_FRAME_ONLY]);
 // 4.2.1: category label per host — Show Matrix "Internal whitelist" tooltip (as in 3P-Matrix-lite).
 export const BUILTIN_CATEGORY = Object.freeze(Object.fromEntries(BUILTIN_ENTRIES.map((e) => [e.host, e.category])));
 // The popup's one-line summary of what is trusted (4.5.6: derived — it used to be a typed copy).

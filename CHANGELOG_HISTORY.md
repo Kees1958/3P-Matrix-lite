@@ -12,6 +12,24 @@ analysis documents in this folder.
 
 ---
 
+## 6.3.0 (test version 2026-12-27, not published)
+
+**Site check**: exact /.well-known/ names and SiteGround's captcha are exempt (lib SketchyUrlCheck WELL_KNOWN_EXEMPT_RE). A system folder scores 0 from a built-in sign-in / payment host and SCORE.SYSTEM_FOLDER_OWN_LINK from the same website, only next to another sign (core/site-scorer.js systemFolderScore); core/redirect-chain.js keeps the initiator.
+
+**Hidden code**: eval / Function / timers are no longer replaced. A report-only header (ID.HDR_ASK_BEFORE_CODE) makes Chrome ask a Trusted Types default policy (security/sec-no-obfuscated-code.js). Why: replacing eval breaks code that uses local variables. Limits: code unpacked before Chrome asks; workers; pages answered by a site's own service worker have no header.
+
+**Dialog blocking** (scam-guard-page.js makeDialogProxy) written new; the uBlock Origin Lite credit is gone with it.
+
+**Own computer**: OWN_COMPUTER_HOSTS (localhost, 127.0.0.1, [::1]) excluded from BLOCK_SUSPICIOUS_3P and BLOCK_3P_HTTP; 127.0.0.2 and 0.0.0.0 stay blocked on purpose. rule-matcher strips the brackets of IPv6 hosts. Not possible: exempting pages on a private address (Chrome's rules take no address ranges for the page).
+
+**Lists** (own copy 2026.12.27, not on GitHub yet): .me in, .info out; sfx.ms; svc.ms as the new type "code-only" (not in BUILTIN_ALL).
+
+**Download check**: download.php → setup.exe counted as a changed file type (Obfuscation, 2 points), and download?id=5 as two signs for one fact (HiddenExtension + SketchyUrl opaque path). Now a web server page in the link counts as "no file type" (FilenameAnalysis SERVER_PAGE_EXTS), and the fact counts once (SketchyUrlCheck onlyOpaquePath): 1 point. The recheck judges the final kind of file. Shared library: the same in SSS. "Started without a click" (core/download-gesture.js): Chrome uses the click up when a download starts, so a late question missed it; now only a page that was never clicked counts.
+
+**Matrix**: the recorder keeps { url, type, method, initiator } per sample and the first BLOCKED request per column; matrix-view replays that one. `unreached` counts name-not-found / refused / invalid address (yellow too; a site that is down looks the same, the hover text says so).
+
+**tools 6.3.0:** test-matrix-rules, test-small-signals, test-tamper-guard and test-site-scorer cover the points above.
+
 ## 6.2.1 (2026-12-11) — ClickFix lure false alarm (owner 2026-12-11)
 
 security/scam-guard-page.js checkLure() reads the page text through lureText(): a TreeWalker (captured builtins) that skips LURE_SKIP_TAGS (article, pre, code, blockquote, script, style, template, noscript) and stops at MAX_PAGE_TEXT_CHARS. Cause: the 6.1.1 entry in CHANGELOG_HISTORY.md on github.com names the open, paste and check steps in one sentence (and GitHub repeats the file in script data). Quick fix on owner request, no test run.

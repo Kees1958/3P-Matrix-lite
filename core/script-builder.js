@@ -131,7 +131,7 @@ function mainRegistrationsFor(state, p) {
   const fixedHosts = p.matchHosts ? [...p.matchHosts] : null;
   function allowedHost(site) { return !fixedHosts || fixedHosts.includes(site); }
   // 5.1.3: the sites on the allow list under this protection's category (its tab's) never get its scripts.
-  const extraExcludes = [...(p.extraExcludes || []), ...categoryAllowed(state, p).map(hostMatchPattern)];
+  const extraExcludes = categoryAllowed(state, p).map(hostMatchPattern);
   const id = SCRIPT_ID_PREFIX + p.key;
 
   // Locked sites where this protection runs: level high enough, not exempt by safer regions

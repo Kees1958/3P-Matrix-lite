@@ -68,6 +68,14 @@ const CASES = Object.freeze([
   ["https://bakery-example.com/wp-content/uploads/2024/05/photo.jpg",     "NONE"],     // a picture is not a page
   ["https://bakery-example.com/wp-admin/edit.php",                       "NONE"],     // the real admin
   ["https://bakery-example.com/.well-known/change-password",             "NONE"],     // Chrome's change-password button
+  // Next version (owner 2026-12-23): the web host's human check, and exact names only.
+  ["https://bakery-example.com/.well-known/sgcaptcha/?r=%2F&y=ipc:1",     "NONE"],
+  ["https://bakery-example.com/.well-known/captcha/",                     "NONE"],
+  ["https://bakery-example.com/.well-known/captcha/login.php",            "SUSPECT"],
+  ["https://bakery-example.com/.well-known/sgcaptcha-x/",                 "SUSPECT"],
+  ["https://bakery-example.com/shop/.well-known/captcha/",                "SUSPECT"],
+  ["https://bakery-example.com/.well-known/change-password-x/",           "SUSPECT"],
+  ["https://bakery-example.com/.well-known/acme-challenge/abc_D-1",       "NONE"],
   ["https://bakery-example.com/blog/2024/05/new-bread/",                 "NONE"],
   ["https://my-very-long-name-with-many-hyphens.example.com/",           "NONE"],     // shape alone never warns
   ["https://a_b.example.com/",                                           "NONE"],
@@ -104,6 +112,13 @@ const LEVEL_CASES = Object.freeze([
   ["https://login.duckdns.org/",                 "DDDD", false],   // score alone is enough
   ["https://www.paypal.com/",                    "----", false],
   ["https://bakery-example.com/wp-content/uploads/kit/", "DDDD", false],
+  // Next version (owner 2026-12-23): how the page was reached — own link: small, never alone; sign-in / payment: no sign.
+  ["https://bakery-example.com/wp-content/plugins/viewer/view.php", "----", false, { initiator: "https://www.bakery-example.com" }],
+  ["https://bakery-example.com/wp-content/plugins/pay/return.php", "----", false, { initiator: "https://checkout.stripe.com" }],
+  ["https://bakery-example.com/components/com_shop/return.php", "----", false, { initiator: "https://login.microsoftonline.com" }],
+  ["https://bakery-example.com/wp-content/plugins/pay/return.php", "DDDD", false, { initiator: "https://other-example.org" }],
+  ["https://bakery-example.com/wp-content/plugins/pay/return.php", "DDDD", false, { initiator: "null" }],
+  ["https://bakery-example.top/wp-content/uploads/kit/", "DDDD", false, { initiator: "https://bakery-example.top" }],   // + an abused TLD
   ["https://bakery-example.com/components/com_kit/login.php", "DDDD", false],   // next version: hacked-CMS page, every level   // next version: hacked-WordPress page, every level
 ]);
 const DIALOG_MARK = "D";

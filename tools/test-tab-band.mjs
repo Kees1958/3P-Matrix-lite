@@ -178,7 +178,7 @@ for (const lock of C.TAB_BAND_LEVELS) {
   await bandTab(s, TAB);
   const rules = [...RB.buildDynamicRules(s, OPTS), ...RB.buildSessionRules(s, TL.tabsByLevel(), [], OPTS)];
   const recordedOn = (pageHost) => ({ recording: true, pageHost,
-    hosts: [{ host: "unlisted-3p.example", counts: { script: 1 }, blocked: {}, samples: { script: UNLISTED.url } }] });
+    hosts: [{ host: "unlisted-3p.example", counts: { script: 1 }, blocked: {}, unreached: {}, blockedSamples: {}, samples: { script: UNLISTED } }] });
   const cell = (pageHost, level, tabId) => MV.buildMatrix({ state: s, edits: [], level, pageHost, tabId, recorded: recordedOn(pageHost),
     view: C.MATRIX_VIEW.THIRD, compiled: RM.compileRules(rules), compiledLevel: RM.compileRules(rules.filter((r) => r.id < C.MATRIX_RULE_ID_BASE)) })
     .rows[0].cells[C.COLUMN.SCRIPT].action;

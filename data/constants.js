@@ -121,6 +121,7 @@ export const RULE_LOCAL_ID = Object.freeze({
                              // site?" prompt, print() and dialogs, and leaked into its popups) — id kept unused
   HDR_CSP_SUB:          103, // blockRedirectsDialogs — sandbox CSP on frames
   HDR_HIGH_RISK:        110, // retired 5.1.3 (blockHighRiskEval merged into blockObfuscatedEval) — id kept unused
+  HDR_ASK_BEFORE_CODE:  112, // blockObfuscatedEval (next version) — report-only CSP on pages and frames
   ALLOW_ALL_REQUESTS:   120, // 4.4.5: level-1 lock — allowAllRequests for the whole frame tree of the site
   TAB_RESET:            130, // 4.4.5: tab band — cancels the session-level rules inside the locked tab
   // 4.6.0: data exfiltration (phishing kits) — one rule per channel, data/exfil-channels.js. A blocked request on
@@ -273,6 +274,9 @@ export const SANDBOX_CSP_VALUE = "sandbox allow-downloads allow-forms allow-orie
 // (first-party use) while every other origin still has no ws:/wss: source to match against and stays blocked
 // (third-party use, the actual target of this protection). https:/http:/data:/blob:/filesystem: keep covering
 // ordinary fetch/XHR/worker/object-URL traffic to any origin, unaffected by this.
+// blockObfuscatedEval (next version): Chrome asks security/sec-no-obfuscated-code.js about every text that is about to run as
+// code. In the REPORT-ONLY header, so Chrome itself refuses nothing.
+export const CSP_ASK_BEFORE_CODE_VALUE = "require-trusted-types-for 'script'";
 export const CSP_NO_WS_VALUE = "connect-src 'self' https: http: data: blob: filesystem:";
 // CSP_STRICT_SCRIPT_VALUE (blockInlineScripts) removed in 4.7.6: a strict script-src with no
 // nonce/hash has no way to tell the page's OWN inline <script> tags apart from an injected one — both got
@@ -291,7 +295,6 @@ export const SCRIPT_ID_SUFFIX = Object.freeze({
 });
 // 5.1.5 — chrome.runtime.getPlatformInfo().os value of macOS (data/protections.js macScripts).
 export const PLATFORM_OS_MAC = "mac";
-export const NOEVAL_EXTRA_EXCLUDES = Object.freeze(["*://*/*login*", "*://*/*Login*", "*://*/*LOGIN*", "*://*/*.aspx*"]);
 
 // ── Suspicious-site detection (stage 1 local / stage 2 online) ───────────────
 export const SCORE = Object.freeze({
@@ -335,6 +338,9 @@ export const SCORE = Object.freeze({
   // (SketchyUrlCheck item 9) — real WordPress sites serve their own files from wp-content/uploads.
   // Next version (owner 2026-12-09): also the weight of a page in a Joomla / Drupal / Magento folder ("HackedCms").
   HACKED_WORDPRESS_PAGE: -45,
+  // Next version (owner 2026-12-23) — the same page, reached by a link on the SAME website: a small sign, like the chat
+  // link; core/site-scorer.js counts it only next to another sign, so it never warns alone.
+  SYSTEM_FOLDER_OWN_LINK: DS_SCORING.MESSAGE_ORIGIN_SCORE,
   // Next version (owner 2026-12-07) — the page was reached through a redirect chain across REDIRECT_CHAIN.MIN_SITES or
   // more different sites (core/redirect-chain.js). A small signal: just past STACK_MIN_SIGNAL (−15) so it adds up with
   // other signs; alone it stays "not suspicious" and opens the dialog only at Strict (SITE_DIALOG_FROM −15).
@@ -533,6 +539,9 @@ export const THEME_CACHE_KEY = "3pm-theme";           // localStorage mirror: fi
 export const STATUS_CLEAR_MS = 8000;                 // ui/status-line.js: a status line clears itself after this (summaries are long)
 // Chrome-defined values (not ours to choose — named so no module types them).
 export const CHROME_BLOCKED_BY_CLIENT_ERROR = "net::ERR_BLOCKED_BY_CLIENT"; // webRequest error for any extension's block
+// webRequest errors that also mean "never reached, and not by 3P Matrix" (next version): a DNS filter answers "name not
+// found" or an address where nothing listens. A site that is simply down gives the same errors: the text says "or".
+export const CHROME_NOT_REACHED_ERRORS = Object.freeze(["net::ERR_NAME_NOT_RESOLVED", "net::ERR_CONNECTION_REFUSED", "net::ERR_ADDRESS_INVALID"]);
 export const CHROME_NEW_TAB_URL = "chrome://newtab/";            // "Go back" with no history
 export const CHROME_DOWNLOAD_COMPLETE = "complete";              // chrome.downloads DownloadItem.state when finished
 export const CHROME_DOWNLOAD_INTERRUPTED = "interrupted";        // chrome.downloads DownloadItem.state when cancelled / failed

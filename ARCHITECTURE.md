@@ -227,7 +227,7 @@ VirusTotal key). Permissions added: downloads, alarms.
 
 ## Sources & licences
 Copyright (C) 2026 Kees1958 and co-authors. Licence: GPLv3 (`LICENSE.txt`); every bundled component and its licence: `THIRD_PARTY_LICENSES.md`.
-- 3P-Matrix-lite 4.0.2, uBlock Stripped Dynamic 10.2.1 (GPLv3, based on uBlock Origin Lite),
+- 3P-Matrix-lite 4.0.2, uBlock Stripped Dynamic 10.2.1 (GPLv3),
   DownloadSentinel 3.5.2 — Kees1958 and co-authors.
 - HaGeZi DNS blocklists — "Most Abused TLDs" (level-2+ TLD block, `data/spam-tlds.js`) and "DynDNS" + "Badware
   Hoster" (site-visit/download risk score via DownloadSentinel's `HostList.default.js`; next version also the

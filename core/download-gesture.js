@@ -17,10 +17,16 @@
 
 import { DOWNLOAD_GESTURE } from "../data/constants.js";
 
-// Runs in the page's isolated world: only reads the activation flag.
+// Runs in the page's isolated world: only reads the activation flags. true = clicked, false = this page was never clicked,
+// null = unknown. Next version (measured in Chromium 159, 2026-12-27): Chrome uses the click up when the download starts,
+// so isActive is sometimes already false right after a real click — then only hasBeenActive still shows it. A page that
+// was clicked at some time therefore gives "unknown", never "no click". Limit: a page that starts a download by itself
+// after an earlier click is not recognised.
 function readActivation() {
   const u = navigator.userActivation;
-  return u ? u.isActive === true : null;
+  if (!u) return null;
+  if (u.isActive) return true;
+  return u.hasBeenActive ? null : false;
 }
 
 // The one tab that shows the referrer; none or several → null (unknown: no signal rather than a guess).

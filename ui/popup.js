@@ -101,7 +101,7 @@ const TEXT = Object.freeze({
   ROW_TARGET: (host) => `every request type from ${host}`,
   COLUMN_TARGET: (title) => `${title.toLowerCase()} from every third party`,
   FOLD_OPEN: "Show subdomains", FOLD_CLOSE: "Hide subdomains",
-  BLOCKED_ELSEWHERE: "Yellow: another extension blocked some of these requests. 3P Matrix allows them. The cell colours show only what 3P Matrix decides.",
+  BLOCKED_ELSEWHERE: "Yellow: another extension or your DNS blocked some of these requests, or the site does not answer. 3P Matrix allows them. The cell colours show only what 3P Matrix decides.",
   LEGEND_INFO: "What the colours mean",
   LEGEND_ROWS: Object.freeze([
     Object.freeze({ look: "lvl-block",   name: "Faded red",      meaning: "blocked by the rules of this level (or by a protection)" }),
@@ -110,7 +110,7 @@ const TEXT = Object.freeze({
     Object.freeze({ look: "fill-allow",  name: "Bright green",   meaning: "allowed by your rule — it overrules the level" }),
     Object.freeze({ look: "lvl-none",    name: "No colour",      meaning: "the level does not decide — allowed" }),
     Object.freeze({ look: "temp",        name: "Dashed outline", meaning: "temporary rule (not saved yet)" }),
-    Object.freeze({ look: "ext-blocked", name: "Yellow name",    meaning: "another extension blocked some of its requests" })
+    Object.freeze({ look: "ext-blocked", name: "Yellow name",    meaning: "blocked by another extension or your DNS" })
   ]),
   SAFER_TITLE: (n) => `Safer regions — ${n} TLDs`,
   SAFER_HINT: Object.freeze({ CLOSED: "(click to show whitelisted Top Level Domains)", OPEN: "(click to hide whitelisted Top Level Domains)" }),

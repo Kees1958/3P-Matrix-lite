@@ -139,7 +139,7 @@ const rule = (level, scope, dest, column, action) => ({ level, scope, dest, colu
   const MV = await import(pathToFileURL(join(ROOT, "core/matrix-view.js")).href);
   const s = stateWith({ level: LEVEL.SMART, matrixRules: [rule(LEVEL.SMART, PAGE, SUB, COLUMN.SCRIPT, ALLOW)] });
   const built = B.buildDynamicRules(s, { cdnRegexSupported: true });
-  const rec = (host, counts, blocked = {}) => ({ host, counts, blocked, samples: {} });
+  const rec = (host, counts, blocked = {}) => ({ host, counts, blocked, unreached: {}, samples: {}, blockedSamples: {} });
   const recorded = { recording: true, pageHost: PAGE, hosts: [
     rec(TRACKER, { [COLUMN.SCRIPT]: 2 }), rec(SUB, { [COLUMN.SCRIPT]: 1 }),
     rec(`img.${PAGE}`, { [COLUMN.IMAGE]: 3 }), rec("other.test", { [COLUMN.IMAGE]: 1 }, { [COLUMN.IMAGE]: 1 })] };
@@ -159,6 +159,26 @@ const rule = (level, scope, dest, column, action) => ({ level, scope, dest, colu
   const m1 = model(C.MATRIX_VIEW.FIRST);
   check("1P view: the page's own site only", m1.rows.length === 1 && m1.rows[0].host === PAGE && m1.columnRules === null);
   check("before the popup opened: no rows, not recording", model(C.MATRIX_VIEW.THIRD, { recording: false, pageHost: "", hosts: [] }).recording === false);
+  // Next version: the BLOCKED request is replayed with its own method, type and address (our blocks showed as another extension's).
+  {
+    const XHR = Object.keys(C.COLUMN_OF_TYPE).includes("xmlhttprequest") ? C.COLUMN_OF_TYPE.xmlhttprequest : null;
+    const FILE_HOST = "files.test", seen = (method, url = `https://${FILE_HOST}/a`) => ({ url, type: "xmlhttprequest", method, initiator: `https://${PAGE}` });
+    const rules = [{ id: 1, priority: 1, action: { type: BLOCK }, condition: { requestDomains: [FILE_HOST], requestMethods: ["post"], resourceTypes: ["xmlhttprequest"] } },
+                   { id: 2, priority: 1, action: { type: BLOCK }, condition: { regexFilter: "^https?://[^/]+:8443/", resourceTypes: ["xmlhttprequest"] } }];
+    const cellFor = (extra) => {
+      const one = { ...rec(FILE_HOST, { [XHR]: 2 }), ...extra };
+      const row = MV.buildMatrix({ state: s, edits: [], level: LEVEL.SMART, pageHost: PAGE, tabId: TAB_ID, view: C.MATRIX_VIEW.THIRD,
+        recorded: { recording: true, pageHost: PAGE, hosts: [one] }, compiled: R.compileRules(rules), compiledLevel: R.compileRules(rules) }).rows[0];
+      return { action: row.cells[XHR].action, yellow: row.blockedElsewhere };
+    };
+    const is = (c, action, yellow) => c.action === action && c.yellow === yellow;
+    const get = { samples: { [XHR]: seen("GET") } }, hit = { blocked: { [XHR]: 1 } };
+    check("our POST block after a normal request: block, not yellow", is(cellFor({ ...get, ...hit, blockedSamples: { [XHR]: seen("POST") } }), BLOCK, false));
+    check("our port block on a later address: block, not yellow", is(cellFor({ ...get, ...hit, blockedSamples: { [XHR]: seen("GET", `https://${FILE_HOST}:8443/b`) } }), BLOCK, false));
+    check("another extension's block stays yellow", is(cellFor({ ...get, ...hit, blockedSamples: { [XHR]: seen("GET") } }), ALLOW, true));
+    check("a name that does not resolve is yellow", is(cellFor({ ...get, unreached: { [XHR]: 1 } }), ALLOW, true));
+    check("nothing blocked: no yellow", is(cellFor(get), ALLOW, false));
+  }
   const temp = model(C.MATRIX_VIEW.THIRD, recorded, [rule(LEVEL.SMART, PAGE, SUB, COLUMN.SCRIPT, ALLOW)]);
   check("a temporary rule is marked temporary and counted", temp.rows.find((r) => r.host === TRACKER).children[0].cells[COLUMN.SCRIPT].temp && temp.tempCount.site === 1);
 }

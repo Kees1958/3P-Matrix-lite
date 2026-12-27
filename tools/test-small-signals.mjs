@@ -80,5 +80,27 @@ const entry = (source, score) => ({ source, score, label: source });
   ok("Drive .bin: the warning window opens at the default FP level", decision.warn, { score: unknown.score, decision });
 }
 
+// 4 — next version (owner 2026-12-27): a maker's ordinary download link gives no warning; a second, real sign still does.
+{
+  const NAME = "setup.exe", MIME = DRIVE_MIME, WINDOWS = "win";
+  const decide = async (url, name = NAME) => {
+    const c = FA.classifyDownload(url, "", name, MIME);
+    const obfuscation = FA.getObfuscationSignal(FA.getRawExt(FA.extractFilenameFromUrl(url)), c.ext);
+    const r = await BP.checkHostReputation(url, c.fileType, c.ext, MIME, DRIVE_BYTES, url, c.isScript, obfuscation,
+      FA.getDoubleExtension(name), false, name, true, null, null, { os: WINDOWS });
+    return WP.downloadDecision({ entries: SE.hostVerdict(r, VT_UNKNOWN).breakdown });
+  };
+  for (const path of ["download.php?id=5", "get.aspx?f=1", "download?id=5", "dl/latest", "setup.exe"]) {
+    const d = await decide(`https://www.example.nl/${path}`);
+    ok(`${path} → ${NAME}: no warning`, !d.warn, d);
+  }
+  for (const [what, url, name] of [["the kind changed (.zip → .exe)", "https://www.example.nl/photos.zip", NAME],
+    ["plain HTTP and no file type in the link", "http://www.example.nl/download.php?id=5", NAME],
+    ["disguised name", "https://www.example.nl/download.php?id=5", "invoice.pdf.exe"]]) {
+    const d = await decide(url, name);
+    ok(`${what}: still a warning`, d.warn, d);
+  }
+}
+
 console.log(failed ? `test-small-signals: ${failed} FAILED` : "test-small-signals: all pass");
 process.exit(failed ? EXIT.FAILED : EXIT.OK);

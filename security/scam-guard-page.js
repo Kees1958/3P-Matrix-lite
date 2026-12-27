@@ -25,7 +25,6 @@
  * Silences window.alert(), window.confirm() -> false and window.prompt() -> null — used by tech-support fraud sites
  * to lock the browser in an endless dialog loop; false and null are always the safe/cancel outcome for the calling
  * page. The proxies spoof .toString() so native-code detection checks still pass.
- * Source: originally scriptlets.js alertBuster + dialogBuster (uBO-lite resources).
  *
  * 5.2.1 (user report 2026-12-03: a pharmacy's logout "Confirmez-vous la déconnexion ?" was answered Cancel
  * silently; owner decision the same day after the risk review):
@@ -115,27 +114,28 @@
                 try { reflectApply(dispatch, window, [new EventCtor(DIALOG_BLOCKED_EVENT)]); } catch { /* block stands */ }
             }
 
-            function makeDialogProxy(native, returnValue, label) {
-                // Bound once, at install — previously built at call time through target.toString.bind, both
-                // page-replaceable, and a replaced bind would have been handed the original as `this`.
-                const nativeToString = native.toString.bind(native);
-                return new Proxy(native, {
-                    __proto__: null,
-                    apply: function(target, thisArg, args) {
-                        countDialog();
-                        if (takeFromBudget()) return reflectApply(target, thisArg, args);   // 5.2.1: asked for
-                        reportBlocked(label, args[0]);
-                        return returnValue;
-                    },
-                    get(target, prop) {
-                        if ( prop === 'toString' ) { return nativeToString; }
-                        return reflectGet(target, prop);
-                    },
-                });
-            }
-            for (let i = 0; i < DIALOG_KIND.length; i++) {
-                const name = DIALOG_KIND[i][0];
-                if (typeof window[name] === 'function') window[name] = makeDialogProxy(window[name], DIALOG_KIND[i][1], name);
+            // ── The three dialogs ──
+            // The page gets a stand-in for each dialog that still looks like the browser's own function. One set of
+            // traps serves all three; what differs per dialog is kept per original function.
+            const dialogs = new Map();              // original function → { name, answer, source }: filled once, below
+            const mapGet = Map.prototype.get;
+            function dialogOf(original) { return reflectApply(mapGet, dialogs, [original]); }
+            const standIn = {
+                __proto__: null,
+                apply(original, self, args) {
+                    const { name, answer } = dialogOf(original);
+                    countDialog();
+                    if (takeFromBudget()) return reflectApply(original, self, args);     // a person asked for it
+                    reportBlocked(name, args[0]);
+                    return answer;
+                },
+                get(original, key) { return key === 'toString' ? dialogOf(original).source : reflectGet(original, key); },
+            };
+            for (const [name, answer] of DIALOG_KIND) {
+                const original = window[name];
+                if (typeof original !== 'function') continue;                             // absent in this kind of frame
+                dialogs.set(original, { name, answer, source: original.toString.bind(original) });
+                window[name] = new Proxy(original, standIn);
             }
         })();
 

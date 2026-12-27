@@ -472,6 +472,10 @@ export async function onChanged(delta, state) {
   // Obfuscation (extension hidden or changed category) and size-newly-known (DS v2.8.0) re-check.
   const obfuscation = record.lateEntry || isPageMadeDownload(record.originalUrl) ? null
     : FilenameAnalysis.getObfuscationSignal(record.ext, confirmedExt);
+  // Next version: the final name can be another kind of file than the link suggested (download.php → setup.exe): judge
+  // the file itself, not the link.
+  const finalKind = obfuscation ? FilenameAnalysis.classifyDownload(record.url, "", confirmedFilename, record.mime) : null;
+  if (finalKind) Object.assign(record, { fileType: finalKind.fileType, isScript: finalKind.isScript, visibleExt: finalKind.visibleExt });
   const sizeNewlyKnown = !record.lateEntry && !record.sizeKnown && confirmedTotalBytes > 0;
   if ((obfuscation || sizeNewlyKnown || shapeChanged) && record.hostDone) {
     const recheck = await hostReputation(record, confirmedExt, confirmedTotalBytes, obfuscation,

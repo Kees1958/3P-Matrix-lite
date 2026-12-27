@@ -184,13 +184,14 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   const p = parseHttpUrl(details.url);
   TabSites.setTopHost(details.tabId, p ? p.host : "");
   Tamper.onCommitted(details.tabId, details.url);       // 5.1.0 — a tracked tab's new page (cooldown or standby)
+  const initiator = RedirectChain.initiatorOf(details.tabId);   // next version: Chrome's commit event does not say it
   const chainSites = RedirectChain.onTopCommitted(details);   // next version: sites the tab passed to get here
   if (!p) return;
   Badge.clearRiskIfOtherSite(details.tabId, registeredDomain(p.host));
   // Next version: a long redirect chain is known only now (Chrome marks a script redirect at commit) — the page is
   // checked once more with it as a signal. Below the line nothing changes; at or past it the warning opens.
   if (chainSites >= REDIRECT_CHAIN.MIN_SITES) {
-    loadState().then((state) => Guard.checkNavigation(details, state, true, { redirectSites: chainSites }))
+    loadState().then((state) => Guard.checkNavigation(details, state, true, { redirectSites: chainSites, initiator }))
       .catch((e) => console.error(LOG_PREFIX, "redirect-chain check:", e));
   }
   loadState().then((state) => Badge.setLevelIcon(effectiveLevel(state, p.host), details.tabId))

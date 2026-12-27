@@ -62,7 +62,8 @@ function urlFilterToRegExp(filter) {
   return new RegExp(head + body + tail, "i");
 }
 
-function toSet(arr) { return Array.isArray(arr) ? new Set(arr) : null; }
+// A rule writes an IPv6 host with brackets, hostOf() gives it without.
+function toSet(arr) { return Array.isArray(arr) ? new Set(arr.map((v) => (typeof v === "string" ? v.replace(/^\[|\]$/g, "") : v))) : null; }
 
 export function compileRules(rules) {
   const out = [];

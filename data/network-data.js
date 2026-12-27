@@ -44,6 +44,10 @@ export const HIGH_RISK_HOSTNAMES = Object.freeze([...new Set([...HIGH_RISK_HOSTN
   .filter((h) => !HIGH_RISK_HOSTNAMES_DROPPED.has(h)));
 
 export const LOCAL_NETWORK_NAME_DOMAINS = Object.freeze(["local", "lan", "internal", "home.arpa"]);
+// The user's own computer (next lists release, owner 2026-12-25): contact with a program that runs there — company sign-in
+// (127.0.0.1 or localhost on an odd port), signature apps — is left to Chrome, which asks the user itself. Exactly these
+// names: other loopback addresses (127.0.0.2, 0.0.0.0) stay blocked, no sign-in service uses them.
+export const OWN_COMPUTER_HOSTS = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
 export const LOCAL_NETWORK_INITIATOR_EXEMPT = Object.freeze([...LOCAL_NETWORK_NAME_DOMAINS, "localhost", "127.0.0.1"]);
 
 // First-party IPv4 hosts that are never scored as suspicious sites (util/domain.js isPrivateHost):

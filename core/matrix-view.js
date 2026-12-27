@@ -21,7 +21,10 @@
 //             or a protection), NONE (nothing matched: allowed) · level = what the rules WITHOUT yours decide (the tint;
 //             null = no say) · ruleLevel / temp = the deciding rule's level and whether it is temporary ·
 //             own = the action of the rule set on this very cell per scope (what a click changes)
-//   row.blockedElsewhere — requests of this host failed "blocked by client" where 3P Matrix allows: another extension
+//   row.blockedElsewhere — requests of this host failed "blocked by client" where 3P Matrix allows (another extension),
+//             or the name or address did not answer (a DNS block)
+//   The replayed request is the first one Chrome BLOCKED in that column, or else the first one seen. Limit: one blocked
+//   request per column — when 3P Matrix and another extension each block one in the same cell, the cell shows ours.
 //   columnRules / rowRule — the same "own" pair for the column-header and domain-name click targets
 //   inForce   { column: bool } — the level and your rules act on this column (content mode of the page's level)
 //   rulesOn   false at level 1 (Off): no clicks · tempCount { site, global } · clickLevel { site, global }
@@ -35,6 +38,7 @@ import { effectiveRules, ruleKey, targetKey, tempCount } from "./matrix-model.js
 import { columnInForce, modeOfLevel } from "./content-mode.js";
 import { matchOutcome } from "./rule-matcher.js";
 
+const NO_REQUESTS = Object.freeze({ blocked: {}, unreached: {}, samples: {}, blockedSamples: {} });   // a domain row whose own host was never contacted
 const SAMPLE_PATH = "/";                         // stand-in URL when a column was never seen for a host
 
 // The rules in force at ONE level, by target (scope|dest|column): a rule for that level wins over the same target for
@@ -66,9 +70,10 @@ function decidingRule(ctx, host, column) {
   return null;
 }
 
-function replay(compiled, ctx, url, column) {
-  const req = { url, type: COLUMN_BY_KEY[column].types[0], initiator: `https://${ctx.pageHost}`, tabId: ctx.tabId };
-  return matchOutcome(compiled, req, ctx.pageHost);
+// The request a cell stands for: a recorded one, or a stand-in when nothing was seen in this column.
+function requestOf(ctx, host, column, sample) {
+  const standIn = { url: `https://${host}${SAMPLE_PATH}`, type: COLUMN_BY_KEY[column].types[0], initiator: `https://${ctx.pageHost}` };
+  return { ...standIn, ...sample, tabId: ctx.tabId };
 }
 
 function isTemp(ctx, r) { return !!r && ctx.editKeys.has(ruleKey(r)); }
@@ -82,10 +87,10 @@ function ownPair(ctx, dest, column) {
 }
 
 function cellOf(ctx, host, column, count, sample) {
-  const url = sample || `https://${host}${SAMPLE_PATH}`;
-  const real = replay(ctx.compiled, ctx, url, column);
+  const req = requestOf(ctx, host, column, sample);
+  const real = matchOutcome(ctx.compiled, req, ctx.pageHost);
   const fromRule = Number.isInteger(real.ruleId) && real.ruleId >= MATRIX_RULE_ID_BASE;
-  const lvl = fromRule ? replay(ctx.compiledLevel, ctx, url, column).action : real.action;
+  const lvl = fromRule ? matchOutcome(ctx.compiledLevel, req, ctx.pageHost).action : real.action;
   const rule = fromRule ? decidingRule(ctx, host, column) : null;
   return {
     count,
@@ -100,8 +105,8 @@ function cellOf(ctx, host, column, count, sample) {
 
 function rowOf(ctx, host, rec, isDomain, children) {
   const cells = {};
-  for (const c of COLUMN_KEYS) cells[c] = cellOf(ctx, host, c, rec.counts[c] || 0, rec.samples[c]);
-  const blockedElsewhere = COLUMN_KEYS.some((c) => (rec.blocked[c] || 0) > 0 && cells[c].action === MATRIX_ACTION.ALLOW)
+  for (const c of COLUMN_KEYS) cells[c] = cellOf(ctx, host, c, rec.counts[c] || 0, rec.blockedSamples[c] || rec.samples[c]);
+  const blockedElsewhere = COLUMN_KEYS.some((c) => ((rec.blocked[c] || 0) > 0 || (rec.unreached[c] || 0) > 0) && cells[c].action === MATRIX_ACTION.ALLOW)
     || children.some((ch) => ch.blockedElsewhere);
   return { host, isDomain, children, cells, blockedElsewhere, rowRule: ownPair(ctx, host, ANY_COLUMN) };
 }
@@ -128,8 +133,8 @@ export function buildMatrix({ state, edits, level, pageHost, tabId, recorded, vi
   const rows = [...byDomain.keys()].sort().map((domain) => {
     const hosts = byDomain.get(domain);
     const children = [...hosts.keys()].filter((h) => h !== domain).sort().map((h) => rowOf(ctx, h, hosts.get(h), false, []));
-    const own = hosts.get(domain) || { blocked: {}, samples: {} };   // the domain's OWN requests (children report theirs)
-    return rowOf(ctx, domain, { counts: sumCounts(hosts), blocked: own.blocked, samples: own.samples }, true, children);
+    const own = hosts.get(domain) || NO_REQUESTS;   // the domain's OWN requests (children report theirs)
+    return rowOf(ctx, domain, { ...own, counts: sumCounts(hosts) }, true, children);
   });
   const rulesOn = RULE_LEVELS.includes(level);
   return {

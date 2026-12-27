@@ -29,7 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import {
-  LEVEL, GROUP_ID_STRIDE, RULE_LOCAL_ID as ID, PRIORITY, RT, PP_VALUE, SANDBOX_CSP_VALUE, CSP_NO_WS_VALUE,
+  LEVEL, GROUP_ID_STRIDE, RULE_LOCAL_ID as ID, PRIORITY, RT, PP_VALUE, SANDBOX_CSP_VALUE, CSP_ASK_BEFORE_CODE_VALUE, CSP_NO_WS_VALUE,
   CDN_HOST_REGEX, CDN_URL_FILTER_FALLBACK, HTTP_URL_FILTER, IP_LITERAL_REGEX, NON_STANDARD_PORT_REGEX, BYETHOST_REGEX, BUILTIN_EXEMPT_LEVELS,
   EXFIL_METHODS,
   MATRIX_RULE_ID_BASE, MATRIX_RULES_MAX, MATRIX_ACTION, ANY_DEST, ANY_COLUMN, ANY_LEVEL, SCOPE_GLOBAL, RULE_LEVELS,
@@ -45,7 +45,7 @@ import { SPAM_TLDS, SPAM_TLD_EXCEPTIONS } from "../data/spam-tlds.js";
 import { EXFIL_CHANNELS, EXFIL_GROUP } from "../data/exfil-channels.js";
 import { BUILTIN_BOTH, BUILTIN_SCRIPT_ONLY, BUILTIN_FRAME_ONLY, BUILTIN_ALL } from "../data/builtin-domains.js";
 import {
-  HIGH_RISK_HOSTNAMES, LOCAL_NETWORK_NAME_DOMAINS, LOCAL_NETWORK_INITIATOR_EXEMPT,
+  HIGH_RISK_HOSTNAMES, OWN_COMPUTER_HOSTS, LOCAL_NETWORK_NAME_DOMAINS, LOCAL_NETWORK_INITIATOR_EXEMPT,
   buildLocalNetworkIpv4Regex, buildLocalNetworkIpv6Regex
 } from "../data/network-data.js";
 
@@ -80,8 +80,9 @@ function cond(...parts) {
 const MAIN_FRAME = "main_frame";
 // The header rules that belong to Scam protection (blockRedirectsDialogs) — by local id (rule id % GROUP_ID_STRIDE).
 const SCAM_HEADER_IDS = new Set([ID.HDR_CSP_SUB, ID.HDR_HIGH_RISK_CSP_SANDBOX]);
+// blockObfuscatedEval's header rule already names its own exclusions (scoped by the page or frame itself).
 function withAllowExclusions(r, sites) {
-  if (!sites.length) return r;
+  if (!sites.length || r.id % GROUP_ID_STRIDE === ID.HDR_ASK_BEFORE_CODE) return r;
   const types = r.condition.resourceTypes || [];
   const pageOnly = types.length > 0 && types.every((t) => t === MAIN_FRAME);
   return { ...r, condition: cond(r.condition, pageOnly ? { excludedRequestDomains: sites } : { excludedInitiatorDomains: sites }) };
@@ -138,6 +139,8 @@ const NET_BLOCKS = Object.freeze([
   Object.freeze({ key: PROTECTION_KEY.BLOCK_WEBTRANSPORT, id: ID.NET_WT,   hrId: ID.NET_HIGH_RISK_WT,   match: Object.freeze({ resourceTypes: ["webtransport"] }) })
 ]);   // next version: blockWebAssembly's network rule removed with the protection
 const THIRD_PARTY = Object.freeze({ domainType: "thirdParty" });
+// Next version (owner 2026-12-25): contact with the user's own computer is Chrome's question, not a block of ours.
+const NOT_OWN_COMPUTER = Object.freeze({ excludedRequestDomains: OWN_COMPUTER_HOSTS });
 
 function staticHighRiskHosts(group) {
   return group.kind === GROUP_KIND.LOCKED
@@ -173,7 +176,7 @@ function protectionRules(state, group, safeTlds) {
     rules.push(rule(group, ID.LOCALNET_IPV6,  PRIORITY.LOCALNET_BLOCK, BLOCK, cond(base, { regexFilter: buildLocalNetworkIpv6Regex(), isUrlFilterCaseSensitive: false })));
   }
   if (on(PROTECTION_KEY.BLOCK_SUSPICIOUS_3P)) {                                         // 6
-    const tp = cond(sub, { domainType: "thirdParty" }, whitelistPart(PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, L));
+    const tp = cond(sub, { domainType: "thirdParty" }, NOT_OWN_COMPUTER, whitelistPart(PROTECTION_KEY.BLOCK_SUSPICIOUS_3P, L));
     rules.push(rule(group, ID.SUSP_IP,         PRIORITY.SECURITY_BLOCK, BLOCK, cond(tp, { regexFilter: IP_LITERAL_REGEX, isUrlFilterCaseSensitive: false })));
     rules.push(rule(group, ID.SUSP_PORT_BLOCK, PRIORITY.SECURITY_BLOCK, BLOCK, cond(tp, { regexFilter: NON_STANDARD_PORT_REGEX, isUrlFilterCaseSensitive: false })));
     // Owner decision 2026-11-26 (ported from Safe Surfing Sentinel 1.0.2): the Kees1958-list hard block
@@ -185,7 +188,7 @@ function protectionRules(state, group, safeTlds) {
     rules.push(rule(group, ID.SUSP_HOSTING_REGEX, PRIORITY.SECURITY_BLOCK, BLOCK, cond(tp, { regexFilter: BYETHOST_REGEX, isUrlFilterCaseSensitive: false, resourceTypes: [...RT.CODE_AND_LIVE] })));
   }
   if (on(PROTECTION_KEY.BLOCK_3P_HTTP)) {   // next version (owner 2026-12-07): 3P scripts and frames only — Chrome itself blocks or upgrades the rest
-    rules.push(rule(group, ID.HTTP_3P, PRIORITY.SECURITY_BLOCK, BLOCK, cond(sub, whitelistPart(PROTECTION_KEY.BLOCK_3P_HTTP, L), { urlFilter: HTTP_URL_FILTER, domainType: "thirdParty", resourceTypes: [...RT.CODE] })));
+    rules.push(rule(group, ID.HTTP_3P, PRIORITY.SECURITY_BLOCK, BLOCK, cond(sub, NOT_OWN_COMPUTER, whitelistPart(PROTECTION_KEY.BLOCK_3P_HTTP, L), { urlFilter: HTTP_URL_FILTER, domainType: "thirdParty", resourceTypes: [...RT.CODE] })));
   }
   // Abused TLDs and suspicious domains (next version, owner 2026-12-04 — the same in Safe Surfing Sentinel and 3D Matrix):
   // two rows per list, each its own switch — scripts and frames · WebSocket and WebTransport — at EVERY level from 2
@@ -315,6 +318,13 @@ function headerRules(state, group, safeTlds) {
     // CSP from its own script, so this is what reaches a shared worker — Chrome does not show a shared worker's
     // WebSocket to extensions at all (tested), so the network rule (ID.NET_WS) cannot. Ordinary scripts ignore it.
     rules.push(rule(group, ID.HDR_CSP_WS_SCRIPT, PRIORITY.HEADERS, action, cond(subScope(group), outsideSaferInitiators(L, safeTlds), { resourceTypes: ["script"] })));
+  }
+  // blockObfuscatedEval (next version): the header that makes Chrome ask the page script. It must go exactly where the
+  // script goes, and that is decided by the address of the page or frame ITSELF (core/script-builder.js) — so the scope is
+  // the request's own domain, for frames too, and the tab band has no such rule. Its allow-list sites are the same.
+  if (group.kind !== GROUP_KIND.TAB && on(PROTECTION_KEY.BLOCK_OBFUSCATED_EVAL)) {
+    rules.push(rule(group, ID.HDR_ASK_BEFORE_CODE, PRIORITY.HEADERS, appendHeader("Content-Security-Policy-Report-Only", CSP_ASK_BEFORE_CODE_VALUE),
+      cond(mainScope(group), outsideSafe, firewallSites.length ? { excludedRequestDomains: firewallSites } : {}, { resourceTypes: ["main_frame", "sub_frame"] })));
   }
   // (5.1.3: the former blockHighRiskEval rule here — privacy + security Permissions-Policy on high-risk sites — is gone
   // with that protection; blockScpPrivacy/-Security's alsoHighRisk rules below give the same headers there.)

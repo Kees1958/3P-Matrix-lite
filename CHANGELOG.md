@@ -3,6 +3,22 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.3.0
+
+**Fewer false alarms from the site check**: the pages websites use to check that you are human, and links inside the same website or from a known sign-in or payment service, no longer count as signs of a hacked site.
+
+**Hidden code**: the block no longer changes how websites run their own code, so fewer sites break. Pages with "login" or ".aspx" in the address are left alone.
+
+**Your own computer**: contact with a program on your own computer (company sign-in, signature apps) is left to Chrome, which asks you. Your router, printer and other devices at home stay protected.
+
+**Matrix**: a block by 3P Matrix itself no longer shows as a block by another extension. The yellow name now also shows blocks by your DNS.
+
+**Downloads**: no more warning just because a normal download link does not show the file type (for example download.php), and a click on a link is no longer missed.
+
+**Safer regions**: .me is in, .info is out. **Whitelist**: two Microsoft addresses for OneDrive and SharePoint (sfx.ms, svc.ms).
+
+**Privacy text** corrected: the site check makes no online checks.
+
 ## 6.2.1
 
 **Fewer false alarms from the ClickFix lure check**: pages that only describe ClickFix (articles, changelogs, code and quotes, such as security news or GitHub) no longer get the red "run a command" warning. Copying an attack command to the clipboard is still blocked everywhere.

@@ -116,9 +116,10 @@ ok("page script ORIGIN_EXTENSION = TAMPER_ORIGIN_EXTENSION_TOKEN (5.2.0, FP1)",
      JSON.stringify(R.TAMPER_RULE_BY_ID[R.TAMPER_RULE.SECRET_TO_WORKER].sinks), constIn(page, "WORKER_CHANNELS"));
   const P2 = await load("data/protections.js");
   // 6.1.0 (owner 2026-12-07): Scam protection reaches blank frames too (ClickFix from a blank frame).
-  ok("only the tamper and scam protections reach blank frames (inheritedFrames, E3; scam 6.1.0)",
+  ok("only the tamper, scam and hidden-code protections reach blank frames (inheritedFrames, E3; scam 6.1.0; hidden code next version)",
      P2.PROTECTIONS.filter((p) => p.inheritedFrames).map((p) => p.key).sort().join() ===
-     [P2.PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, P2.PROTECTION_KEY.ENABLE_SCAM_PROTECTION].sort().join());
+     [P2.PROTECTION_KEY.WATCH_TAMPER_SENSITIVE, P2.PROTECTION_KEY.ENABLE_SCAM_PROTECTION,
+      P2.PROTECTION_KEY.BLOCK_OBFUSCATED_EVAL].sort().join());
 }
 ok("bridge MAX_FRAME_HOSTS = TAMPER_FRAME_HOSTS_MAX", numIn(bridge, "MAX_FRAME_HOSTS") === C.TAMPER_FRAME_HOSTS_MAX);
 ok("bridge MAX_SCRIPT_HOSTS = TAMPER_SCRIPT_HOSTS_MAX (5.1.2)", numIn(bridge, "MAX_SCRIPT_HOSTS") === C.TAMPER_SCRIPT_HOSTS_MAX);
@@ -161,7 +162,7 @@ ok("every rule has points, a label and a description; no severity left (5.1.3)",
   ok("obfuscated-code block event: same name in the blocker and the bridge", !!ev(obf) && ev(obf) === ev(bridge));
   ok("bridge OBFUSCATED_SINKS = OBFUSCATED_CODE.sinks", JSON.stringify(constIn(bridge, "OBFUSCATED_SINKS")) ===
      JSON.stringify(R.TAMPER_RULE_BY_ID[R.TAMPER_RULE.OBFUSCATED_CODE].sinks));
-  ok("blocker SINK values are OBFUSCATED_CODE sinks", Object.values(constIn(obf, "SINK")).every((v) =>
+  ok("blocker SINK values are OBFUSCATED_CODE sinks", Object.values(constIn(obf, "SINK_NAME")).every((v) =>
      R.TAMPER_RULE_BY_ID[R.TAMPER_RULE.OBFUSCATED_CODE].sinks.includes(v)));
 }
 ok("derived rules (MANY_HOOKS, SECOND_CARD_FORM) can never be reported by a page",

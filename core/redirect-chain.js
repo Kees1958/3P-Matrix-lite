@@ -11,6 +11,8 @@
 //   onTopCommitted(details)     — webNavigation.onCommitted, top frame → number of distinct sites in the chain that
 //                                 led here (1 = no redirect through another site)
 //   sitesForDownload(item)      — next version (owner 2026-12-09): the same count for a download (chrome.downloads item)
+//   initiatorOf(tabId)          — next version: the origin that started the navigation now running, or null; ask it
+//                                 BEFORE onTopCommitted(), which ends that navigation
 //   releaseTab(tabId)           — tabs.onRemoved
 //
 // Downloads (checked in Chromium 2026-12-09): a download navigation fires the same main_frame requests (one requestId
@@ -33,7 +35,7 @@ import { parseHttpUrl, registeredDomain, isInDomainList } from "../util/domain.j
 const CLIENT_REDIRECT = "client_redirect";          // webNavigation transition qualifier
 const TOP_FRAME_ID = 0;
 
-const _pending = new Map();    // tabId → { requestId, sites[], firstUrl, lastUrl }  hops of the navigation now running
+const _pending = new Map();    // tabId → { requestId, sites[], firstUrl, lastUrl, initiator }  hops of the navigation now running
 const _committed = new Map();  // tabId → sites[]                  the chain that led to the page now shown
 
 // The site a hop counts as, or null (not http(s), or a built-in-whitelist host).
@@ -59,7 +61,8 @@ export function onMainFrameRequest(details) {
   }
   const sites = [];
   pushBounded(sites, siteOf(details.url));
-  _pending.set(details.tabId, { requestId: details.requestId, sites, firstUrl: details.url, lastUrl: details.url });
+  _pending.set(details.tabId, { requestId: details.requestId, sites, firstUrl: details.url, lastUrl: details.url,
+                               initiator: details.initiator ?? null });
 }
 
 export function onTopCommitted(details) {
@@ -88,6 +91,8 @@ export function sitesForDownload(item) {
   }
   return 0;
 }
+
+export function initiatorOf(tabId) { return _pending.get(tabId)?.initiator ?? null; }
 
 export function releaseTab(tabId) {
   _pending.delete(tabId);

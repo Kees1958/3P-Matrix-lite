@@ -6,12 +6,15 @@
 //
 // Public interface:
 //   watch(tabId, pageHost)  — start (or keep) recording a tab; each call extends it by RECORDER_DURATION_MS
-//   getTab(tabId)           — { recording, pageHost, hosts: [{ host, counts, blocked, samples }] }
+//   getTab(tabId)           — { recording, pageHost, hosts: [{ host, counts, blocked, unreached, samples, blockedSamples }] }
 //                             counts / blocked = { column: n } (blocked = failed "blocked by client", by ANY extension —
 //                             the popup model tells 3P Matrix's blocks from another extension's by replaying the rules);
-//                             samples = { column: first URL seen } (replayed through the rules: path rules count)
+//                             unreached = { column: n } (failed because the name or address does not answer: a DNS block);
+//                             samples / blockedSamples = { column: first request seen / first one Chrome blocked }, each
+//                             { url, type, method, initiator } — replayed through the rules, so a rule on a part of the
+//                             address, on the port or on sending data (POST) is recognised (next version)
 //   release(tabId)          — stop recording a tab, free its memory (tab closed)
-//   forgetBlocked()         — the rules changed: drop every "blocked" count (a request blocked under the OLD rules is
+//   forgetBlocked()         — the rules changed: drop every "blocked" count and sample (a request blocked under the OLD rules is
 //                             no sign that ANOTHER extension blocks it — the yellow mark would be wrong)
 //
 // Lifecycle per tab:  watch → recording · main_frame request → fresh table for the new page (recording goes on) ·
@@ -24,17 +27,24 @@
 //   the pair is removed with the tab (release).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { COLUMN_OF_TYPE, RECORDER_TABS_MAX, RECORDER_HOSTS_PER_TAB, RECORDER_DURATION_MS, CHROME_BLOCKED_BY_CLIENT_ERROR } from "../data/constants.js";
+import { COLUMN_OF_TYPE, RECORDER_TABS_MAX, RECORDER_HOSTS_PER_TAB, RECORDER_DURATION_MS, CHROME_BLOCKED_BY_CLIENT_ERROR,
+         CHROME_NOT_REACHED_ERRORS } from "../data/constants.js";
 
 const MAIN_FRAME = "main_frame";
 const ALL_URLS = Object.freeze(["<all_urls>"]);
 
-const _tabs = new Map();          // tabId → { pageHost, timer, hosts: Map<host, { counts, blocked, samples }>, listeners }
+const _tabs = new Map();          // tabId → { pageHost, timer, hosts: Map<host, newHost()>, listeners }
 
 function isTabId(id) { return Number.isInteger(id) && id >= 0; }
 function hostOf(url) {
   try { return new URL(url).hostname.toLowerCase().replace(/^\[|\]$/g, ""); } catch { return ""; }
 }
+
+// The per-column tables of one host, in one place: made here, copied out by getTab().
+function newHost() { return { counts: {}, blocked: {}, unreached: {}, samples: {}, blockedSamples: {} }; }
+function copyHost(h) { return Object.fromEntries(Object.entries(h).map(([table, columns]) => [table, { ...columns }])); }
+function addOne(table, column) { table[column] = (table[column] || 0) + 1; }
+function sampleOf(d) { return { url: d.url, type: d.type, method: d.method, initiator: d.initiator }; }
 
 function onBeforeRequest(d) {
   const b = _tabs.get(d.tabId);
@@ -46,18 +56,21 @@ function onBeforeRequest(d) {
   let h = b.hosts.get(host);
   if (!h) {
     if (b.hosts.size >= RECORDER_HOSTS_PER_TAB) b.hosts.delete(b.hosts.keys().next().value);   // guard: oldest out
-    h = { counts: {}, blocked: {}, samples: {} };
+    h = newHost();
     b.hosts.set(host, h);
   }
-  h.counts[column] = (h.counts[column] || 0) + 1;
-  if (!h.samples[column]) h.samples[column] = d.url;              // first seen per column wins
+  addOne(h.counts, column);
+  if (!h.samples[column]) h.samples[column] = sampleOf(d);        // first seen per column wins
 }
 
 function onErrorOccurred(d) {
-  if (d.error !== CHROME_BLOCKED_BY_CLIENT_ERROR || d.type === MAIN_FRAME) return;
+  const byClient = d.error === CHROME_BLOCKED_BY_CLIENT_ERROR;
+  if (d.type === MAIN_FRAME || !(byClient || CHROME_NOT_REACHED_ERRORS.includes(d.error))) return;
   const column = COLUMN_OF_TYPE[d.type];
   const h = column && _tabs.get(d.tabId)?.hosts.get(hostOf(d.url));
-  if (h) h.blocked[column] = (h.blocked[column] || 0) + 1;
+  if (!h) return;
+  addOne(byClient ? h.blocked : h.unreached, column);
+  if (byClient && !h.blockedSamples[column]) h.blockedSamples[column] = sampleOf(d);
 }
 
 // 6.2.0 (review L1) — the listener pair of ONE tab, filtered by Chrome to that tab's requests.
@@ -99,12 +112,12 @@ export function watch(tabId, pageHost) {
 }
 
 export function forgetBlocked() {
-  for (const b of _tabs.values()) for (const h of b.hosts.values()) h.blocked = {};
+  for (const b of _tabs.values()) for (const h of b.hosts.values()) { h.blocked = {}; h.blockedSamples = {}; }
 }
 
 export function getTab(tabId) {
   const b = _tabs.get(tabId);
   if (!b) return { recording: false, pageHost: "", hosts: [] };
   return { recording: true, pageHost: b.pageHost,
-           hosts: [...b.hosts].map(([host, h]) => ({ host, counts: { ...h.counts }, blocked: { ...h.blocked }, samples: { ...h.samples } })) };
+           hosts: [...b.hosts].map(([host, h]) => ({ host, ...copyHost(h) })) };
 }

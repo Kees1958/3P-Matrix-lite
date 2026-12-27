@@ -15,5 +15,5 @@
 // 3P Matrix: "biz", "shop", "store", "site" and "online" removed from 3P-Matrix-lite's
 // base set — all five are on the HaGeZi abused-TLD list / rated suspicious by
 // DownloadSentinel, so they must never be part of the default safer regions.
-// (4.2.3: moved here from core/tld-engine.js — audit finding 7.)
-export const BASE_TLDS = Object.freeze(["com","net","org","info","io","co","ai","tech","app","cloud","tv","edu","gov"]);
+// (4.2.3: moved here from core/tld-engine.js — audit finding 7.) Next lists release (owner 2026-12-24): .me in, .info out.
+export const BASE_TLDS = Object.freeze(["com","net","org","me","io","co","ai","tech","app","cloud","tv","edu","gov"]);

@@ -31,7 +31,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { SCORE, SEVERITY, USUAL_PORTS, SITE_DIALOG_FROM, REDIRECT_CHAIN, LEVEL } from "../data/constants.js";
-import { parseHttpUrl, registeredDomain, isIpHost, isPrivateHost } from "../util/domain.js";
+import { parseHttpUrl, registeredDomain, isIpHost, isPrivateHost, isInDomainList } from "../util/domain.js";
+import { BUILTIN_PAYMENT, BUILTIN_SIGN_IN } from "../data/builtin-domains.js";
 import { AbusedTlds } from "../lib/downloadsentinel/util/AbusedTlds.js";   // next version: HaGeZi TLD with exceptions (one list)
 import { SketchyUrlCheck } from "../lib/downloadsentinel/protection/SketchyUrlCheck.js";
 import { LookalikeDomainCheck } from "../lib/downloadsentinel/protection/LookalikeDomainCheck.js";
@@ -45,6 +46,7 @@ import { Brands } from "../lib/downloadsentinel/util/Brands.js";
 import { WarnPolicy } from "../lib/downloadsentinel/protection/WarnPolicy.js";
 
 // ── Settings (one place) ─────────────────────────────────────────────────────
+const RETURN_SERVICES = Object.freeze([...BUILTIN_SIGN_IN, ...BUILTIN_PAYMENT]);   // services that send a visitor back to a site
 const WWW_PREFIX = "www.";            // 4.5.6: "www.discord.com" is the listed site itself, not a user-made host
 const SIGNAL_SUFFIX_RE = /\s*\(\+\d+\).*$/;          // strips DownloadSentinel's "(+15)" score suffix
 const RISK_SCALE_MAX = 100;                          // DownloadSentinel risk scores run 0 … 100
@@ -140,6 +142,18 @@ export function dialogDecision(local, level) {
   return WarnPolicy.siteDecision({ score: local.score, threshold, entries: local.entries });
 }
 
+// Next version (owner 2026-12-23) — what a page in a CMS system folder weighs, by the page that led to it:
+//   a sign-in or payment service on the built-in whitelist → 0: plugins have their own return pages there
+//   another page of the same website → small, and only next to another sign: the site links to it itself (a course, a
+//     PDF viewer). Known weak spot: a hacked site whose own page sends the visitor on to the kit.
+//   anything else (another site, a mail, a typed address) → the strong sign
+function systemFolderScore(site, initiator, hasOtherSign) {
+  const from = parseHttpUrl(initiator || "");
+  if (from && isInDomainList(from.host, RETURN_SERVICES)) return 0;
+  if (from && registeredDomain(from.host) === site) return hasOtherSign ? SCORE.SYSTEM_FOLDER_OWN_LINK : 0;
+  return SCORE.HACKED_WORDPRESS_PAGE;
+}
+
 export function scoreLocal(url, context = {}) {
   const p = parseHttpUrl(url);
   if (!p || isPrivateHost(p.host)) return null;
@@ -196,12 +210,12 @@ export function scoreLocal(url, context = {}) {
   // How the page was reached: a link opened from a chat or webmail page.
   if (origin) entries.push({ score: SCORE.MESSAGE_ORIGIN, label: LINE.CHAT(origin), source: "MessageOrigin" });
 
-  // A page opened from a WordPress system folder — the typical home of a phishing kit on a hacked site.
+  // A page opened from a system folder of WordPress, Joomla, Drupal or Magento — the typical home of a phishing kit on
+  // a hacked site. Next version (owner 2026-12-23): HOW it was reached counts (systemFolderScore below).
   const wpFolder = SketchyUrlCheck.hackedWordPressPage(p.pathname);
-  if (wpFolder) entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedWordPress", label: LINE.WORDPRESS(wpFolder) });
-  // Next version (owner 2026-12-09): the same rule for Joomla, Drupal and Magento folders (lib SketchyUrlCheck CMS_FOLDERS).
   const cmsPage = wpFolder ? null : SketchyUrlCheck.hackedCmsPage(p.pathname);
-  if (cmsPage) entries.push({ score: SCORE.HACKED_WORDPRESS_PAGE, source: "HackedCms", label: LINE.CMS(cmsPage.cms, cmsPage.folder) });
+  const folderSign = wpFolder ? { source: "HackedWordPress", label: LINE.WORDPRESS(wpFolder) }
+    : cmsPage ? { source: "HackedCms", label: LINE.CMS(cmsPage.cms, cmsPage.folder) } : null;
 
   // Reached through a redirect chain across many different sites (a score signal only).
   if (Number.isInteger(context.redirectSites) && context.redirectSites >= REDIRECT_CHAIN.MIN_SITES) {
@@ -213,6 +227,12 @@ export function scoreLocal(url, context = {}) {
   }
   if (p.protocol === "http:") {
     entries.push({ score: SCORE.PLAIN_HTTP, label: LINE.HTTP, source: "ProtocolCheck" });
+  }
+
+  // Last of all, because the small form of this sign counts only when there is another one.
+  if (folderSign) {
+    const score = systemFolderScore(site, context.initiator, entries.some((e) => e.score < 0));
+    if (score < 0) entries.push({ ...folderSign, score });
   }
 
   // Next version: the abused TLD alone (nothing else strong enough next to it) weighs less — warns at High / Strict.

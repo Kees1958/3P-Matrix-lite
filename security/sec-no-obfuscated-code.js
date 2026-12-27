@@ -1,18 +1,25 @@
 /*
- * sec-no-obfuscated-code.js — Security scriptlet: blockObfuscatedEval toggle ("Block obfuscated code execution")
+ * sec-no-obfuscated-code.js — page script of blockObfuscatedEval ("Block obfuscated code execution")
  *
- * 5.1.2 (user decision): the four former scriptlets sec-noeval.js, sec-nofunction.js, sec-nosettimeout.js and
- * sec-nosetinterval.js (protections blockObfuscatedEval / -Function / -SetTimeout / -SetInterval) in ONE file and ONE
- * protection: one copy of the detector, one injection per frame instead of four. Behaviour per entry point is
- * unchanged:
- *   • eval(payload)                      — an obfuscated payload is not run (returns undefined)
- *   • Function(…, body) / new Function   — an obfuscated BODY (the last argument) gives a no-op function
- *   • setTimeout / setInterval(string)   — an obfuscated STRING handler is not scheduled (returns 0); a function
- *                                          handler or a plain string is never touched
- * Never on the mere presence of a name: only a recognised obfuscation SHAPE (Dean Edwards packer bootstrap, a real
- * obfuscator.io density of `_0x..` identifiers, a long base64 blob passed to atob(), a real char-code array passed to
- * String.fromCharCode()). Clean payloads (webpack HMR, REPLs, Monaco, a short atob()) pass through.
- * Note: Cloudflare bot-challenge pages use packed eval — add the site to the allow list if affected.
+ * Next version (owner 2026-12-24): eval, Function and the timers are no longer replaced. Replacing eval took away the
+ * local variables and `this` of the code that calls it, so clean code failed ("scope is not defined"). Now Chrome
+ * itself hands over every text that is about to run as code (Trusted Types):
+ *   1. core/rule-builder.js adds a response header, Content-Security-Policy-REPORT-ONLY: require-trusted-types-for
+ *      'script'. Report-only: Chrome asks, and refuses nothing by itself. (Enforcing it breaks workers made from a blob.)
+ *   2. This script makes the page's "default" policy. Chrome calls it for eval, Function (also through
+ *      f.constructor and for async functions) and string timers. Clean text comes back unchanged and runs natively.
+ *      For obfuscated text it returns an empty text: Chrome then refuses eval / Function with an EvalError, and a timer
+ *      runs nothing.
+ * Never on the mere presence of a name: only a recognised obfuscation SHAPE (packer bootstrap, a real density of
+ * `_0x..` identifiers, a long base64 blob passed to atob(), a real char-code array passed to String.fromCharCode()).
+ *
+ * The page's own Trusted Types keep working exactly as they would without us:
+ *   • a site that ENFORCES them is left alone (our policy would let everything through there): no check on that site;
+ *   • a "default" policy the page makes on a site that does not enforce them is never called by Chrome — and is not
+ *     called by us either; the page still gets a policy object that does what it asked for.
+ *
+ * Known limits: Chrome unpacks `eval(function(p,a,c,k,e,d)…)` before it asks, so only the unpacked text is judged; code
+ * inside workers and pages answered by a site's own service worker (no header) are not checked.
  *
  * Detection shape: the single source is util/ObfuscationShape.js (detectObfuscation, OBFUSCATION_CONFIG); this file
  * carries an inlined copy because MAIN-world content scripts cannot import ES modules — tools/check-shipped-terms.mjs
@@ -22,12 +29,8 @@
  * Injected by:   core/script-builder.js → chrome.scripting.registerContentScripts
  * World:         MAIN, all frames, document_start
  *
- * Guards: each of the four global bindings has its own install flag, so a re-injection into the same realm (a
- * same-document navigation) never stacks a second wrapper (which would also keep the previous native closure alive).
- * `__uBolNoEvalInstalled` is shared with uBlock Stripped Dynamic, so eval is wrapped once when both extensions run.
- * Trust (C35): every built-in used here is captured at injection, before any page script — a page that later replaces
- * RegExp.prototype.test, String.prototype.match or Function.prototype.call can neither switch this off nor be handed
- * a native function.
+ * Guards: one install per page realm (FLAG on the replaced createPolicy). All state lives in this closure and goes with
+ * the page. Every built-in used here is captured at injection, before any page script (C35).
  */
 'use strict';
 (function(){'use strict';
@@ -38,25 +41,36 @@
     const OBFUSC_MIN_B64_LEN = 40;            // a base64 literal passed to atob() at least this long
     const OBFUSC_MIN_CHARCODE_ARGS = 10;      // String.fromCharCode() with at least this many numbers
     const OBFUSC_MIN_HEX_IDENTS = 3;          // at least this many `_0x..` identifiers
-    const BLOCKED_TIMER_ID = 0;               // what a blocked setTimeout/setInterval returns (an inert timer id)
     // 5.1.3 — a block is also told to Tamper Protection (the protection is part of it since 5.1.3): this event, with the
     // entry point's name as detail, is forwarded by security/tamper-guard-bridge.js as tgObfuscatedCode (only raises
     // the page's risk rating; a page faking it only rates itself higher). = the bridge's TG_OBFUSCATED_EVENT.
     const TG_OBFUSCATED_EVENT = '3pmcf-tg-obfuscated';
-    const SINK = Object.freeze({ EVAL: 'eval', FUNCTION: 'Function' });   // = data/tamper-rules.js OBFUSCATED_CODE.sinks
-    // install flags, one per wrapped binding (see Guards above)
-    const FLAG = Object.freeze({ EVAL: '__uBolNoEvalInstalled', FUNCTION: '__uBolNoFunctionInstalled',
-                                 SET_TIMEOUT: '__uBolNoSetTimeoutInstalled', SET_INTERVAL: '__uBolNoSetIntervalInstalled' });
+    // Chrome's name of the place that wants to run a text → the name Tamper Protection knows it by
+    // (= data/tamper-rules.js OBFUSCATED_CODE.sinks). Other places (inline event handlers, script elements) are not checked.
+    const SINK_NAME = Object.freeze({ __proto__: null, 'eval': 'eval', 'Function': 'Function',
+                                      'Window setTimeout': 'setTimeout', 'Window setInterval': 'setInterval' });
+    const REFUSED = '';                       // what a refused text is replaced by
+    const POLICY_NAME = 'default';            // the one name Chrome calls by itself
+    const PAGE_POLICY_NAME = 'page-default';  // the policy a page asked for as "default", under a name of its own
+    const FLAG = '__pmNoObfuscatedCode';      // install guard, on the replaced createPolicy
+    // Sign-in pages and .aspx pages (often old packed code): the policy is made, nothing is refused.
+    const NOT_CHECKED_RE = /login|\.aspx/i;
+    // A page can also switch enforcing on itself, with this meta tag.
+    const ENFORCING_META = 'meta[http-equiv="content-security-policy" i][content*="require-trusted-types-for" i]';
+    const VIOLATION_EVENT = 'securitypolicyviolation';
+    const VIOLATION_DIRECTIVE = 'require-trusted-types-for';
 
     // ── Captured builtins (C35) ──────────────────────────────────────────
     const reflectApply = Reflect.apply;
-    const reflectConstruct = Reflect.construct;
     // Native exec called directly, never test()/match(): those look up replaceable `exec` / Symbol.match / flags.
     const regexExec = RegExp.prototype.exec;
     const toStr = String;
     const logInfo = console.info.bind(console);
     const dispatchEvt = EventTarget.prototype.dispatchEvent;   // 5.1.3
     const CustomEventCtor = CustomEvent;
+    const querySelector = Document.prototype.querySelector;
+    const readyStateOf = Object.getOwnPropertyDescriptor(Document.prototype, 'readyState').get;
+    const defineProperty = Object.defineProperty;
 
     // ── Obfuscation shape (inlined copy of util/ObfuscationShape.js) ────
     const _packerSig   = /eval\(function\(p,a,c,k,e,d/;
@@ -90,57 +104,83 @@
         try { reflectApply(dispatchEvt, window, [new CustomEventCtor(TG_OBFUSCATED_EVENT, { detail: sink })]); }
         catch { /* never the page's problem */ }
     }
-    function installed(fn, flag) { return !!fn && fn[flag] === true; }
-    function markInstalled(wrapper, native, flag) {
-        wrapper.toString = native.toString.bind(native);
-        wrapper[flag] = true;
-    }
 
-    // ── eval ──
-    if ( !installed(window.eval, FLAG.EVAL) ) {
-        const _nativeEval = window.eval;
-        window.eval = function(payload) {
-            const reason = detectObfuscation(payload);
-            if ( reason !== null ) { blocked(SINK.EVAL, 'eval', reason); return; }
-            return reflectApply(_nativeEval, window, [ payload ]);
-        };
-        markInstalled(window.eval, _nativeEval, FLAG.EVAL);
-    }
+    // ── Trusted Types ──
+    const factory = window.trustedTypes;
+    if ( !factory ) { return; }
+    const factoryProto = Object.getPrototypeOf(factory);
+    const nativeCreatePolicy = factoryProto.createPolicy;
+    if ( nativeCreatePolicy[FLAG] === true ) { return; }        // guard: already installed in this page
 
-    // ── Function() / new Function() — the body is the LAST argument ──
-    if ( !installed(window.Function, FLAG.FUNCTION) ) {
-        const _nativeFunction = window.Function;
-        function wrappedFunction(...args) {
-            const body = args.length ? args[args.length - 1] : '';
-            const reason = detectObfuscation(body);
-            if ( reason !== null ) {
-                blocked(SINK.FUNCTION, 'Function()', reason);
-                return reflectConstruct(_nativeFunction, []);       // a no-op function, never a thrown error
-            }
-            // Function(...) and new Function(...) both arrive here; an object returned from a constructor call
-            // replaces the implicit `this`, so both get the native result.
-            return reflectConstruct(_nativeFunction, args);
+    // Does the site enforce Trusted Types itself (header)? Then even this harmless write is refused. In every other
+    // page our own report-only header reports it once; that report is kept away from the page's own listeners.
+    function siteEnforces() {
+        function swallow(e) {
+            if ( e.disposition !== 'report' || e.effectiveDirective !== VIOLATION_DIRECTIVE ) { return; }
+            e.stopImmediatePropagation();
+            window.removeEventListener(VIOLATION_EVENT, swallow, true);
         }
-        wrappedFunction.prototype = _nativeFunction.prototype;
-        markInstalled(wrappedFunction, _nativeFunction, FLAG.FUNCTION);
-        window.Function = wrappedFunction;
+        window.addEventListener(VIOLATION_EVENT, swallow, true);
+        try { document.createElement('i').innerHTML = 'x'; return false; } catch {
+            window.removeEventListener(VIOLATION_EVENT, swallow, true);   // release: no report of ours is coming
+            return true;
+        }
+    }
+    if ( siteEnforces() ) { return; }
+
+    // The meta tag can come any time while the page is being read; after that the answer is final.
+    let enforcedByMeta = null;
+    function pageEnforces() {
+        if ( enforcedByMeta !== null ) { return enforcedByMeta; }
+        const found = reflectApply(querySelector, document, [ ENFORCING_META ]) !== null;
+        if ( found || reflectApply(readyStateOf, document, []) !== 'loading' ) { enforcedByMeta = found; }
+        return found;
     }
 
-    // ── setTimeout / setInterval with a STRING handler ──
-    // `arguments` passed straight through (4.5.4 perf P7): timer-heavy pages call these thousands of times.
-    function wrapTimer(name, flag) {
-        const native = window[name];
-        if ( typeof native !== 'function' || installed(native, flag) ) { return; }   // absent here, or already wrapped
-        function wrapped(handler) {
-            if ( typeof handler === 'string' ) {
-                const reason = detectObfuscation(handler);
-                if ( reason !== null ) { blocked(name, name + '() string handler', reason); return BLOCKED_TIMER_ID; }
-            }
-            return reflectApply(native, window, arguments);
-        }
-        markInstalled(wrapped, native, flag);
-        window[name] = wrapped;
+    let pageRules = null;        // the functions of the "default" policy the page asked for
+    let pagePolicy = null;       // …and the policy object it was given
+    // What Chrome would have done without us: on a page that enforces, the page's own function decides (none: refused);
+    // on every other page the text is used as it is.
+    function asWithoutUs(kind, args) {
+        if ( pageEnforces() === false ) { return args[0]; }
+        const own = pageRules === null ? undefined : pageRules[kind];
+        return typeof own === 'function' ? reflectApply(own, undefined, args) : null;
     }
-    wrapTimer('setTimeout', FLAG.SET_TIMEOUT);
-    wrapTimer('setInterval', FLAG.SET_INTERVAL);
+    const isChecked = reflectApply(regexExec, NOT_CHECKED_RE, [ location.pathname + location.search ]) === null;
+
+    const rules = {
+        __proto__: null,
+        createHTML(...args) { return asWithoutUs('createHTML', args); },
+        createScriptURL(...args) { return asWithoutUs('createScriptURL', args); },
+        createScript(...args) {
+            const [ text, , sinkName ] = args;               // Chrome passes: the text, "TrustedScript", where it goes
+            const sink = SINK_NAME[sinkName];
+            if ( isChecked && sink !== undefined ) {
+                const reason = detectObfuscation(text);
+                if ( reason !== null ) { blocked(sink, sink, reason); return REFUSED; }
+            }
+            return asWithoutUs('createScript', args);
+        },
+    };
+    try { reflectApply(nativeCreatePolicy, factory, [ POLICY_NAME, rules ]); }
+    catch { return; }            // the site allows only named policies: nothing to check with, nothing changed
+
+    // The page's own "default" policy: made under another name, so its functions work when the page calls them.
+    const replacement = {
+        createPolicy(name, options) {
+            if ( toStr(name) !== POLICY_NAME || pagePolicy !== null ) { return reflectApply(nativeCreatePolicy, this, arguments); }
+            const { createHTML, createScript, createScriptURL } = options ?? {};
+            pagePolicy = reflectApply(nativeCreatePolicy, this, [ PAGE_POLICY_NAME, options ]);
+            pageRules = { __proto__: null, createHTML, createScript, createScriptURL };
+            defineProperty(pagePolicy, 'name', { value: POLICY_NAME, configurable: true });
+            return pagePolicy;
+        },
+        get defaultPolicy() { return pagePolicy; },
+    };
+    replacement.createPolicy.toString = nativeCreatePolicy.toString.bind(nativeCreatePolicy);
+    replacement.createPolicy[FLAG] = true;
+    for ( const name of [ 'createPolicy', 'defaultPolicy' ] ) {
+        const { enumerable } = Object.getOwnPropertyDescriptor(factoryProto, name);
+        defineProperty(factoryProto, name, { ...Object.getOwnPropertyDescriptor(replacement, name), enumerable });
+    }
 })();
