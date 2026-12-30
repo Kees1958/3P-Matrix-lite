@@ -12,6 +12,15 @@ analysis documents in this folder.
 
 ---
 
+## 6.3.1 (test version 2026-12-29, not published)
+
+**Own computer**: PP_VALUE.SECURITY named `local-network-access`, which Chrome keeps as an alias for `local-network` AND `loopback-network`
+(split in Chrome 145). So blockScpSecurity refused 127.0.0.1 / localhost without a question, against the decision of 2026-12-25 to leave it
+to Chrome; 6.3.0 repaired only the network rules. Now `local-network=()`. Seen in Chromium on a listed high-risk site: permission state of
+`loopback-network` denied -> prompt, `local-network` still denied. Not tested: a real company sign-in. Guard: test-every-site-rules.
+
+**tools 6.3.1:** that guard.
+
 ## 6.3.0 (test version 2026-12-27, not published)
 
 **Site check**: exact /.well-known/ names and SiteGround's captcha are exempt (lib SketchyUrlCheck WELL_KNOWN_EXEMPT_RE). A system folder scores 0 from a built-in sign-in / payment host and SCORE.SYSTEM_FOLDER_OWN_LINK from the same website, only next to another sign (core/site-scorer.js systemFolderScore); core/redirect-chain.js keeps the initiator.

@@ -3,6 +3,10 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.3.1
+
+**Your own computer**: on sites where access to Bluetooth, USB and similar devices is blocked, contact with a program on your own computer was still refused without asking. Now Chrome asks you there too. Your router, printer and other devices at home stay protected.
+
 ## 6.3.0
 
 **Fewer false alarms from the site check**: the pages websites use to check that you are human, and links inside the same website or from a known sign-in or payment service, no longer count as signs of a hacked site.

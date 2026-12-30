@@ -258,7 +258,9 @@ export const PP_VALUE = Object.freeze({
   PRIVACY:  "camera=(), microphone=(), display-capture=(), clipboard-read=()",       // blockScpPrivacy
   // blockScpSecurity — 5.1.3: + the motion sensors of the former blockSensorsNfc (its NFC script was dropped: Web NFC
   // exists only in Chrome on Android, where extensions do not run).
-  SECURITY: "bluetooth=(), serial=(), hid=(), usb=(), local-network-access=(), accelerometer=(), gyroscope=(), magnetometer=()"
+  // "local-network" (router, printer, NAS), NOT its older alias "local-network-access": the alias also covers the user's own
+  // computer (loopback), which is left to Chrome's own question (company sign-in, signature apps) — owner 2026-12-25.
+  SECURITY: "bluetooth=(), serial=(), hid=(), usb=(), local-network=(), accelerometer=(), gyroscope=(), magnetometer=()"
 });
 export const SANDBOX_CSP_VALUE = "sandbox allow-downloads allow-forms allow-orientation-lock allow-pointer-lock " +
   "allow-popups allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation"; // blockRedirectsDialogs

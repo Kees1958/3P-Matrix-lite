@@ -83,5 +83,10 @@ eq("WebSocket to a suspicious domain blocked", req(`wss://${SUSP}/ws`, "websocke
 eq("WebSocket to an abused TLD blocked", req(`wss://${ABUSED}/ws`, "websocket", "GET").action, "block");
 eq("a page posting to its own site is not blocked", req(`https://${SUSP}/p.php`, "xmlhttprequest", "POST", `https://${SUSP}/`).action, null);
 eq("a whitelisted host is not blocked by the exfil rule", req(`https://${WL}/c`, "xmlhttprequest", "POST").action, null);
+// (6.3.1) The device header must never name the user's own computer: that is left to Chrome's question (owner 2026-12-25).
+// "local-network-access" is the older alias for both, so it is not allowed either.
+const ppFeatures = Object.values(C.PP_VALUE).join(", ").split(",").map((f) => f.trim().split("=")[0]);
+eq("Permissions-Policy: own computer left to Chrome", ppFeatures.filter((f) => ["loopback-network", "local-network-access"].includes(f)), []);
+eq("Permissions-Policy: router, printer, NAS refused", ppFeatures.includes("local-network"), true);
 console.log(failed ? `test-every-site-rules: ${failed} FAILED` : "test-every-site-rules: ALL PASS");
 process.exit(failed ? EXIT.FAILED : EXIT.OK);
