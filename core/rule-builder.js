@@ -31,7 +31,7 @@
 import {
   LEVEL, GROUP_ID_STRIDE, RULE_LOCAL_ID as ID, PRIORITY, RT, PP_VALUE, SANDBOX_CSP_VALUE, CSP_ASK_BEFORE_CODE_VALUE, CSP_NO_WS_VALUE,
   CDN_HOST_REGEX, CDN_URL_FILTER_FALLBACK, HTTP_URL_FILTER, IP_LITERAL_REGEX, NON_STANDARD_PORT_REGEX, BYETHOST_REGEX, BUILTIN_EXEMPT_LEVELS,
-  EXFIL_METHODS,
+  EXFIL_METHODS, FIREWALL_ADDED_TLDS_MAX,
   MATRIX_RULE_ID_BASE, MATRIX_RULES_MAX, MATRIX_ACTION, ANY_DEST, ANY_COLUMN, ANY_LEVEL, SCOPE_GLOBAL, RULE_LEVELS,
   CONTENT_MODE, COLUMN, TAB_BAND_RULES_MAX, LOG_PREFIX
 } from "../data/constants.js";
@@ -42,6 +42,7 @@ import { ALLOW_CATEGORY } from "../data/allow-categories.js";
 import { PROTECTION_KEY, PROTECTION_BY_KEY, WHITELIST_EXEMPT } from "../data/protections.js";
 import { SCAM_HOST_DOMAINS } from "../data/scam-host-list.js";
 import { SPAM_TLDS, SPAM_TLD_EXCEPTIONS } from "../data/spam-tlds.js";
+import { FIREWALL_TLDS, FIREWALL_TLDS_ADDED, FIREWALL_TLD_EXCEPTIONS } from "../data/firewall-tlds.js";
 import { EXFIL_CHANNELS, EXFIL_GROUP } from "../data/exfil-channels.js";
 import { BUILTIN_BOTH, BUILTIN_SCRIPT_ONLY, BUILTIN_FRAME_ONLY, BUILTIN_ALL } from "../data/builtin-domains.js";
 import {
@@ -159,6 +160,21 @@ function whitelistPart(key, L) {
   return {};
 }
 
+// 6.3.2 (owner 2026-12-30) — third-party blocks by TLD use our own version of HaGeZi's list (data/firewall-tlds.js): one
+// rule for HaGeZi's TLDs, and one rule PER TLD we added, because a site on such a TLD may still load from its own TLD
+// (excludedTopDomains: the site in the address bar, so it holds inside frames too). Data sent to abused TLDs, safer
+// regions and the site warnings keep HaGeZi's own list (data/spam-tlds.js).
+function firewallTldRules(group, base, exempt, resourceTypes, hageziId, addedFirstId) {
+  function block(localId, match) {
+    return rule(group, localId, PRIORITY.SPAM_TLD_BLOCK, BLOCK,
+      cond(base, { excludedRequestDomains: [...FIREWALL_TLD_EXCEPTIONS] }, exempt, match, { resourceTypes: [...resourceTypes] }));
+  }
+  return [
+    block(hageziId, { requestDomains: [...FIREWALL_TLDS] }),
+    ...FIREWALL_TLDS_ADDED.slice(0, FIREWALL_ADDED_TLDS_MAX).map((tld, i) => block(addedFirstId + i, { requestDomains: [tld], excludedTopDomains: [tld] }))
+  ];
+}
+
 // ── Protection rules (DNR / header mechanisms) ───────────────────────────────
 function protectionRules(state, group, safeTlds) {
   const L = group.level;
@@ -194,12 +210,12 @@ function protectionRules(state, group, safeTlds) {
   // two rows per list, each its own switch — scripts and frames · WebSocket and WebTransport — at EVERY level from 2
   // (the old split, live connections at levels 2–3 only, and the "not at level 5" exception are gone). No WebAssembly
   // rule any more (blockWasmDubious removed).
-  const abused = cond(sub, THIRD_PARTY, { requestDomains: [...SPAM_TLDS], excludedRequestDomains: [...SPAM_TLD_EXCEPTIONS] });
+  const thirdParty = cond(sub, THIRD_PARTY);
   if (on(PROTECTION_KEY.BLOCK_ABUSED_TLDS)) {
-    rules.push(rule(group, ID.SPAM_TLD_BLOCK, PRIORITY.SPAM_TLD_BLOCK, BLOCK, cond(abused, whitelistPart(PROTECTION_KEY.BLOCK_ABUSED_TLDS, L), { resourceTypes: [...RT.CODE] })));
+    rules.push(...firewallTldRules(group, thirdParty, whitelistPart(PROTECTION_KEY.BLOCK_ABUSED_TLDS, L), RT.CODE, ID.SPAM_TLD_BLOCK, ID.ADDED_TLD_CODE_FIRST));
   }
   if (on(PROTECTION_KEY.BLOCK_ABUSED_TLDS_LIVE)) {
-    rules.push(rule(group, ID.SPAM_TLD_LIVE, PRIORITY.SPAM_TLD_BLOCK, BLOCK, cond(abused, whitelistPart(PROTECTION_KEY.BLOCK_ABUSED_TLDS_LIVE, L), { resourceTypes: [...RT.LIVE] })));
+    rules.push(...firewallTldRules(group, thirdParty, whitelistPart(PROTECTION_KEY.BLOCK_ABUSED_TLDS_LIVE, L), RT.LIVE, ID.SPAM_TLD_LIVE, ID.ADDED_TLD_LIVE_FIRST));
   }
   const suspicious = cond(sub, THIRD_PARTY, { requestDomains: [...SCAM_HOST_DOMAINS] });
   if (SCAM_HOST_DOMAINS.length && on(PROTECTION_KEY.BLOCK_SUSPICIOUS_DOMAINS)) {

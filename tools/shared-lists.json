@@ -3,6 +3,7 @@
   "extensionName": "3P Matrix",
   "files": {
     "data/spam-tlds.js": "data/spam-tlds.js",
+    "data/firewall-tlds.js": "data/firewall-tlds.js",
     "data/scam-host-list.js": "data/scam-host-list.js",
     "data/network-data.js": "data/network-data.js",
     "data/builtin-domains.js": "data/builtin-domains.js",
@@ -26,13 +27,14 @@
   },
   "record": {
     "source": "Shared_Extension_Utilities",
-    "version": "2026.12.27",
-    "ref": null,
-    "commit": "60137c14bcae7da3492491b16baab0cd0ba0deed",
-    "from": "/home/claude/build/shared",
-    "date": "2026-12-27T19:25:31.104Z",
+    "version": "2026.12.30",
+    "ref": "ae4e7f68bf365c29984ecfd27d163b759bdb214e",
+    "commit": null,
+    "from": "https://raw.githubusercontent.com/Kees1958/Shared_Extension_Utilities/ae4e7f68bf365c29984ecfd27d163b759bdb214e",
+    "date": "2026-12-31T02:50:29.803Z",
     "files": {
       "data/spam-tlds.js": "be721e2fd8de1dcf8aeae2c5ccbdb3b727e648469b731987f9ad2525e32af8e2",
+      "data/firewall-tlds.js": "722cfd96cb2dcef6d0385d86c86c388b42407c24e58c5420839764944086136d",
       "data/scam-host-list.js": "500e5dea1f1aa5bf7a3871b33e526608f318045274029846dc3e37300a25705a",
       "data/network-data.js": "7faae8faa0c029b2c37afd190607a4594829bcc41be57361f8ef25232ae6d3f3",
       "data/builtin-domains.js": "e0954d60ddfc0a0516e9372e64f5ed1e50f41b9835c03a8641d89d3f900bc432",

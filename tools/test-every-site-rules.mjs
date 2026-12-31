@@ -27,10 +27,11 @@ const { exfilChannelForRule } = await imp("data/exfil-channels.js");
 const { PROTECTION_KEY: K } = await imp("data/protections.js");
 const { BUILTIN_ALL } = await imp("data/builtin-domains.js");
 const { SPAM_TLDS, SPAM_TLD_EXCEPTIONS } = await imp("data/spam-tlds.js");
+const { FIREWALL_TLDS, FIREWALL_TLDS_ADDED, FIREWALL_TLD_EXCEPTIONS } = await imp("data/firewall-tlds.js");
 const { SCAM_HOST_DOMAINS } = await imp("data/scam-host-list.js");
 let failed = 0;
 function eq(n, a, b) { const ok = JSON.stringify(a) === JSON.stringify(b); if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${n}${ok ? "" : ` got ${JSON.stringify(a)} want ${JSON.stringify(b)}`}`); }
-const tld = SPAM_TLDS.find((t) => !t.includes(".") && !SPAM_TLD_EXCEPTIONS.some((e) => e.endsWith(t)));
+const tld = SPAM_TLDS.find((t) => FIREWALL_TLDS.includes(t) && !t.includes(".") && !SPAM_TLD_EXCEPTIONS.some((e) => e.endsWith(t)));
 const ABUSED = `x.bad.${tld}`, SUSP = `login.${SCAM_HOST_DOMAINS[0]}`, PAGE = "https://www.news.example/";
 const WL = BUILTIN_ALL[0];
 const state = normalizeState({});
@@ -83,6 +84,33 @@ eq("WebSocket to a suspicious domain blocked", req(`wss://${SUSP}/ws`, "websocke
 eq("WebSocket to an abused TLD blocked", req(`wss://${ABUSED}/ws`, "websocket", "GET").action, "block");
 eq("a page posting to its own site is not blocked", req(`https://${SUSP}/p.php`, "xmlhttprequest", "POST", `https://${SUSP}/`).action, null);
 eq("a whitelisted host is not blocked by the exfil rule", req(`https://${WL}/c`, "xmlhttprequest", "POST").action, null);
+// (6.3.2, owner 2026-12-30) Our own TLD list: one rule per added TLD, allowed on a site with that same TLD, also in frames.
+const [NEW1, NEW2] = FIREWALL_TLDS_ADDED;
+const LEFT_OUT = SPAM_TLDS.filter((t) => !FIREWALL_TLDS.includes(t));
+const EXCEPTED = FIREWALL_TLD_EXCEPTIONS.find((d) => d.endsWith(`.${NEW1}`));
+const inTab = (url, type, page, topHost, set = compiled) => matchOutcome(set, { url, type, initiator: page, method: "GET", tabId: 1 }, topHost).action;
+eq("added TLDs fit in their id range", FIREWALL_TLDS_ADDED.length <= C.FIREWALL_ADDED_TLDS_MAX, true);
+eq("rule ids are unique", new Set(rules.map((r) => r.id)).size, rules.length);
+for (const t of FIREWALL_TLDS_ADDED) for (const [type, scheme] of [["script", "https"], ["sub_frame", "https"], ["websocket", "wss"]]) {
+  eq(`.${t} ${type}: blocked on another site`, req(`${scheme}://cdn.other.${t}/a`, type, "GET").action, "block");
+  eq(`.${t} ${type}: allowed on a .${t} site`, req(`${scheme}://cdn.other.${t}/a`, type, "GET", `https://www.news.${t}/`).action, null);
+}
+eq("on a site with an added TLD the OTHER added TLDs stay blocked", req(`https://cdn.other.${NEW2}/a`, "script", "GET", `https://www.news.${NEW1}/`).action, "block");
+eq("the site in the address bar decides: frame of another site inside it", inTab(`https://cdn.other.${NEW1}/a`, "script", "https://widget.example", `www.news.${NEW1}`), null);
+eq("the site in the address bar decides: frame with that TLD in a normal site", inTab(`https://cdn.other.${NEW1}/a`, "script", `https://widget.${NEW1}`, "www.news.example"), "block");
+eq("a name that only ends in the same letters is no exception", req(`https://cdn.other.${NEW1}/a`, "script", "GET", `https://my${NEW1}.example/`).action, "block");
+eq("an exception on an added TLD is not blocked", req(`https://${EXCEPTED}/a`, "script", "GET").action, null);
+eq("images from an added TLD are not blocked", req(`https://cdn.other.${NEW1}/a`, "image", "GET").action, null);
+eq("data sent to an added TLD: HaGeZi's own list counts, so no warning", req(`https://x.${NEW1}/c`, "xmlhttprequest", "POST").action, null);
+eq("some of HaGeZi's TLDs are left out", LEFT_OUT.length > 0, true);
+for (const t of LEFT_OUT) {
+  eq(`.${t} left out: script loads`, req(`https://cdn.other.${t}/a`, "script", "GET").action, null);
+  eq(`.${t} left out: data sent is still blocked`, req(`https://x.${t}/c`, "xmlhttprequest", "POST").action, "block");
+}
+const switchedOff = compileRules(rulesAt(C.LEVEL.MILD, (s) => { s.disabledProtections[K.BLOCK_ABUSED_TLDS] = true; }));
+eq("switched off: no added-TLD script rule left", inTab(`https://cdn.other.${NEW1}/a`, "script", PAGE, "www.news.example", switchedOff), null);
+eq("switched off: its live-connection row still works", inTab(`wss://cdn.other.${NEW1}/a`, "websocket", PAGE, "www.news.example", switchedOff), "block");
+eq("Off (level 1): added TLDs load", inTab(`https://cdn.other.${NEW1}/a`, "script", PAGE, "www.news.example", compileRules(rulesAt(C.LEVEL.ALLOW_ALL))), null);
 // (6.3.1) The device header must never name the user's own computer: that is left to Chrome's question (owner 2026-12-25).
 // "local-network-access" is the older alias for both, so it is not allowed either.
 const ppFeatures = Object.values(C.PP_VALUE).join(", ").split(",").map((f) => f.trim().split("=")[0]);

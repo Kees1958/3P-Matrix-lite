@@ -107,6 +107,9 @@ export const RULE_LOCAL_ID = Object.freeze({
   SPAM_TLD_LIVE:        41,  // blockAbusedTldsLive (L2+, next version) — 3P WebSocket/WebTransport from abused TLDs
   SUSP_DOMAIN_CODE:     42,  // blockSuspiciousDomains (L2+, next version) — 3P scripts/frames from data/scam-host-list.js
   SUSP_DOMAIN_LIVE:     43,  // blockSuspiciousDomainsLive (L2+, next version) — 3P WebSocket/WebTransport from that list
+  // 200–229 and 230–259: one rule per TLD we added to HaGeZi's list (6.3.2, data/firewall-tlds.js; FIREWALL_ADDED_TLDS_MAX)
+  ADDED_TLD_CODE_FIRST: 200, // blockAbusedTlds (L2+) — 3P scripts/frames from an added TLD, except on a site with that same TLD
+  ADDED_TLD_LIVE_FIRST: 230, // blockAbusedTldsLive (L2+) — the same for 3P WebSocket/WebTransport
   L3_BLOCK_CODE:        50,  // L3 — block 3P scripts + frames
   SAFEZONE_ALLOW:       51,  // L3 — allow 3P code from safer-region TLDs
   L4_BLOCK_CODE:        60,  // L4 — block 3P scripts + frames (4.2: was "all except passive")
@@ -160,6 +163,7 @@ export const RULE_LOCAL_ID = Object.freeze({
   // 190–192 were the blockWasmDubious rules (WASM_DUBIOUS_HOST, WASM_DUBIOUS_TLD, WASM_OUTSIDE_SAFER) — retired; ids
   // kept unused (next version, owner 2026-12-04: no WebAssembly blocking).
 });
+export const FIREWALL_ADDED_TLDS_MAX = 30;            // guard: rule ids reserved per ADDED_TLD_*_FIRST range (the list allows 12)
 export const MATRIX_RULE_ID_BASE = 900000;            // matrix rules: 900000 … 900000 + MATRIX_RULES_MAX - 1 (tab band: + group index × MATRIX_RULES_MAX)
 
 // ── DNR priorities (higher wins) ─────────────────────────────────────────────

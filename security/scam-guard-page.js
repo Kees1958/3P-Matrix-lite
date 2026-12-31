@@ -836,8 +836,10 @@
         function lureText() {
             const root = doc.documentElement;
             if ( !root ) { return ''; }
-            const skip = (node) => reflectApply(nodeTypeGet, node, []) === NODE_TYPE.ELEMENT &&
-                reflectApply(arrIncludes, LURE_SKIP_TAGS, [ toStr(reflectApply(localNameGet, node, [])) ]) ? WALK.REJECT : WALK.ACCEPT;
+            function skip(node) {
+                return reflectApply(nodeTypeGet, node, []) === NODE_TYPE.ELEMENT &&
+                    reflectApply(arrIncludes, LURE_SKIP_TAGS, [ toStr(reflectApply(localNameGet, node, [])) ]) ? WALK.REJECT : WALK.ACCEPT;
+            }
             const walker = reflectApply(createTreeWalker, doc, [ root, WALK_SHOW, { acceptNode: skip } ]);
             const parts = [];
             let size = 0;

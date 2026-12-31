@@ -106,7 +106,9 @@ data/
                          COPIED from Shared_Extension_Utilities (checked and exported as JSON there)
                          on a first-party visit, at levels 2–3 only (next version; was 3–4); its payment hosts
                          (BUILTIN_PAYMENT) are also exempt from the Scam protection bundle there
-  spam-tlds.js           COPIED — HaGeZi abused TLDs
+  spam-tlds.js           COPIED — HaGeZi abused TLDs: site check, safer regions, data sent to abused TLDs
+  firewall-tlds.js       COPIED — our version of that list (HaGeZi's, some TLDs added, some left out) for the third-party
+                         blocks blockAbusedTlds / blockAbusedTldsLive (6.3.2); an added TLD is allowed on a site with that TLD
   scam-host-list.js      COPIED — the suspicious-domains list: every host of the HostList sources, minus the never-block exceptions
   network-data.js        COPIED — high-risk sites, local-network patterns
   active-threat-hosts.js COPIED — GitHub/GitLab malware-delivery hosts and shapes
@@ -229,7 +231,7 @@ VirusTotal key). Permissions added: downloads, alarms.
 Copyright (C) 2026 Kees1958 and co-authors. Licence: GPLv3 (`LICENSE.txt`); every bundled component and its licence: `THIRD_PARTY_LICENSES.md`.
 - 3P-Matrix-lite 4.0.2, uBlock Stripped Dynamic 10.2.1 (GPLv3),
   DownloadSentinel 3.5.2 — Kees1958 and co-authors.
-- HaGeZi DNS blocklists — "Most Abused TLDs" (level-2+ TLD block, `data/spam-tlds.js`) and "DynDNS" + "Badware
+- HaGeZi DNS blocklists — "Most Abused TLDs" (`data/spam-tlds.js`; the level-2+ TLD block uses our changed version, `data/firewall-tlds.js`) and "DynDNS" + "Badware
   Hoster" (site-visit/download risk score via DownloadSentinel's `HostList.default.js`; next version also the
   suspicious-domain blocks, `data/scam-host-list.js`) — see
   github.com/hagezi/dns-blocklists for licence.

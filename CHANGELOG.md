@@ -3,6 +3,14 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.3.2
+
+**Abused domain endings**: the firewall now also blocks scripts and frames from other websites on .xyz, .info, .live, .pro and .digital. If you are on a website with one of these endings, it can still load from its own ending. A few well-known services stay allowed.
+
+**Fewer broken sites**: .studio, .business and .health are no longer blocked as abused endings.
+
+Warnings about websites and downloads do not change.
+
 ## 6.3.1
 
 **Your own computer**: on sites where access to Bluetooth, USB and similar devices is blocked, contact with a program on your own computer was still refused without asking. Now Chrome asks you there too. Your router, printer and other devices at home stay protected.

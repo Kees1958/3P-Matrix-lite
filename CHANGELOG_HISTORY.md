@@ -12,6 +12,20 @@ analysis documents in this folder.
 
 ---
 
+## 6.3.2 (test version, not published)
+
+**Our own firewall TLD list** (owner 2026-12-30): blockAbusedTlds / blockAbusedTldsLive use `data/firewall-tlds.js` (lists 2026.12.30) = HaGeZi's list
+minus business, health, studio, plus digital, info, live, pro, xyz. Why: the five carry 11% of HaGeZi's threat list and hardly any normal
+scripts; the three do the opposite. One rule per added TLD (ID.ADDED_TLD_CODE_FIRST / _LIVE_FIRST + index, core/rule-builder.js
+firewallTldRules) with `excludedTopDomains: [tld]`: a site on such a TLD may load from its own TLD, also inside frames. Unchanged, on HaGeZi's own
+list: site check, download check, safer regions, blockExfilAbusedTlds (it opens a red warning; .info and .xyz would cause false alarms).
+**Where it is felt**: mostly at level 2, and at level 4 for "cdn" hosts. Level 3 already blocks these scripts and frames outside the safer regions, so
+there the same-TLD exception does not let them through; a TLD the user adds to the safer regions still wins.
+
+**Style check**: a leftover from 6.2.1 in security/scam-guard-page.js (lureText) written as a function declaration; no change in what it does.
+
+**tools 6.3.2:** test-every-site-rules covers the added and the left-out TLDs; `data/firewall-tlds.js` in shared-lists.json and check-magic-numbers.
+
 ## 6.3.1 (test version 2026-12-29, not published)
 
 **Own computer**: PP_VALUE.SECURITY named `local-network-access`, which Chrome keeps as an alias for `local-network` AND `loopback-network`
