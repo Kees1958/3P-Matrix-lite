@@ -38,7 +38,7 @@ the site risk, the tamper rating (Details reopens the window) and "Continue once
 count is gone (and with it the activeTab permission): the matrix shows every block.
 Since 4.2.0 no level ever blocks third-party images, video, fonts or stylesheets.
 The level belongs to the TAB (next version, owner 2027-01-02). `core/tab-levels.js` keeps the tabs with a level of their own
-(`chrome.storage.session`); every other tab follows `state.startupLevel` ("New tabs" in the popup). Stored `state.level` always
+(`chrome.storage.session`); every other tab follows `state.startupLevel` ("Startup" in the popup). Stored `state.level` always
 equals the startup level; a check that belongs to a tab gets `TabLevels.viewFor(state, tabId)`, the state with that tab's level
 in `level` — never save such a view. Order: site lock → the tab's own level → startup level. Downloads have no tab:
 `viewForSite()` (highest level among the open tabs of the site they came from).

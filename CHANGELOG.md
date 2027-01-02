@@ -3,6 +3,12 @@
 (Started with 4.5.4: earlier docs packages carried no CHANGELOG.md. Technical detail for 4.5.4 is in
 PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.)
 
+## 6.3.3
+
+**The level belongs to the tab**: a level you choose now counts for that tab only, until you close it, also when you go to another website in it. Other tabs keep their own level. A link that opens in a new tab takes the level along, except level 1 (Off). A locked website always has its own level.
+
+**Startup level**: the number at the top right of the popup is the level for new tabs and after a browser start. Changing it leaves open tabs as they are. The toolbar icon shows the level of the tab you are looking at.
+
 ## 6.3.2
 
 **Abused domain endings**: the firewall now also blocks scripts and frames from other websites on .xyz, .info, .live, .pro and .digital. If you are on a website with one of these endings, it can still load from its own ending. A few well-known services stay allowed.
@@ -10,10 +16,6 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 **Fewer broken sites**: .studio, .business and .health are no longer blocked as abused endings.
 
 Warnings about websites and downloads do not change.
-
-**The level belongs to the tab**: a level you choose now counts for that tab only, until you close it, also when you go to another website in it. Other tabs keep their own level. A link that opens in a new tab takes the level along, except level 1 (Off). A locked website always has its own level.
-
-**New tabs**: the number at the top right of the popup (it was called Startup) is the level for new tabs and after a browser start. Changing it leaves open tabs as they are. The toolbar icon shows the level of the tab you are looking at.
 
 ## 6.3.1
 

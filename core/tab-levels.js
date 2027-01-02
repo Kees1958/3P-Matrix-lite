@@ -1,6 +1,6 @@
 // ── core/tab-levels.js ────────────────────────────────────────────────────────
 // Next version (owner 2027-01-02): the level belongs to the TAB. A tab without an entry here follows the startup level
-// ("New tabs" in the popup); an entry is a level the user chose in that tab, or that the tab took over from the tab whose
+// ("Startup" in the popup); an entry is a level the user chose in that tab, or that the tab took over from the tab whose
 // link opened it. A site lock always wins (core/policy.js effectiveLevel()).
 //
 // How the rest of 3P Matrix gets a tab's level: every check already takes the level from `state.level`. viewFor() gives it

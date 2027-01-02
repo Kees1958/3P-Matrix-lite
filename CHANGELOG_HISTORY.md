@@ -12,6 +12,12 @@ analysis documents in this folder.
 
 ---
 
+## 6.3.3 (test version, not published)
+
+**The level belongs to the tab** (owner 2027-01-02): `core/tab-levels.js`, `security/tab-level.js`; session rules per tab with their own level (`core/policy.js` tabLevelGroups); the hidden-code check is decided per tab by its response header (`headerDecides`); `state.level` in storage always equals `startupLevel`, `prevLevel` is gone. The popup keeps the word "Startup" (the test package 6.3.2 said "New tabs"). See ARCHITECTURE.md.
+
+**tools 6.3.3:** e2e-tab-levels (new) and test-tab-band cover the level per tab; the other tests set the startup level.
+
 ## 6.3.2 (test version, not published)
 
 **Our own firewall TLD list** (owner 2026-12-30): blockAbusedTlds / blockAbusedTldsLive use `data/firewall-tlds.js` (lists 2026.12.30) = HaGeZi's list
@@ -24,9 +30,7 @@ there the same-TLD exception does not let them through; a TLD the user adds to t
 
 **Style check**: a leftover from 6.2.1 in security/scam-guard-page.js (lureText) written as a function declaration; no change in what it does.
 
-**The level belongs to the tab** (owner 2027-01-02): `core/tab-levels.js`, `security/tab-level.js`; session rules per tab with their own level (`core/policy.js` tabLevelGroups); the hidden-code check is decided per tab by its response header (`headerDecides`); `state.level` in storage always equals `startupLevel`, `prevLevel` is gone. Popup: "Startup" → "New tabs". See ARCHITECTURE.md.
-
-**tools 6.3.2:** e2e-tab-levels (new) and test-tab-band cover the level per tab; the other tests set the startup level. test-every-site-rules covers the added and the left-out TLDs; `data/firewall-tlds.js` in shared-lists.json and check-magic-numbers.
+**tools 6.3.2:** test-every-site-rules covers the added and the left-out TLDs; `data/firewall-tlds.js` in shared-lists.json and check-magic-numbers.
 
 ## 6.3.1 (test version 2026-12-29, not published)
 

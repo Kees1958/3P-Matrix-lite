@@ -406,7 +406,7 @@ const HANDLERS = {
     return popup(msg, state);
   },
 
-  // "New tabs": counts for tabs opened from now on and after a browser start; open tabs keep the level they have.
+  // "Startup": counts for tabs opened from now on and after a browser start; open tabs keep the level they have.
   [M.MSG_SET_STARTUP_LEVEL]: async (msg) => {
     const level = parseLevel(msg.level);
     if (level === null) throw new Error("bad level");
