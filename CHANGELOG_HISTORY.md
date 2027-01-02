@@ -14,7 +14,7 @@ analysis documents in this folder.
 
 ## 6.3.3 (test version, not published)
 
-**The level belongs to the tab** (owner 2027-01-02): `core/tab-levels.js`, `security/tab-level.js`; session rules per tab with their own level (`core/policy.js` tabLevelGroups); the hidden-code check is decided per tab by its response header (`headerDecides`); `state.level` in storage always equals `startupLevel`, `prevLevel` is gone. The popup keeps the word "Startup" (the test package 6.3.2 said "New tabs"). See ARCHITECTURE.md.
+**The level belongs to the tab** (owner 2027-01-02): `core/tab-levels.js`, `security/tab-level.js`; session rules per tab with their own level (`core/policy.js` tabLevelGroups); the hidden-code check is decided per tab by its response header (`headerDecides`); `state.level` in storage always equals `startupLevel`, `prevLevel` is gone. Popup: "Startup" is now "Startup level" (the test package 6.3.2 said "New tabs"). See ARCHITECTURE.md.
 
 **tools 6.3.3:** e2e-tab-levels (new) and test-tab-band cover the level per tab; the other tests set the startup level.
 

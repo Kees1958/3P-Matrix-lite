@@ -18,7 +18,7 @@
 // State shape:
 //   schema               number   STATE_SCHEMA_VERSION
 //   level                1..5     in storage always = startupLevel; in a tab's view (core/tab-levels.js) that tab's level
-//   startupLevel         1..5     "Startup": level of every tab without a level of its own (core/tab-levels.js)
+//   startupLevel         1..5     "Startup level": level of every tab without a level of its own (core/tab-levels.js)
 //   siteLocks            { [registeredDomain]: level }   — allow list = sites locked at 1
 //   siteLocksOrder       string[] insertion order for FIFO eviction (in sync with siteLocks)
 //   disabledProtections  { [protectionKey]: true }       — unticked protections
