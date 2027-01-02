@@ -150,7 +150,7 @@ export function isTrustedDownload(state, item) {
 }
 
 // DownloadSentinel's own rule (VtKeyPromptPolicy — reused, C21), with its master switch read as
-// "warnRiskyDownloads runs at browser start" (the session level is the startup level then).
+// "warnRiskyDownloads runs at browser start" (every tab has the startup level then).
 export function shouldOfferVtKey(state) {
   const view = { ...dsSettingsView(state), extensionEnabled: isProtectionActive(state, DOWNLOAD_KEY, state.startupLevel) };
   return VtKeyPromptPolicy.shouldShowVtKeyPrompt(view);

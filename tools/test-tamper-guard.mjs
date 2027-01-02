@@ -216,7 +216,7 @@ ok("trigger ticks: own checkbox, require the switch, level 2", TRIGGERS.every((k
 // ── C. decisions ──
 function stateAt(level, edit) {
   const s = S.defaultState();
-  s.level = level;
+  s.level = s.startupLevel = level;
   if (edit) edit(s);
   return S.normalizeState(s);
 }

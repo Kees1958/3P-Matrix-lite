@@ -37,6 +37,18 @@ Badge.resetPage forgets what was shown and redraws. 6.0.0: the popup's "This pag
 the site risk, the tamper rating (Details reopens the window) and "Continue once", the rest on hover. The firewall
 count is gone (and with it the activeTab permission): the matrix shows every block.
 Since 4.2.0 no level ever blocks third-party images, video, fonts or stylesheets.
+The level belongs to the TAB (next version, owner 2027-01-02). `core/tab-levels.js` keeps the tabs with a level of their own
+(`chrome.storage.session`); every other tab follows `state.startupLevel` ("New tabs" in the popup). Stored `state.level` always
+equals the startup level; a check that belongs to a tab gets `TabLevels.viewFor(state, tabId)`, the state with that tab's level
+in `level` — never save such a view. Order: site lock → the tab's own level → startup level. Downloads have no tab:
+`viewForSite()` (highest level among the open tabs of the site they came from).
+Rules: session rules per tab (`core/policy.js` tabLevelGroups) above the global ones; locked sites are left out by address
+(`excludedTopDomains` / `excludedRequestDomains`), so nothing waits for the service worker when a tab changes site.
+Page scripts are registered per website, not per tab: the hidden-code check is decided by its response header
+(`headerDecides`), and a tab at level 1 is told that its page checks are off (`security/tab-level.js`, with a secret a page
+cannot read). Known limit: a link opened while the service worker sleeps can show its FIRST page at the startup level when the
+website answers within about 0.1 s (measured: 60 ms yes, 100 ms no).
+
 Default startup level: 2. The safer-regions TLD list only has an effect at level 3
 (data/constants.js `SAFER_REGIONS_LEVELS`); the popup shows its editor only there. Its country codes follow the
 safer-region country rules 1–6 (core/tld-engine.js, shared with 3D Matrix and Safe Surfing Sentinel — next version).

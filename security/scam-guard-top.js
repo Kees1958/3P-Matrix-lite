@@ -41,6 +41,7 @@
     // layout change under a resting mouse).
     const MOVE_MIN_PX = 1;
     const MOUSE = 'mouse';
+    const OFF_FLAG = '__3pmTabOff';         // security/tab-level.js: this tab is set to Off
     // The events of one press that are stopped once its pointerdown was judged a trick.
     const PRESS_EVENTS = Object.freeze(['mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu']);
     // CLICK_IGNORED_EVENT = the notice part's own copy (same file): it shows the "Click ignored" notice.
@@ -69,7 +70,7 @@
     }
 
     function onPointerDown(e) {
-        if (!e.isTrusted || e.pointerType !== MOUSE) return;
+        if (globalThis[OFF_FLAG] || !e.isTrusted || e.pointerType !== MOUSE) return;
         ignoringPress = performance.now() - appearedAt <= APPEAR_GUARD_MS;
         if (!ignoringPress) return;
         stop(e);

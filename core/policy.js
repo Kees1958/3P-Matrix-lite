@@ -14,9 +14,10 @@
 //     Global rules EXCLUDE every locked site; each locked group INCLUDES only its sites.
 //     One group per level (not per site) keeps the rule count independent of the
 //     number of locks.
-//   tabBandGroups(tabsByLevel)          — 4.4.5: one TAB group per level 2–5 that has tabs, for the
+//   tabBandGroups(state, tabsByLevel)   — 4.4.5: one TAB group per level 2–5 that has tabs on locked sites, for the
 //                                         session rules (core/rule-builder.js buildSessionRules):
-//        [{ index: L, level: L, kind: "tab", sites: [], tabIds: [...], priorityBase: TAB_BAND_BASE }]
+//        [{ index: L, level: L, kind: "tab", sites: [], tabIds: [...], topDomains: [sites locked at L], priorityBase: TAB_BAND_BASE }]
+//   tabLevelGroups(state, ownLevels)    — next version: two TAB groups per level for tabs with a level of their own
 //   highRiskTabGroups(tabIds)           — 4.7.0: one TAB group (or []) for tabs scored phishing this
 //                                         session — see data/protections.js' 4.7.0 alsoHighRisk comment:
 //        [{ index: HIGH_RISK_GROUP_INDEX, level: LEVEL_MAX, kind: "tab", sites: [], tabIds: [...],
@@ -41,7 +42,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { LEVEL, LEVEL_MIN, LEVEL_MAX, SAFER_REGIONS_LEVELS, LOG_PREFIX, SEVERITY,
-         TAB_BAND_BASE, TAB_BAND_LEVELS, TAB_BAND_TABS_MAX, HIGH_RISK_GROUP_INDEX, HIGH_RISK_TAB_BASE,
+         TAB_BAND_BASE, TAB_PAGE_GROUP_INDEX_BASE, TAB_LEVEL_GROUP_INDEX_BASE, TAB_OWN_LEVELS, TAB_BAND_LEVELS, TAB_BAND_TABS_MAX, HIGH_RISK_GROUP_INDEX, HIGH_RISK_TAB_BASE,
          DNS_NONE, DOWNLOAD_CHECK_COUNT } from "../data/constants.js";
 import { isValidVtKey } from "../data/state-storage.js";     // 5.1.5: VirusTotal counts once a key is entered
 import { PROTECTIONS, PROTECTION_BY_KEY, PROTECTION_KEY, PROTECTION_TAB, SCOPE, SCAM_GROUPS, tabOf } from "../data/protections.js";
@@ -105,14 +106,31 @@ export function ruleGroups(state) {
   return groups;
 }
 
-// tabsByLevel: Map<level, Iterable<tabId>> (core/tab-locks.js). Capped per band (guard).
-export function tabBandGroups(tabsByLevel) {
+function cappedTabs(byLevel, level) { return [...(byLevel.get(level) || [])].slice(0, TAB_BAND_TABS_MAX); }
+
+// tabsByLevel: Map<level, Iterable<tabId>> (core/tab-locks.js). Capped per band (guard). Next version: `topDomains` = the
+// sites locked at that level — the rules stop at once when the tab leaves them, not when the band is updated.
+export function tabBandGroups(state, tabsByLevel) {
   const groups = [];
   for (const level of TAB_BAND_LEVELS) {
-    const tabIds = [...(tabsByLevel.get(level) || [])].slice(0, TAB_BAND_TABS_MAX);
-    if (tabIds.length) groups.push({ index: level, level, kind: GROUP_KIND.TAB, sites: [], tabIds, priorityBase: TAB_BAND_BASE });
+    const tabIds = cappedTabs(tabsByLevel, level);
+    const topDomains = state.siteLocksOrder.filter((s) => state.siteLocks[s] === level);
+    if (tabIds.length && topDomains.length) groups.push({ index: level, level, kind: GROUP_KIND.TAB, sites: [], tabIds, topDomains, priorityBase: TAB_BAND_BASE });
   }
   return groups;
+}
+
+// Next version: tabs with a level of their own (data/constants.js TAB_PAGE_GROUP_INDEX_BASE). Two groups per level: the
+// page itself (pageOnly) and what is inside it. ownLevels: Map<level, Iterable<tabId>> (core/tab-levels.js tabsByOwnLevel).
+export function tabLevelGroups(state, ownLevels) {
+  const locked = state.siteLocksOrder.slice();
+  return TAB_OWN_LEVELS.flatMap((level) => {
+    const tabIds = cappedTabs(ownLevels, level);
+    if (!tabIds.length) return [];
+    const base = { level, kind: GROUP_KIND.TAB, tabIds, priorityBase: TAB_BAND_BASE };
+    return [{ ...base, index: TAB_PAGE_GROUP_INDEX_BASE + level, sites: locked, pageOnly: true },
+            { ...base, index: TAB_LEVEL_GROUP_INDEX_BASE + level, sites: [], excludedTopDomains: locked }];
+  });
 }
 
 // 4.7.0 — see data/constants.js' "High-risk tab override" comment: one group, reserved index/priority

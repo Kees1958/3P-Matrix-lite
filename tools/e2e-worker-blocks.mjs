@@ -107,7 +107,7 @@ try {
   for (const t of SAFER_TLDS) await send({ type: M.MSG_SET_SAFE_ZONE, addTld: t });
 
   for (const [what, level, kind, host, expect, chromeLimit] of CASES) {
-    await send({ type: M.MSG_SET_LEVEL, level, url: top }); await sleep(SETTLE_MS);
+    await send({ type: M.MSG_SET_STARTUP_LEVEL, level, url: top }); await sleep(SETTLE_MS);
     current = { kind, host }; reached = new Set();
     const page = await ctx.newPage(); await page.goto(`${top}?${Math.random()}`); await sleep(PROBE_MS); await page.close();
     for (const where of ALL) {

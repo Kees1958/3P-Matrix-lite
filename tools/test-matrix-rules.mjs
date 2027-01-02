@@ -48,7 +48,8 @@ const { LEVEL, COLUMN, MATRIX_ACTION: A, ANY_LEVEL, SCOPE_GLOBAL, ANY_DEST, ANY_
 const BLOCK = A.BLOCK, ALLOW = A.ALLOW;
 const TYPE_OF = Object.freeze({ [COLUMN.SCRIPT]: "script", [COLUMN.FRAME]: "sub_frame", [COLUMN.IMAGE]: "image", [COLUMN.XHR]: "xmlhttprequest" });
 
-function stateWith(over) { return S.normalizeState({ ...S.defaultState(), ...over, schema: C.STATE_SCHEMA_VERSION }); }
+// The stored level is the startup level (next version: core/tab-levels.js), so `level` is given as that.
+function stateWith({ level = S.defaultState().startupLevel, ...over }) { return S.normalizeState({ ...S.defaultState(), ...over, startupLevel: level, schema: C.STATE_SCHEMA_VERSION }); }
 // The decision Chrome would take for a request from `page` to `host`: "block" | "allow" | null (nothing matched).
 function decide(state, page, host, column, { session = [] } = {}) {
   const rules = B.buildDynamicRules(state, { cdnRegexSupported: true }).concat(session);

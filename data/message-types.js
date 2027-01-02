@@ -43,6 +43,8 @@ export const MSG_PAGE_SCAM_BLOCKED    = "PAGE_SCAM_BLOCKED";     // { kind: PAGE
 // 5.2.1 — "popup blocked" notice (copies in security/scam-guard-bridge.js kept equal by tools/check-shipped-terms.mjs):
 export const MSG_DIALOG_BLOCKED       = "DIALOG_BLOCKED";        // {} — a frame blocked a dialog: show the notice in the top page
 export const MSG_SHOW_DIALOG_NOTICE   = "SHOW_DIALOG_NOTICE";    // {} — SW → frame 0 of the sender's tab (chrome.tabs.sendMessage)
+export const MSG_WAKE = "WAKE";         // next version: a link is being pressed — start the service worker, nothing else (security/tab-level.js)
+export const MSG_TAB_OFF = "TAB_OFF";   // next version: service worker → the page checks of a tab at level 1 (security/tab-level.js)
 
 // 5.1.0 — Tamper Guard (copies in security/tamper-guard-bridge.js kept equal by tools/check-shipped-terms.mjs).
 // Content script → SW (page and tab from the SENDER only, C28):
@@ -119,6 +121,7 @@ export const CONTENT_SCRIPT_MESSAGES = Object.freeze(new Set([
   MSG_PASSWORD_FORM_LEAVE,   // security/password-form-guard.js
   MSG_CHECK_FAKE_WINDOW,     // security/fake-window-guard.js
   MSG_CHECK_RECOVERY_PHRASE, // security/share-guard.js (next version)
+  MSG_WAKE, // security/tab-level.js (next version)
   MSG_CHECK_SENSITIVE_PASTE, // security/share-guard.js (next version, 3P Matrix only)
   MSG_PAGE_SCAM_BLOCKED,     // security/scam-guard-bridge.js (ClickFix, ConsentFix, shared codes), skimmer-bridge.js
   MSG_DIALOG_BLOCKED,        // security/scam-guard-bridge.js (dialog notice, 5.2.1)

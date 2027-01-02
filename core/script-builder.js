@@ -66,6 +66,7 @@ function builtinExemptAt(level) { return BUILTIN_EXEMPT_LEVELS.includes(level); 
 //   OUTSIDE_SAFER_REGIONS protections → the whole built-in whitelist (0.2.4)
 //   EVERY_SITE protection with trustedExempt → that list (enableScamProtection → payment hosts; 4.2–next version: blockPaymentHandlers)
 function trustedHostsFor(p) {
+  if (p.headerDecides) return null;                            // the header rule makes that exception, per tab
   if (p.scope === SCOPE.OUTSIDE_SAFER_REGIONS) return BUILTIN_ALL;
   return p.trustedExempt && p.trustedExempt.length ? p.trustedExempt : null;
 }
@@ -122,7 +123,10 @@ function registrationsFor(state, p, os) {
 function mainRegistrationsFor(state, p) {
   if (!scopeFiles(p).length || !isProtectionEnabled(state, p.key)) return [];
 
-  const scoped = p.scope === SCOPE.OUTSIDE_SAFER_REGIONS;
+  // Next version: a protection whose response HEADER decides where it works (core/rule-builder.js, per tab) has its script
+  // on every page that could get that header: from the lowest protected level, without the safer-region exceptions.
+  const scoped = p.scope === SCOPE.OUTSIDE_SAFER_REGIONS && !p.headerDecides;
+  const fromLevel = p.headerDecides ? LEVEL.MILD : p.fromLevel;
   const saferTlds = state.safeZone.tlds;
   function inSafer(site) { return scoped && isInDomainList(site, saferTlds); }
   const trustedHosts = trustedHostsFor(p);
@@ -137,10 +141,10 @@ function mainRegistrationsFor(state, p) {
   // Locked sites where this protection runs: level high enough, not exempt by safer regions
   // or by the built-in whitelist (checked at the SITE'S OWN locked level, same as safer regions).
   function runsOnLock({ site, level }) {
-    return level >= p.fromLevel && !(saferRegionsApply(level) && inSafer(site)) && !(builtinExemptAt(level) && inBuiltin(site));
+    return level >= fromLevel && !(saferRegionsApply(level) && inSafer(site)) && !(builtinExemptAt(level) && inBuiltin(site));
   }
 
-  if (state.level < p.fromLevel) {
+  if (state.level < fromLevel) {
     const hosts = locks.filter(runsOnLock).map((l) => l.site).filter(allowedHost);
     return hosts.length ? [baseRegistration(id, p, hosts.map(hostMatchPattern), extraExcludes)] : [];
   }

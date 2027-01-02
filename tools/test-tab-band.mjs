@@ -25,15 +25,17 @@ const load = (rel) => import(pathToFileURL(resolve(ext, rel)).href);
 
 // Minimal chrome stub: tab-locks.rebuild() reads chrome.tabs.query.
 let _tabs = [];
-globalThis.chrome = { tabs: { query: async () => _tabs }, runtime: { getURL: (p) => p, getManifest: () => ({ version: "0" }) } };
+let _stored = {};                                            // chrome.storage.session
+globalThis.chrome = { tabs: { query: async () => _tabs }, storage: { session: { get: async () => ({}), set: async (o) => { Object.assign(_stored, structuredClone(o)); } } }, runtime: { getURL: (p) => p, getManifest: () => ({ version: "0" }) } };
 
-let C, S, RB, RM, TL, D, MV;
+let C, S, RB, RM, TL, LV, D, MV;
 try {
   C = await load("data/constants.js");
   S = await load("data/state-storage.js");
   RB = await load("core/rule-builder.js");
   RM = await load("core/rule-matcher.js");
   TL = await load("core/tab-locks.js");
+  LV = await load("core/tab-levels.js");
   D = await load("util/domain.js");
   MV = await load("core/matrix-view.js");
 } catch (e) { didNotRun(`cannot import extension modules: ${e.message}`); }
@@ -60,7 +62,7 @@ const UNLISTED = Object.freeze({ url: "https://unlisted-3p.example/x.js", type: 
 
 function stateWith(sessionLevel, lockLevel) {
   const s = S.normalizeState(S.defaultState());
-  s.level = sessionLevel;
+  s.level = s.startupLevel = sessionLevel;
   s.siteLocks[SITE] = lockLevel; s.siteLocksOrder = [SITE];
   return s;
 }
@@ -68,7 +70,7 @@ const OPTS = { cdnRegexSupported: true };
 // What Chrome would decide for a request in tab `tabId` (dynamic + session rules replayed together).
 function outcome(state, req, tabId, topHost = TOP) {
   const tabsByLevel = TL.tabsByLevel();
-  const rules = [...RB.buildDynamicRules(state, OPTS), ...RB.buildSessionRules(state, tabsByLevel, [], OPTS)];
+  const rules = [...RB.buildDynamicRules(state, OPTS), ...RB.buildSessionRules(state, tabsByLevel, [], { ...OPTS, ownLevels: LV.tabsByOwnLevel() })];
   return RM.matchOutcome(RM.compileRules(rules), { ...req, tabId }, topHost).action;
 }
 async function bandTab(state, tabId, host = TOP) {
@@ -152,6 +154,18 @@ for (const lock of C.TAB_BAND_LEVELS) {
   ok("dynamic rules stay below the band", dyn.every((r) => r.priority < C.TAB_BAND_BASE));
   eq("session rule ids are unique", new Set(rules.map((r) => r.id)).size, rules.length);
   ok("no main-frame header rule in the band (headers never appended twice)", !rules.some((r) => r.action.type === "modifyHeaders" && r.condition.resourceTypes.includes("main_frame")));
+  // Next version: a tab with its own level brings the page's headers, except on locked sites (those get them by address).
+  const own = RB.buildSessionRules(s, new Map(), [], { ...OPTS, ownLevels: new Map([[C.LEVEL.STRICT, [TAB]]]) });
+  const isPageRule = (r) => (r.condition.resourceTypes || []).includes("main_frame");
+  const wrong = own.filter((r) => !r.condition.tabIds.includes(TAB) || (isPageRule(r)
+    ? r.condition.resourceTypes.length !== 1 || !(r.condition.excludedRequestDomains || []).includes(SITE) && !r.condition.requestDomains   // (fixed high-risk sites, minus the locked ones)
+    : !(r.condition.excludedTopDomains || []).includes(SITE)));
+  eq("own level: every rule leaves locked sites alone; the page itself has separate rules", wrong.map((r) => JSON.stringify(r).slice(0, 300)), []);
+  ok("own level: the page itself gets its headers", own.some((r) => isPageRule(r) && r.action.type === "modifyHeaders"));
+  const both = RB.buildSessionRules(s, tabs, [TAB], { ...OPTS, ownLevels: new Map([[C.LEVEL.STRICT, [TAB]]]) });
+  eq("rule ids stay unique with every kind of tab rule", new Set(both.map((r) => r.id)).size, both.length);
+  const off = RB.buildSessionRules(s, new Map(), [], { ...OPTS, ownLevels: new Map([[C.LEVEL.ALLOW_ALL, [TAB]]]) });
+  eq("a tab at Off: allow everything, no other rule", off.map((r) => r.action.type), ["allow", "allow"]);
   eq("no banded tab → no session rules", RB.buildSessionRules(s, new Map(), [], OPTS), []);
   // Your matrix rules must also hold inside the band (the reset allow would otherwise cancel them). 6.0.0: rules for
   // every level, Everywhere — what an old Show Matrix override became.
@@ -165,6 +179,7 @@ for (const lock of C.TAB_BAND_LEVELS) {
   // Guard: too many rules → none (a half band would be worse than none).
   const many = stateWith(C.LEVEL.STRICT, C.LEVEL.HIGH);
   many.matrixRules = [];
+  C.TAB_BAND_LEVELS.forEach((l, i) => { many.siteLocks[`lock${i}.example`] = l; many.siteLocksOrder.push(`lock${i}.example`); });   // a site per band
   for (let i = 0; i < C.MATRIX_RULES_MAX; i++) many.matrixRules.push(everywhere(`d${i}.example`, C.ANY_COLUMN, C.MATRIX_ACTION.BLOCK));
   const tabs4 = new Map(C.TAB_BAND_LEVELS.map((l) => [l, [TAB]]));
   const warn = console.warn; console.warn = () => {};
@@ -211,6 +226,44 @@ for (const lock of C.TAB_BAND_LEVELS) {
      RB.buildSessionRules(s, TL.tabsByLevel(), [], OPTS).every((r) => !r.condition.tabIds || r.condition.tabIds.length <= C.TAB_BAND_TABS_MAX));
   _tabs = []; await TL.rebuild(s);
   eq("rebuild with no tabs releases everything", [...TL.tabsByLevel().keys()], []);
+}
+
+// ── the level of a tab (core/tab-levels.js, next version) ─────────────────────
+{
+  const { MILD, SMART, HIGH, STRICT, ALLOW_ALL } = C.LEVEL, A = 11, B = 12, OLD = 13, NEWS = "https://news.example/", LOCKED = `https://${TOP}/x`;
+  const s = stateWith(MILD, HIGH);
+  _tabs = []; await TL.rebuild(s); await LV.ready();
+  const levelIn = (tab, st = s) => LV.viewFor(st, tab).level;
+  eq("no level of its own → the startup level", levelIn(A), MILD);
+  LV.setOwnLevel(s, A, STRICT);
+  eq("a choice counts in that tab only", [levelIn(A), levelIn(B), s.level], [STRICT, MILD, MILD]);
+  const CDN = { ...UNLISTED, url: "https://cdn.unlisted-3p.example/x.js" }, CDN_TOP = { ...CDN, initiator: `https://${TOP}` };   // allowed at 4, blocked at 5
+  TL.assign(s, A, LOCKED);
+  eq("the site lock (4) wins in a level-5 tab", outcome(s, CDN_TOP, A), "allow");
+  eq("…and the tab's level counts at once on the next site, before the band is updated", outcome(s, CDN, A, "other.example"), "block");
+  TL.assign(s, A, NEWS);
+  eq("…coming back to the locked site, also before the update", outcome(s, CDN_TOP, A), "allow");
+  eq("the rules follow: blocked in tab A, not in tab B", [outcome(s, UNLISTED, A, "other.example"), outcome(s, UNLISTED, B, "other.example")], ["block", null]);
+  ok("a link takes the level along", LV.inherit(A, B) && levelIn(B) === STRICT);
+  LV.setOwnLevel(s, A, ALLOW_ALL); LV.clear(B);
+  ok("Off is not taken along", !LV.inherit(A, B) && levelIn(B) === MILD);
+  const strictStart = stateWith(STRICT, HIGH);
+  eq("an Off tab: nothing is blocked, also with startup level 5", outcome(strictStart, UNLISTED, A, "other.example"), "allow");
+  LV.setOwnLevel(s, A, MILD);
+  eq("choosing the startup level = no level of its own", LV.ownLevelOf(A), null);
+  LV.setOwnLevel(s, A, SMART); _tabs = [{ id: A, url: NEWS }, { id: OLD, url: NEWS }];
+  await LV.keepOpenTabs(MILD, SMART);
+  const s3 = stateWith(SMART, HIGH);
+  eq("startup level 2 → 3: open tabs keep theirs, a new tab gets 3", [levelIn(A, s3), levelIn(OLD, s3), levelIn(99, s3)], [SMART, MILD, SMART]);
+  eq("a download: highest level among the site's tabs", [(await LV.viewForSite(s3, "www.news.example")).level, (await LV.viewForSite(s3, "elsewhere.example")).level], [SMART, SMART]);
+  LV.move(OLD, B);
+  eq("Chrome replaces a tab: the level moves along", [LV.ownLevelOf(OLD), LV.ownLevelOf(B)], [null, MILD]);
+  LV.setOwnLevel(s3, -1, STRICT); LV.setOwnLevel(s3, A, 9);
+  eq("guard: no tab or no level → ignored", [LV.ownLevelOf(-1), LV.ownLevelOf(A)], [null, null]);
+  for (let i = 0; i < C.TAB_LEVELS_MAX + 10; i++) LV.setOwnLevel(s, 5000 + i, STRICT);
+  ok("guard: the list stays bounded", Object.keys(_stored[C.SESSION_KEY.TAB_LEVELS]).length <= C.TAB_LEVELS_MAX);
+  LV.clearAll(); await Promise.resolve();
+  eq("reset: every tab follows the startup level", LV.anyProtected(), false);
 }
 
 console.log(failed ? `test-tab-band: ${failed} FAILED` : "test-tab-band: ALL PASS");

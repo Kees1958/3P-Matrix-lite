@@ -126,6 +126,7 @@
     const OPACITY_ANCESTORS_MAX = 20;
     const CARD_SELECTOR = 'input[autocomplete^="cc-"], input[name*="cardnumber" i], input[name*="card_number" i], input[id*="cardnumber" i], input[name*="ccnum" i], input[name*="cvc" i], input[name*="cvv" i]';
     const CREDENTIAL_SELECTOR = 'input[type="password"], ' + CARD_SELECTOR;
+    const OFF_FLAG = '__3pmTabOff';        // security/tab-level.js: this tab is set to Off
     const BLUR_ATTEMPTS_MAX = 20;          // guard: bounded — a page endlessly refocusing is not fought forever
     // How long a low-opacity moment must hold before it is treated as a deliberate hide rather than a legitimate
     // fade-in/slide-in transition still in flight. Short enough that a real attack (which keeps the field hidden
@@ -153,7 +154,7 @@
     }
 
     window.addEventListener('focusin', (e) => {
-        if (attemptsLeft <= 0) return;
+        if (attemptsLeft <= 0 || globalThis[OFF_FLAG]) return;
         const el = e.target;
         if (!el || typeof el.matches !== 'function' || !el.matches(CREDENTIAL_SELECTOR)) return;
         const firstRead = effectiveOpacity(el);

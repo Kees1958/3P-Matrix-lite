@@ -266,7 +266,7 @@ try {
   // The ordinary site warning would interrupt these flows (test hosts score as unknown sites): off here.
   // 5.1.3: the suspicious-site warning has no switch of its own any more (part of Scam protection, which these
   // cases need); it stays on — opening a test page directly (no other site sent it) has not triggered it.
-  await send({ type: M.MSG_SET_LEVEL, level: C.LEVEL.SMART });
+  await send({ type: M.MSG_SET_STARTUP_LEVEL, level: C.LEVEL.SMART });
   await sleep(APPLY_SETTLE_MS);
 
   // 5.2.1 — the "popup blocked" notice sits in a CLOSED shadow root: found through the DevTools DOM with pierce.

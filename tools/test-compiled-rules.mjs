@@ -76,7 +76,7 @@ let failed = 0;
 function ok(name, cond, detail = "") { console.log(`${cond ? "      PASS" : "      FAIL"} ${name}${cond ? "" : "  " + detail}`); if (!cond) failed++; }
 
 const state = S.defaultState();
-state.level = C.LEVEL.SMART;
+state.level = state.startupLevel = C.LEVEL.SMART;
 state.safeZone.tlds = SAFER_TLDS_OF_REPORT.slice();
 const req = Object.freeze({ url: `https://${SCENARIO.scriptHost}${SCRIPT_PATH}`, type: "script", initiator: `https://${SCENARIO.pageHost}`, tabId: SCENARIO.tabId });
 const BLOCK = C.MATRIX_ACTION.BLOCK;

@@ -96,7 +96,7 @@ export async function popupModel(state, tabId, url, view = DEFAULT_MATRIX_VIEW) 
     site: p ? registeredDomain(host) : "",
     scorable: !!p,
     inSafeZone: !!p && state.safeZone.tlds.includes(tldOf(host)),
-    level, sessionLevel: state.level, startupLevel: state.startupLevel,
+    level, tabLevel: state.level, startupLevel: state.startupLevel,   // next version: `state` is the tab's view (core/tab-levels.js)
     lockedLevel: p ? lockedLevelOf(state, host) : null,
     levelInfo: LEVEL_INFO,
     saferRegionsRelevant: saferRegionsApply(level),   // safer-regions panel + IN/OUTSIDE label shown
@@ -135,8 +135,8 @@ export function rulesModel(state, edits, errors = []) {
 
 // 4.7.0 — the Protections panel (ui/protections.html, a full tab: no "current site" exists there,
 // unlike the popup) replaces ui/options.html. It needs the protections list too, so this model now
-// carries it as well — the SAME protectionGroups()/protectionCounts() the popup uses, at the global
-// state.level (there is no site to score a level FOR on this page).
+// carries it as well — the SAME protectionGroups()/protectionCounts() the popup uses, at the
+// startup level (there is no tab or site to score a level FOR on this page).
 export function optionsModel(state) {
   return {
     level: state.level,

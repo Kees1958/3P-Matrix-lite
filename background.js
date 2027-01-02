@@ -6,8 +6,8 @@
 //
 // Lifecycle
 //   install          → default state, compute safer regions, apply
-//   update / reload  → load state, level = startupLevel, recompute safer regions, apply
-//   browser startup  → level = startupLevel, apply; VirusTotal-key nudge (warnRiskyDownloads) when due
+//   update / reload  → load state, recompute safer regions, apply
+//   browser startup  → apply (every tab at the startup level: tab levels end with the browser session); VirusTotal-key nudge (warnRiskyDownloads) when due
 //   every SW start   → download guard init (sweep alarm, DownloadSentinel list refresh) — idempotent;
 //                      tab band rebuilt from the open tabs (the in-memory assignment is lost on a restart)
 //
@@ -33,7 +33,7 @@
 // under withStateLock() so two messages can never interleave.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { LEVEL_INFO, LOG_PREFIX, SEVERITY, MATRIX_ACTION, MATRIX_VIEW, COLUMN_KEYS, ANY_DEST, ANY_COLUMN, RULE_LEVELS,
+import { LEVEL, LEVEL_INFO, LOG_PREFIX, SEVERITY, MATRIX_ACTION, MATRIX_VIEW, COLUMN_KEYS, ANY_DEST, ANY_COLUMN, RULE_LEVELS,
          RULES_IMPORT_MAX_BYTES, WARNING_PAGE, WARNING_TARGET_PARAM, WARNING_REASON_PARAM, WARNING_REFERRER_PARAM,
          CHROME_BLOCKED_BY_CLIENT_ERROR, CHROME_NEW_TAB_URL, DOWNLOAD_WARNING_PAGE, DOWNLOAD_BLOCKED_PAGE, DOWNLOAD_ID_PARAM,
          DECIMAL_RADIX, RT, TAMPER_WARNING_PAGE, TAMPER_WARNING_ID_PARAM, REDIRECT_CHAIN } from "./data/constants.js";
@@ -49,7 +49,7 @@ import { computeSaferRegions, editSaferRegions } from "./core/safer-regions.js";
 import { scoreLocal, warningView } from "./core/site-scorer.js";
 import { userOs } from "./core/user-os.js";
 import { popupModel, rulesModel, optionsModel } from "./core/view-models.js";
-import { toggleLock, parseAllowListText, replaceAllowList, addToAllowList } from "./core/site-locks.js";
+import { isLocked, toggleLock, parseAllowListText, replaceAllowList, addToAllowList } from "./core/site-locks.js";
 import { clickEdit, saveScope, revertScope, editsToReach, saveAll } from "./core/matrix-model.js";   // 6.0.0 — the popup matrix
 import { loadEdits, saveEdits } from "./core/temp-store.js";
 import { parseRules, cleanRules } from "./core/rule-text.js";
@@ -67,11 +67,12 @@ import * as BrowserUpdate from "./core/browser-update.js";           // 4.7.0 �
 import * as Recorder from "./core/recorder.js";                  // 6.0.0 — records a tab once its popup opened
 import * as TabSites from "./core/tab-sites.js";
 import * as TabLocks from "./core/tab-locks.js";
+import * as TabLevels from "./core/tab-levels.js";               // next version: the level belongs to the tab
 import * as Downloads from "./core/download-guard.js";
 import * as Exfil from "./core/exfil-guard.js";                 // 4.6.0 — exfiltration block → site warning
 import { leaveSite } from "./core/leave-site.js";               // 4.6.0 — "Go back" that leaves the site
 import { passwordFormDecision, fakeWindowDecision } from "./core/password-form.js"; // 4.6.0 warnPasswordForms; 4.7.0 blockFakeSignInWindow
-import { applyDownloadSettings, setVtKey, dismissVtKeyPrompt, silenceDownloadKind } from "./core/download-settings.js";
+import { downloadSiteHost, applyDownloadSettings, setVtKey, dismissVtKeyPrompt, silenceDownloadKind } from "./core/download-settings.js";
 import { toSettingsFile, fromSettingsFile, summarize } from "./data/settings-io.js";
 import * as Tamper from "./core/tamper-guard.js";                 // 5.1.0 — Tamper Guard decisions
 Tamper.setMarkSink(Badge.setTamperRating);                        // 5.1.3 — the page's tamper rating on the badge ("?" / "!")
@@ -87,9 +88,24 @@ async function commit(state) {
   await TabLocks.rebuild(saved);                        // locks/level may have changed: re-assign every open tab first
   await applyState(saved);
   Recorder.forgetBlocked();                             // 6.0.0: the rules may have changed — old blocks are no sign of another extension
-  Badge.setLevelIcon(saved.level);
-  await refreshActiveTabIcon(saved);
+  Badge.setLevelIcon(saved.startupLevel);               // tabs without a level of their own
+  await refreshTabIcons(saved);
   return saved;
+}
+
+// Next version: the saved state as tab `tabId` sees it — `level` is that tab's own level, else the startup level
+// (core/tab-levels.js). Every check that belongs to a tab gets this one; changes go through mutate(), never through a view.
+async function stateOfTab(tabId) {
+  const [state] = await Promise.all([loadState(), TabLevels.ready()]);
+  return TabLevels.viewFor(state, tabId);
+}
+function stateOfSender(sender) { return stateOfTab(sender && sender.tab ? sender.tab.id : undefined); }
+function viewOf(state, msg) { return TabLevels.viewFor(state, msg.tabId); }   // the popup names its tab
+// A download has no tab: the level of the page it came from.
+async function stateOfDownload(item) { return TabLevels.viewForSite(await loadState(), item ? downloadSiteHost(item) : ""); }
+async function stateOfDownloadId(downloadId) {
+  const [item] = await chrome.downloads.search({ id: downloadId }).catch(() => []);
+  return stateOfDownload(item);
 }
 
 function mutate(change) {
@@ -114,20 +130,23 @@ function mutateRules(change) {
   });
 }
 
-async function refreshActiveTabIcon(state) {
+// The icon of the tab in front and of every tab with a level of its own (Chrome forgets a tab's icon at each page start).
+async function refreshTabIcons(state) {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    const p = tab && parseHttpUrl(tab.url || "");
-    if (tab && p) Badge.setLevelIcon(effectiveLevel(state, p.host), tab.id);
-  } catch { /* no window yet at browser start — global icon is enough */ }
+    for (const tab of await chrome.tabs.query({})) {
+      if (tab.active || TabLevels.ownLevelOf(tab.id) !== null) showTabIcon(state, tab.id, tab.url);
+    }
+  } catch { /* no window yet at browser start — the global icon is enough */ }
+}
+function showTabIcon(state, tabId, url) {
+  const p = parseHttpUrl(url || "");
+  Badge.setLevelIcon(effectiveLevel(TabLevels.viewFor(state, tabId), p ? p.host : ""), tabId);
 }
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 chrome.runtime.onInstalled.addListener((details) => {
   withStateLock(async () => {
     const state = details.reason === "install" ? defaultState() : await loadState();
-    state.level = state.startupLevel;
-    state.prevLevel = state.startupLevel;
     // Every reason (install, update, reload): the list depends on code (base TLDs, auto-add
     // scope, country data) — 0.2.4 moves users of the removed slider to the fixed Continent scope.
     state.safeZone.tlds = await computeSaferRegions(state.safeZone);
@@ -138,8 +157,6 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.runtime.onStartup.addListener(() => {
   withStateLock(async () => {
     const state = await loadState();
-    state.level = state.startupLevel;
-    state.prevLevel = state.startupLevel;
     return commit(state);
   }).then((state) => Downloads.offerVtKey(state))      // real browser start only — a SW restart never re-nudges
     .catch((e) => console.error(LOG_PREFIX, "onStartup:", e));
@@ -150,8 +167,18 @@ BrowserUpdate.init();                                    // 4.7.0 — daily alar
 
 // Tab band (4.4.5): a tab joined, left or closed its site lock's band → re-apply only the session rules.
 function syncTabBand(tabId, url) {
-  loadState().then((state) => (TabLocks.assign(state, tabId, url) ? applySessionRules(state) : null))
+  return loadState().then((state) => (TabLocks.assign(state, tabId, url) ? applySessionRules(state) : null))
     .catch((e) => console.error(LOG_PREFIX, "tab band:", e));
+}
+
+// Next version: page scripts are registered per website, so a tab at level 1 is told that its page checks are off
+// (security/tab-level.js) — every frame, at every page start. A site locked at 1 has no page scripts at all.
+function tellTabOff(details) {
+  stateOfTab(details.tabId).then((state) => {
+    if (state.level !== LEVEL.ALLOW_ALL || TabLocks.levelOf(details.tabId) !== null) return null;   // a site lock wins
+    return chrome.tabs.sendMessage(details.tabId, { type: M.MSG_TAB_OFF }, { frameId: details.frameId })
+      .catch(() => { /* no page checks in this frame, or it is gone */ });
+  }).catch((e) => console.error(LOG_PREFIX, "tab off:", e));
 }
 
 // 6.2.0 — ask the OS once at start (core/user-os.js): the download check's file type × OS sign needs it.
@@ -171,31 +198,37 @@ chrome.webRequest.onBeforeRequest.addListener((details) => {
   RedirectChain.onMainFrameRequest(details);            // next version: one hop of the chain (memory only)
   syncTabBand(details.tabId, details.url);              // before the page creates its frames
   const mayBeXss = XssLink.mayBeXssLink(details);
-  loadState().then(async (state) => {
+  stateOfTab(details.tabId).then(async (state) => {
     const xssWarned = mayBeXss ? await XssLink.onXssLinkRequest(details, state) : false;
     await Guard.checkNavigation(details, state, !xssWarned);   // main_frame: frameId 0
   }).catch((e) => console.error(LOG_PREFIX, "navigation check:", e));
 }, { urls: ["<all_urls>"], types: ["main_frame"] });
 
+// Next version: a link opened a new tab — it takes over the level of the tab it came from (never Off).
+chrome.webNavigation.onCreatedNavigationTarget.addListener((details) => {
+  TabLevels.ready().then(() => (TabLevels.inherit(details.sourceTabId, details.tabId) ? loadState().then(applySessionRules) : null))
+    .catch((e) => console.error(LOG_PREFIX, "level of a new tab:", e));
+});
+
 chrome.webNavigation.onCommitted.addListener((details) => {
-  if (details.frameId !== 0) return;
-  syncTabBand(details.tabId, details.url);              // final URL, after redirects
+  if (details.frameId !== 0) { tellTabOff(details); return; }
+  syncTabBand(details.tabId, details.url).then(() => tellTabOff(details));   // final URL, after redirects
   Badge.resetPage(details.tabId);                       // 5.1.3: the tamper mark belongs to the page
   const p = parseHttpUrl(details.url);
   TabSites.setTopHost(details.tabId, p ? p.host : "");
   Tamper.onCommitted(details.tabId, details.url);       // 5.1.0 — a tracked tab's new page (cooldown or standby)
   const initiator = RedirectChain.initiatorOf(details.tabId);   // next version: Chrome's commit event does not say it
   const chainSites = RedirectChain.onTopCommitted(details);   // next version: sites the tab passed to get here
+  stateOfTab(details.tabId).then((state) => showTabIcon(state, details.tabId, details.url))
+    .catch((e) => console.error(LOG_PREFIX, "tab icon:", e));
   if (!p) return;
   Badge.clearRiskIfOtherSite(details.tabId, registeredDomain(p.host));
   // Next version: a long redirect chain is known only now (Chrome marks a script redirect at commit) — the page is
   // checked once more with it as a signal. Below the line nothing changes; at or past it the warning opens.
   if (chainSites >= REDIRECT_CHAIN.MIN_SITES) {
-    loadState().then((state) => Guard.checkNavigation(details, state, true, { redirectSites: chainSites, initiator }))
+    stateOfTab(details.tabId).then((state) => Guard.checkNavigation(details, state, true, { redirectSites: chainSites, initiator }))
       .catch((e) => console.error(LOG_PREFIX, "redirect-chain check:", e));
   }
-  loadState().then((state) => Badge.setLevelIcon(effectiveLevel(state, p.host), details.tabId))
-    .catch((e) => console.error(LOG_PREFIX, "tab icon:", e));
 });
 
 // 5.1.3 — the exfiltration warning only: a request to one of the exfiltration channels' hosts that was blocked (by
@@ -224,18 +257,18 @@ try {
 // Referer header) exists on webRequest events, not on webNavigation, hence this separate listener. Non-blocking:
 // the real page is not held (as warnSuspiciousSites), the tab races to the warning instead.
 chrome.webRequest.onBeforeRequest.addListener((details) => {
-  loadState().then((state) => DeviceCode.onDeviceCodeRequest(details, state))
+  stateOfTab(details.tabId).then((state) => DeviceCode.onDeviceCodeRequest(details, state))
     .catch((e) => console.error(LOG_PREFIX, "device-code check:", e));
 }, { urls: [...DEVICE_CODE_URL_PATTERNS], types: ["main_frame"] });
 
 // ── Downloads (warnRiskyDownloads) — the guard decides per download whether it is active ────────────────
 chrome.downloads.onCreated.addListener((item) => {
-  loadState().then((state) => Downloads.onCreated(item, state))
+  stateOfDownload(item).then((state) => Downloads.onCreated(item, state))
     .catch((e) => console.error(LOG_PREFIX, "download created:", e));
 });
 
 chrome.downloads.onChanged.addListener((delta) => {
-  loadState().then((state) => Downloads.onChanged(delta, state))
+  stateOfDownloadId(delta.id).then((state) => Downloads.onChanged(delta, state))
     .catch((e) => console.error(LOG_PREFIX, "download changed:", e));
 });
 
@@ -247,8 +280,11 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 
 // A tab swapped for another one (prerender, instant navigation): the old id is gone, the new one is re-read.
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
-  releaseBand(removedTabId);
-  chrome.tabs.get(addedTabId).then((tab) => syncTabBand(addedTabId, tab.url || tab.pendingUrl))
+  TabLevels.ready().then(() => {
+    releaseBand(removedTabId);
+    // the same tab for the user: its level goes along
+    return TabLevels.move(removedTabId, addedTabId) ? loadState().then(applySessionRules) : null;
+  }).then(() => chrome.tabs.get(addedTabId)).then((tab) => syncTabBand(addedTabId, tab.url || tab.pendingUrl))
     .catch(() => { /* gone already */ });
 });
 
@@ -257,6 +293,7 @@ function releaseBand(tabId) {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  TabLevels.ready().then(() => TabLevels.clear(tabId));
   releaseBand(tabId);
   Badge.releaseTab(tabId);
   Guard.releaseTab(tabId);
@@ -335,7 +372,9 @@ function tamperWarningId(sender) {
 // ── Popup helpers (6.0.0) ────────────────────────────────────────────────────
 // The popup model for a popup message ({ tabId, url, view }). workerVersion: the version THIS service worker started
 // with — ui/stale-worker.js reloads the extension when the manifest on disk differs (owner 2026-12-04).
-async function popup(msg, state) {
+async function popup(msg, savedState) {
+  await TabLevels.ready();
+  const state = viewOf(savedState, msg);
   return { ...(await popupModel(state, msg.tabId, msg.url, msg.view)), workerVersion: chrome.runtime.getManifest().version };
 }
 
@@ -357,27 +396,38 @@ const HANDLERS = {
   // 5.1.3 — the popup's "Details" (extension pages only: the message gate refuses content scripts)
   [M.MSG_SHOW_TAMPER_DETAILS]: async (msg) => Tamper.showDetails(requireTabId(msg)),
 
+  // Next version (owner 2027-01-02): the level of this tab only, until it is closed.
   [M.MSG_SET_LEVEL]: async (msg) => {
     const level = parseLevel(msg.level);
     if (level === null) throw new Error("bad level");
-    const { state } = await mutate((s) => { if (s.level !== level) { s.prevLevel = s.level; s.level = level; } });
+    const tabId = requireTabId(msg);
+    await TabLevels.ready();
+    const { state } = await mutate((s) => { TabLevels.setOwnLevel(s, tabId, level); });
     return popup(msg, state);
   },
 
+  // "New tabs": counts for tabs opened from now on and after a browser start; open tabs keep the level they have.
   [M.MSG_SET_STARTUP_LEVEL]: async (msg) => {
     const level = parseLevel(msg.level);
     if (level === null) throw new Error("bad level");
-    const { state } = await mutate((s) => { s.startupLevel = level; });
+    const { state } = await mutate(async (s) => {
+      await TabLevels.keepOpenTabs(s.startupLevel, level);
+      s.startupLevel = level;
+    });
     return popup(msg, state);
   },
 
-  // Lock: pin the CURRENT session level to the site, then restore the session
-  // level the user had before moving the slider (3P-Matrix-lite behaviour).
+  // Lock: the site gets the level of this tab; the tab itself goes back to the startup level. Unlock: the lock goes.
   [M.MSG_TOGGLE_LOCK]: async (msg) => {
     const p = parseHttpUrl(msg.url || "");
     if (!p) throw new Error("not a lockable page");
     const site = registeredDomain(p.host);
-    const { state } = await mutate((s) => toggleLock(s, site));
+    await TabLevels.ready();
+    const { state } = await mutate((s) => {
+      const locking = !isLocked(s, site);
+      toggleLock(s, site, viewOf(s, msg).level);
+      if (locking) TabLevels.clear(msg.tabId);
+    });
     return popup(msg, state);
   },
 
@@ -407,7 +457,7 @@ const HANDLERS = {
     const mode = parseContentMode(msg.mode);
     if (mode === null) throw new Error("bad content mode");
     const p = parseHttpUrl(msg.url || "");
-    const { state } = await mutate((s) => { s.contentModes[p ? effectiveLevel(s, p.host) : s.level] = mode; });
+    const { state } = await mutate((s) => { s.contentModes[effectiveLevel(viewOf(s, msg), p ? p.host : "")] = mode; });
     return popup(msg, state);
   },
 
@@ -419,7 +469,7 @@ const HANDLERS = {
     if (dest === ANY_DEST ? first : !isValidHost(dest) || (registeredDomain(dest) === site) !== first) throw new Error("bad destination");
     if (msg.column !== ANY_COLUMN && !COLUMN_KEYS.includes(msg.column)) throw new Error("bad column");
     const { state } = await mutateRules((s, edits) => {
-      const level = effectiveLevel(s, parseHttpUrl(msg.url).host);
+      const level = effectiveLevel(viewOf(s, msg), parseHttpUrl(msg.url).host);
       if (!RULE_LEVELS.includes(level)) throw new Error("no rules at level 1");
       return clickEdit(s.matrixRules, edits, { level, scope: site, dest, column: msg.column }, msg.action);
     });
@@ -475,7 +525,7 @@ const HANDLERS = {
   [M.MSG_RELOAD_TAB]: async (msg) => { await chrome.tabs.reload(requireTabId(msg)); return true; },
 
   [M.MSG_EVALUATE_SITE]: async (msg, sender) => {
-    const state = await loadState();
+    const state = await stateOfSender(sender);
     // 6.2.0: re-scored with the context the warning was decided with (level, chat/webmail origin, redirect chain).
     const target = warningTarget(msg, sender);
     const tp = parseHttpUrl(target);
@@ -532,7 +582,7 @@ const HANDLERS = {
   // ── Password-field warnings (page from the sender only, C28) ──
   // 5.1.3 (issue 3): a warning decision is also recorded as a tamper finding (core/tamper-guard.js recordOwnWarning).
   [M.MSG_CHECK_PASSWORD_FORM]: async (msg, sender) => {
-    const state = await loadState();
+    const state = await stateOfSender(sender);
     const decision = passwordFormDecision(state, senderFrameUrl(sender), String(msg.actionUrl || ""));
     if (decision.warn) Tamper.recordOwnWarning(state, PROTECTION_KEY.WARN_PASSWORD_FORMS, sender, [decision.destHost]);
     return decision;
@@ -541,7 +591,7 @@ const HANDLERS = {
   // 4.7.0 — blockFakeSignInWindow (Browser-in-the-Browser). 5.0.6: on a hit the service worker opens
   // the red warning page itself (C47 — an in-page dialog could be removed by the page); the reply only says so.
   [M.MSG_CHECK_FAKE_WINDOW]: async (msg, sender) => {
-    const state = await loadState();
+    const state = await stateOfSender(sender);
     const decision = fakeWindowDecision(state, senderFrameUrl(sender), String(msg.shownText || ""));
     if (!decision.warn) return { warned: false };
     Tamper.recordOwnWarning(state, PROTECTION_KEY.BLOCK_FAKE_SIGNIN_WINDOW, sender, [decision.shownHost]);   // issue 3
@@ -561,7 +611,7 @@ const HANDLERS = {
   // 5.1.3 (issue 3): the payment skimmer is also a tamper finding — recorded before the warning page replaces the page
   // (and after "Continue once", when the block stays but no warning opens). Other kinds have no tamper rule (no-op).
   [M.MSG_PAGE_SCAM_BLOCKED]: async (msg, sender) => {
-    const state = await loadState();
+    const state = await stateOfSender(sender);
     const kind = String(msg.kind || "");
     const key = PageScam.protectionForKind(kind);
     if (key) Tamper.recordOwnWarning(state, key, sender);
@@ -569,9 +619,12 @@ const HANDLERS = {
   },
 
   // Next version — the page saw 12–24 short words pasted or entered; the SW decides (BIP-39 list) and warns (C28: sender).
-  [M.MSG_CHECK_RECOVERY_PHRASE]: async (msg, sender) => onCheckRecoveryPhrase(await loadState(), msg, sender),
+  [M.MSG_CHECK_RECOVERY_PHRASE]: async (msg, sender) => onCheckRecoveryPhrase(await stateOfSender(sender), msg, sender),
   // Next version — a paste into a message box that could be a card number, key or ID number; the SW decides and warns.
-  [M.MSG_CHECK_SENSITIVE_PASTE]: async (msg, sender) => onCheckSensitivePaste(await loadState(), msg, sender),
+  // Next version: only wakes this worker, and reads what the next page needs, so a new tab has its level in time.
+  [M.MSG_WAKE]: async () => { await Promise.all([loadState(), TabLevels.ready()]); return true; },
+
+  [M.MSG_CHECK_SENSITIVE_PASTE]: async (msg, sender) => onCheckSensitivePaste(await stateOfSender(sender), msg, sender),
 
   // 5.2.1 — a frame blocked a dialog (security/scam-guard-bridge.js, dialog notice): the "popup blocked" notice is
   // shown in the TOP page of the same tab (frame 0) — tab from the sender only (C28); the message carries no data.
@@ -583,9 +636,9 @@ const HANDLERS = {
   },
 
   // ── Tamper Guard (5.1.0) — content scripts report; core/tamper-guard.js decides from the sender (C28) ──
-  [M.MSG_TAMPER_HELLO]:   async (msg, sender) => Tamper.onHello(await loadState(), sender),
-  [M.MSG_TAMPER_SIGNALS]: async (msg, sender) => Tamper.onSignals(await loadState(), msg, sender),
-  [M.MSG_TAMPER_REPORT]:  async (msg, sender) => Tamper.onReport(await loadState(), msg, sender),
+  [M.MSG_TAMPER_HELLO]:   async (msg, sender) => Tamper.onHello(await stateOfSender(sender), sender),
+  [M.MSG_TAMPER_SIGNALS]: async (msg, sender) => Tamper.onSignals(await stateOfSender(sender), msg, sender),
+  [M.MSG_TAMPER_REPORT]:  async (msg, sender) => Tamper.onReport(await stateOfSender(sender), msg, sender),
 
   [M.MSG_GET_TAMPER_WARNING]: async (msg, sender) => TamperWarnings.warningModel(tamperWarningId(sender)),
 
@@ -607,7 +660,10 @@ const HANDLERS = {
   [M.MSG_GET_BROWSER_UPDATE]: async () => BrowserUpdate.popupBand(),
 
   // ── Download protection (warnRiskyDownloads) ──
-  [M.MSG_GET_DOWNLOAD_CHECK]: async (msg, sender) => Downloads.pageModel(downloadTarget(sender), await loadState()),
+  [M.MSG_GET_DOWNLOAD_CHECK]: async (msg, sender) => {
+    const id = downloadTarget(sender);
+    return Downloads.pageModel(id, await stateOfDownloadId(id));
+  },
 
   [M.MSG_DISMISS_DOWNLOAD]: async (msg, sender) => {
     const id = downloadTarget(sender);
@@ -625,11 +681,11 @@ const HANDLERS = {
     if (msg.action === M.BLOCKED_DOWNLOAD_ACTION.ALWAYS_ALLOW) {               // 5.1.3: allow list, then as "Download anyway"
       const host = Downloads.allowHostFor(id);
       if (!host) throw new Error("no site to allow");
-      const { state } = await mutate((s) => addToAllowList(s, ALLOW_CATEGORY.DOWNLOAD, host));
-      await Downloads.blockedAction(id, M.BLOCKED_DOWNLOAD_ACTION.DOWNLOAD_ANYWAY, state);
+      await mutate((s) => addToAllowList(s, ALLOW_CATEGORY.DOWNLOAD, host));
+      await Downloads.blockedAction(id, M.BLOCKED_DOWNLOAD_ACTION.DOWNLOAD_ANYWAY, await stateOfDownloadId(id));
       return true;
     }
-    await Downloads.blockedAction(id, msg.action, await loadState());
+    await Downloads.blockedAction(id, msg.action, await stateOfDownloadId(id));
     return true;
   },
 
@@ -684,7 +740,9 @@ const HANDLERS = {
     const incoming = fromSettingsFile(msg.settings);                 // throws on a foreign file
     const { state } = await mutate(async (s) => {
       const keepVtKey = s.downloads.vtApiKey;                        // 4.4.1: only used when the file has none
-      Object.assign(s, normalizeState(incoming));
+      const wanted = normalizeState(incoming);
+      await TabLevels.keepOpenTabs(s.startupLevel, wanted.startupLevel);   // as for MSG_SET_STARTUP_LEVEL
+      Object.assign(s, wanted);
       // The file carries the key since 4.4.1 (normalizeState drops an invalid one). An older file — or one
       // saved before a key was set — must not clear the key this browser already has.
       if (!s.downloads.vtApiKey) s.downloads.vtApiKey = keepVtKey;
@@ -696,6 +754,8 @@ const HANDLERS = {
   [M.MSG_RESET_SETTINGS]: async () => {
     const { state } = await mutate(async (s) => {
       Object.assign(s, defaultState());
+      await TabLevels.ready();
+      TabLevels.clearAll();
       s.safeZone.tlds = await computeSaferRegions(s.safeZone);
     });
     return optionsModel(state);

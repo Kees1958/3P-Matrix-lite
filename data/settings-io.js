@@ -83,7 +83,7 @@ export function fromSettingsFile(obj) {
   for (const key of (s.protections && Array.isArray(s.protections.disabled)) ? s.protections.disabled : []) disabled[key] = true;
   const z = s.saferRegions || {};
   return {
-    level: s.startupLevel, prevLevel: s.startupLevel, startupLevel: s.startupLevel,
+    startupLevel: s.startupLevel,
     siteLocks, siteLocksOrder: order,
     disabledProtections: disabled,
     safeZone: { manualTlds: z.addedTlds, excludedTlds: z.removedTlds, tlds: z.activeTlds },

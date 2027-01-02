@@ -155,7 +155,7 @@ try {
   await sleep(SW_SETTLE_MS);
   const ctl = await ctx.newPage(); await ctl.goto(`chrome-extension://${extId}/ui/protections.html`);
   const send = (msg) => ctl.evaluate((m) => chrome.runtime.sendMessage(m), msg);
-  await send({ type: M.MSG_SET_LEVEL, level: C.LEVEL.MILD });
+  await send({ type: M.MSG_SET_STARTUP_LEVEL, level: C.LEVEL.MILD });
   await sleep(APPLY_SETTLE_MS);
 
   // ── E3: only the tamper protection's registrations reach blank frames ──

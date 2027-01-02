@@ -11,6 +11,10 @@ PERF_4.5.3_chrome_engine_and_proposals.md section 6 and the principles doc, v13.
 
 Warnings about websites and downloads do not change.
 
+**The level belongs to the tab**: a level you choose now counts for that tab only, until you close it, also when you go to another website in it. Other tabs keep their own level. A link that opens in a new tab takes the level along, except level 1 (Off). A locked website always has its own level.
+
+**New tabs**: the number at the top right of the popup (it was called Startup) is the level for new tabs and after a browser start. Changing it leaves open tabs as they are. The toolbar icon shows the level of the tab you are looking at.
+
 ## 6.3.1
 
 **Your own computer**: on sites where access to Bluetooth, USB and similar devices is blocked, contact with a program on your own computer was still refused without asking. Now Chrome asks you there too. Your router, printer and other devices at home stay protected.

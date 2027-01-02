@@ -63,6 +63,7 @@ globalThis.chrome = {
       get: async (key) => ({ [key]: structuredClone(chromeState.local[key]) }),
       set: async (obj) => { Object.assign(chromeState.local, structuredClone(obj)); for (const l of chromeState.listeners) l(Object.fromEntries(Object.keys(obj).map((k) => [k, {}])), "local"); }
     },
+    session: { get: async () => ({}), set: async () => {} },           // next version: tab levels are read before an apply
     onChanged: { addListener: (fn) => chromeState.listeners.push(fn) }
   }
 };
@@ -119,7 +120,7 @@ function fileScopes(regs) {
 }
 function sampleState(level) {
   const s = S.defaultState();
-  s.level = level;
+  s.level = s.startupLevel = level;
   const [lockSite] = Object.keys(data.SuspiciousDomains);   // any real host from shipped data
   s.siteLocks = { [lockSite]: C.LEVEL_MAX }; s.siteLocksOrder = [lockSite];
   return s;
@@ -149,14 +150,14 @@ try { AM = await load("core/apply-manager.js"); } catch (e) { didNotRun(`cannot 
 // ── P3: state snapshot ────────────────────────────────────────────────────────
 {
   const a = await S.loadState();
-  a.level = C.LEVEL_MIN;                                     // a caller changes ITS copy …
+  a.startupLevel = C.LEVEL_MIN;                                     // a caller changes ITS copy …
   const b = await S.loadState();
   ok("P3: loadState() hands out private copies (a caller's change never reaches the snapshot)", b.level !== C.LEVEL_MIN || S.defaultState().level === C.LEVEL_MIN);
-  b.level = C.LEVEL_MAX;
+  b.startupLevel = C.LEVEL_MAX;
   await S.saveState(b);
   ok("P3: saveState() → the next load sees the new value", (await S.loadState()).level === C.LEVEL_MAX);
   const raw = structuredClone(chromeState.local[C.STORAGE_KEY_STATE]);
-  raw.level = C.LEVEL_MIN;
+  raw.startupLevel = C.LEVEL_MIN;
   chromeState.local[C.STORAGE_KEY_STATE] = raw;              // a write by another writer …
   for (const l of chromeState.listeners) l({ [C.STORAGE_KEY_STATE]: {} }, C.STORAGE_AREA_LOCAL);   // … announced by Chrome
   ok("P3: a storage change drops the snapshot → the next load reads the other writer's value", (await S.loadState()).level === C.LEVEL_MIN);

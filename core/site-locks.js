@@ -7,9 +7,8 @@
 //   isLocked(state, site)              — site has a lock (any level)
 //   lockSite(state, site, level)       — add/replace a lock; FIFO eviction at SITE_LOCKS_CAP
 //   unlockSite(state, site)            — remove a lock (no-op when absent)
-//   toggleLock(state, site)            — popup lock button: unlock, or pin the CURRENT session level
-//                                        to the site and restore the previous session level
-//                                        (3P-Matrix-lite behaviour)
+//   toggleLock(state, site, level)     — popup lock button: unlock, or lock the site at `level` (the tab's level; the
+//                                        caller puts the tab itself back to the startup level)
 //   allowListSites(state)              — sites locked at LEVEL.ALLOW_ALL, in lock order
 //   parseAllowListText(text)           — 5.1.3: the allow-list textarea ("Category: domain" per line, a bare
 //                                        domain = All) → { entries: {category → domains[]}, errors: lines[] }
@@ -49,10 +48,9 @@ export function unlockSite(state, site) {
   state.siteLocksOrder = state.siteLocksOrder.filter((s) => s !== site);
 }
 
-export function toggleLock(state, site) {
+export function toggleLock(state, site, level) {
   if (isLocked(state, site)) { unlockSite(state, site); return; }
-  lockSite(state, site, state.level);
-  state.level = state.prevLevel;
+  lockSite(state, site, level);
 }
 
 export function allowListSites(state) {

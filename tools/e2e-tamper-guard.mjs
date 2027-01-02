@@ -216,7 +216,7 @@ try {
   // The ordinary site warning would interrupt these flows (test hosts score as unknown sites): off here.
   // 5.1.3: the suspicious-site warning has no switch of its own any more (part of Scam protection, which these
   // cases need); it stays on — opening a test page directly (no other site sent it) has not triggered it.
-  await send({ type: M.MSG_SET_LEVEL, level: C.LEVEL.MILD });
+  await send({ type: M.MSG_SET_STARTUP_LEVEL, level: C.LEVEL.MILD });
   await sleep(APPLY_SETTLE_MS);
 
   // A warning window is a popup the service worker opens: its page appears in the context; it is found by polling
@@ -534,7 +534,7 @@ try {
   // made-up test hosts' navigation — so the whole Scam protection is off (its warning has no switch of its own).
   await send({ type: M.MSG_SET_PROTECTION, key: P.PROTECTION_KEY.ENABLE_SCAM_PROTECTION, enabled: false });
   await send({ type: M.MSG_SET_PROTECTION, key: P.PROTECTION_KEY.WARN_SUSPICIOUS_LINKS, enabled: false });   // next version: its own switch
-  await send({ type: M.MSG_SET_LEVEL, level: C.LEVEL.HIGH });
+  await send({ type: M.MSG_SET_STARTUP_LEVEL, level: C.LEVEL.HIGH });
   await sleep(APPLY_SETTLE_MS);
   pg = await open(HOST_B, "/article");
   await sleep(ARM_SETTLE_MS);

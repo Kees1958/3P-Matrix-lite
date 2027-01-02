@@ -52,7 +52,7 @@ const WEB  = X.EXFIL_CHANNELS.filter((c) => c.group === X.EXFIL_GROUP.WEB_SERVIC
 
 function stateAt(level, edit = (s) => s) {
   const s = S.defaultState();
-  s.level = level;
+  s.level = s.startupLevel = level;
   return S.normalizeState(edit(s));
 }
 // A request to channel c as a phishing kit sends it (path inside the channel's urlFilter, if any).

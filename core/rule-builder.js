@@ -35,7 +35,7 @@ import {
   MATRIX_RULE_ID_BASE, MATRIX_RULES_MAX, MATRIX_ACTION, ANY_DEST, ANY_COLUMN, ANY_LEVEL, SCOPE_GLOBAL, RULE_LEVELS,
   CONTENT_MODE, COLUMN, TAB_BAND_RULES_MAX, LOG_PREFIX
 } from "../data/constants.js";
-import { ruleGroups, tabBandGroups, highRiskTabGroups, isProtectionActive, isProtectionEnabled, saferRegionsApply, GROUP_KIND, allowSitesOf, effectiveLevel } from "./policy.js";
+import { ruleGroups, tabBandGroups, tabLevelGroups, highRiskTabGroups, isProtectionActive, isProtectionEnabled, saferRegionsApply, GROUP_KIND, allowSitesOf, effectiveLevel } from "./policy.js";
 import { ruleResourceTypes, typesWithout, modeOfLevel } from "./content-mode.js";
 import { registeredDomain, hostDepth } from "../util/domain.js";
 import { ALLOW_CATEGORY } from "../data/allow-categories.js";
@@ -50,17 +50,18 @@ import {
   buildLocalNetworkIpv4Regex, buildLocalNetworkIpv6Regex
 } from "../data/network-data.js";
 
-const ARRAY_KEYS = new Set(["initiatorDomains", "excludedInitiatorDomains", "requestDomains", "excludedRequestDomains"]);
+const ARRAY_KEYS = new Set(["initiatorDomains", "excludedInitiatorDomains", "requestDomains", "excludedRequestDomains", "topDomains", "excludedTopDomains"]);
 
 // ── Scope helpers ────────────────────────────────────────────────────────────
 // Sub-resource rules are scoped by the PAGE that makes the request (initiator).
 function subScope(group) {
-  if (group.kind === GROUP_KIND.TAB) return { tabIds: group.tabIds };       // 4.4.5: everything in these tabs
+  if (group.kind === GROUP_KIND.TAB) return tabPart(group);                 // 4.4.5: everything in these tabs
   if (group.kind === GROUP_KIND.LOCKED) return { initiatorDomains: group.sites };
   return group.sites.length ? { excludedInitiatorDomains: group.sites } : {};
 }
-// Top-level header rules are scoped by the page's OWN domain (request).
+// Top-level header rules are scoped by the page's OWN domain (request); in the tab band by the tab.
 function mainScope(group) {
+  if (group.kind === GROUP_KIND.TAB) return { ...tabPart(group), ...(group.sites.length ? { excludedRequestDomains: group.sites } : {}) };
   if (group.kind === GROUP_KIND.LOCKED) return { requestDomains: group.sites };
   return group.sites.length ? { excludedRequestDomains: group.sites } : {};
 }
@@ -146,7 +147,16 @@ const NOT_OWN_COMPUTER = Object.freeze({ excludedRequestDomains: OWN_COMPUTER_HO
 function staticHighRiskHosts(group) {
   return group.kind === GROUP_KIND.LOCKED
     ? HIGH_RISK_HOSTNAMES.filter((h) => group.sites.includes(h))
-    : group.kind === GROUP_KIND.GLOBAL ? HIGH_RISK_HOSTNAMES.filter((h) => !group.sites.includes(h)) : [];   // never for TAB groups — host-scoped, not tab-scoped
+    : group.highRiskOnly ? [] : HIGH_RISK_HOSTNAMES.filter((h) => !group.sites.includes(h));   // global and tab groups
+}
+// The tabs of a tab group and — next version — the sites in them: a site lock's band only on its sites, a tab's own level
+// not on locked sites (core/policy.js). {} for every other group.
+function tabPart(group) {
+  if (group.kind !== GROUP_KIND.TAB) return {};
+  const part = { tabIds: group.tabIds };
+  if (group.topDomains && group.topDomains.length) part.topDomains = group.topDomains;
+  if (group.excludedTopDomains && group.excludedTopDomains.length) part.excludedTopDomains = group.excludedTopDomains;
+  return part;
 }
 
 // Next version (owner 2026-12-04) — the built-in whitelist on an "on every site" row, at BUILTIN_EXEMPT_LEVELS (2 and 3,
@@ -258,7 +268,7 @@ function protectionRules(state, group, safeTlds) {
       // own domain lists, which would union initiatorDomains back up to the whole lock group.
       rules.push(...EXFIL_CHANNELS.filter((c) => c.group === EXFIL_GROUP.WEB_SERVICES).map((c) =>
         rule(group, HR_LOCAL_ID[c.ruleLocalId], PRIORITY.SECURITY_BLOCK, BLOCK, {
-          initiatorDomains: hrHosts,
+          initiatorDomains: hrHosts, ...tabPart(group),
           requestDomains: [...c.requestDomains], excludedInitiatorDomains: [...c.ownDomains], resourceTypes: [...RT.ALL_SUB],
           ...(c.urlFilter ? { urlFilter: c.urlFilter } : {})
         })));
@@ -271,19 +281,12 @@ function protectionRules(state, group, safeTlds) {
     if (hrHosts.length) {
       for (const b of NET_BLOCKS) {
         if (isProtectionEnabled(state, b.key) && PROTECTION_BY_KEY[b.key].alsoHighRisk)
-          rules.push(rule(group, b.hrId, PRIORITY.SECURITY_BLOCK, BLOCK, cond({ initiatorDomains: hrHosts }, THIRD_PARTY, b.match)));
+          rules.push(rule(group, b.hrId, PRIORITY.SECURITY_BLOCK, BLOCK, cond({ initiatorDomains: hrHosts }, tabPart(group), THIRD_PARTY, b.match)));
       }
     }
   }
   return rules.map((r) => withAllowExclusions(r, allowSitesOf(state, ALLOW_CATEGORY.FIREWALL)));   // 5.1.3: Firewall sites
 }
-
-// 4.7.0 — the ordinary tab band (level-lock) deliberately skips main_frame here (see withMain below):
-// its site is ALSO covered by the dynamic LOCKED group's own requestDomains-scoped main_frame rule, so
-// adding it again here would duplicate the header. The highRiskOnly band has no such locked-group
-// twin — a dynamically-flagged (not statically listed) site is never in any requestDomains condition —
-// so it needs its OWN tabIds-scoped main_frame condition instead of the ordinary mainScope(group).
-function hrMainScope(group) { return group.highRiskOnly ? { tabIds: group.tabIds } : mainScope(group); }
 
 // ── Header rules (blockScpPrivacy/blockScpSecurity, blockRedirectsDialogs, blockWebsockets) ─────────────────────────────────
 function headerRules(state, group, safeTlds) {
@@ -305,13 +308,10 @@ function headerRules(state, group, safeTlds) {
   const pp = [];
   if (on(PROTECTION_KEY.BLOCK_SCP_PRIVACY))  pp.push(PP_VALUE.PRIVACY);
   if (on(PROTECTION_KEY.BLOCK_SCP_SECURITY)) pp.push(PP_VALUE.SECURITY);
-  // Tab band: the top-level page's own headers come from the dynamic locked group (requestDomains),
-  // so the band carries the frame (sub_frame) rules only — a header is never appended twice.
-  // 4.7.0: the highRiskOnly band has no locked-group twin (see hrMainScope above) — it carries main_frame too.
-  const withMain = group.kind !== GROUP_KIND.TAB || group.highRiskOnly;
+  // In a tab: the page's own headers and those of its frames come from two groups (partOfTab() below).
   if (pp.length) {
     const action = appendHeader("Permissions-Policy", pp.join(", "));
-    if (withMain) rules.push(rule(group, ID.HDR_PP_MAIN, PRIORITY.HEADERS, action, cond(hrMainScope(group), outsideSafe, { resourceTypes: ["main_frame"] })));
+    rules.push(rule(group, ID.HDR_PP_MAIN, PRIORITY.HEADERS, action, cond(mainScope(group), outsideSafe, { resourceTypes: ["main_frame"] })));
     rules.push(rule(group, ID.HDR_PP_SUB,  PRIORITY.HEADERS, action, cond(subScope(group),  outsideSafe, { resourceTypes: ["sub_frame"] })));
   }
   // blockRedirectsDialogs: sandbox CSP on FRAMES (levels 4–5 since 5.2.1, owner; was level 3 outside safer regions). 5.1.3 (owner): no longer on the
@@ -328,29 +328,29 @@ function headerRules(state, group, safeTlds) {
   // removed in 4.7.6 — see data/protections.js for why.
   if (on(PROTECTION_KEY.BLOCK_WEBSOCKETS)) {
     const action = appendHeader("Content-Security-Policy", CSP_NO_WS_VALUE);
-    if (withMain) rules.push(rule(group, ID.HDR_CSP_WS_MAIN, PRIORITY.HEADERS, action, cond(hrMainScope(group), outsideSafe, { resourceTypes: ["main_frame"] })));
+    rules.push(rule(group, ID.HDR_CSP_WS_MAIN, PRIORITY.HEADERS, action, cond(mainScope(group), outsideSafe, { resourceTypes: ["main_frame"] })));
     rules.push(rule(group, ID.HDR_CSP_WS_SUB, PRIORITY.HEADERS, action, cond(subScope(group), outsideSafe, { resourceTypes: ["sub_frame"] })));
     // 5.0.5 — and on script responses the page requests (scoped by that page, the requester): a worker takes its
     // CSP from its own script, so this is what reaches a shared worker — Chrome does not show a shared worker's
     // WebSocket to extensions at all (tested), so the network rule (ID.NET_WS) cannot. Ordinary scripts ignore it.
     rules.push(rule(group, ID.HDR_CSP_WS_SCRIPT, PRIORITY.HEADERS, action, cond(subScope(group), outsideSaferInitiators(L, safeTlds), { resourceTypes: ["script"] })));
   }
-  // blockObfuscatedEval (next version): the header that makes Chrome ask the page script. It must go exactly where the
-  // script goes, and that is decided by the address of the page or frame ITSELF (core/script-builder.js) — so the scope is
-  // the request's own domain, for frames too, and the tab band has no such rule. Its allow-list sites are the same.
-  if (group.kind !== GROUP_KIND.TAB && on(PROTECTION_KEY.BLOCK_OBFUSCATED_EVAL)) {
+  // blockObfuscatedEval (next version): the header that makes Chrome ask the page script. This header alone decides where
+  // the check works, so it can differ per tab; the script itself is on every page that could get it (core/script-builder.js
+  // headerDecides) and does nothing without it. Safer regions and the whitelist go by the page or frame ITSELF.
+  if (on(PROTECTION_KEY.BLOCK_OBFUSCATED_EVAL)) {
     rules.push(rule(group, ID.HDR_ASK_BEFORE_CODE, PRIORITY.HEADERS, appendHeader("Content-Security-Policy-Report-Only", CSP_ASK_BEFORE_CODE_VALUE),
       cond(mainScope(group), outsideSafe, firewallSites.length ? { excludedRequestDomains: firewallSites } : {}, { resourceTypes: ["main_frame", "sub_frame"] })));
   }
   // (5.1.3: the former blockHighRiskEval rule here — privacy + security Permissions-Policy on high-risk sites — is gone
   // with that protection; blockScpPrivacy/-Security's alsoHighRisk rules below give the same headers there.)
   // 4.7.0 — alsoHighRisk STATIC half (17/18/19/21/29): a fixed high-risk host gets these headers
-  // regardless of level/safer regions. Never for a TAB group — host-scoped (requestDomains), not
-  // tab-scoped; the highRiskOnly TAB group already got the DYNAMIC half above via onFor()'s override.
-  if (group.kind !== GROUP_KIND.TAB) {
+  // regardless of level/safer regions. Next version: also in a level's tab band, whose reset allow cancels the global copy.
+  // Not for the highRiskOnly TAB group: it already got the DYNAMIC half above via onFor()'s override.
+  if (!group.highRiskOnly) {
     const hrHosts = staticHighRiskHosts(group);
     if (hrHosts.length) {
-      const hrCond = { requestDomains: hrHosts, resourceTypes: ["main_frame", "sub_frame"] };
+      const hrCond = { requestDomains: hrHosts, ...tabPart(group), resourceTypes: ["main_frame", "sub_frame"] };
       const hrPp = [];
       if (isProtectionEnabled(state, PROTECTION_KEY.BLOCK_SCP_PRIVACY)  && PROTECTION_BY_KEY[PROTECTION_KEY.BLOCK_SCP_PRIVACY].alsoHighRisk)  hrPp.push(PP_VALUE.PRIVACY);
       if (isProtectionEnabled(state, PROTECTION_KEY.BLOCK_SCP_SECURITY) && PROTECTION_BY_KEY[PROTECTION_KEY.BLOCK_SCP_SECURITY].alsoHighRisk) hrPp.push(PP_VALUE.SECURITY);
@@ -361,14 +361,26 @@ function headerRules(state, group, safeTlds) {
       if (isProtectionEnabled(state, PROTECTION_KEY.BLOCK_WEBSOCKETS) && PROTECTION_BY_KEY[PROTECTION_KEY.BLOCK_WEBSOCKETS].alsoHighRisk) {
         rules.push(rule(group, ID.HDR_HIGH_RISK_CSP_WS, PRIORITY.HEADERS, appendHeader("Content-Security-Policy", CSP_NO_WS_VALUE), hrCond));
         rules.push(rule(group, ID.HDR_HIGH_RISK_CSP_WS_SCRIPT, PRIORITY.HEADERS, appendHeader("Content-Security-Policy", CSP_NO_WS_VALUE),
-          { initiatorDomains: hrHosts, resourceTypes: ["script"] }));                       // 5.0.5 — see HDR_CSP_WS_SCRIPT
+          { initiatorDomains: hrHosts, ...tabPart(group), resourceTypes: ["script"] }));                       // 5.0.5 — see HDR_CSP_WS_SCRIPT
       }
       // BLOCK_INLINE_SCRIPTS's alsoHighRisk rule (HDR_HIGH_RISK_CSP_STRICT) removed in 4.7.6 along with the
       // protection itself — see data/protections.js.
     }
   }
   // 5.1.3: the frames block belongs to Scam protection, the rest to the Firewall — each skips its allow-list sites.
-  return rules.map((r) => withAllowExclusions(r, SCAM_HEADER_IDS.has(r.id % GROUP_ID_STRIDE) ? scamSites : firewallSites));
+  return partOfTab(group, rules).map((r) => withAllowExclusions(r, SCAM_HEADER_IDS.has(r.id % GROUP_ID_STRIDE) ? scamSites : firewallSites));
+}
+
+// Next version: the header rules of a tab come in two parts, so a header is never appended twice —
+//   pageOnly group (tabLevelGroups)  the page itself (main_frame), for tabs with a level of their own
+//   every other tab group            everything inside the page; the page itself has its headers from the pageOnly group,
+//                                    or by address (the dynamic groups)
+// The high-risk band has no such twin and keeps both.
+function partOfTab(group, rules) {
+  if (group.kind !== GROUP_KIND.TAB || group.highRiskOnly) return rules;
+  function wanted(type) { return (type === MAIN_FRAME) === !!group.pageOnly; }
+  return rules.map((r) => ({ ...r, condition: { ...r.condition, resourceTypes: r.condition.resourceTypes.filter(wanted) } }))
+    .filter((r) => r.condition.resourceTypes.length);
 }
 
 // ── Level (third-party) rules ────────────────────────────────────────────────
@@ -492,7 +504,8 @@ export function buildMatrixRules(state, rules = state.matrixRules, group = null)
       if (!ruleLevelsOf(r).includes(group.level)) continue;
       const types = ruleResourceTypes(modeOfLevel(state, group.level), r.column);
       if (!types) continue;
-      const condition = { ...matrixCondition(r, {}, types), tabIds: group.tabIds };
+      if (group.topDomains && r.scope !== SCOPE_GLOBAL && !group.topDomains.includes(registeredDomain(r.scope))) continue;   // a rule of another site
+      const condition = { ...matrixCondition(r, group, types), tabIds: group.tabIds };
       out.push(matrixRule(idBase + out.length, r, condition, group.priorityBase));
       continue;
     }
@@ -531,13 +544,17 @@ export function buildDynamicRules(state, opts = {}) {
 // tabsByLevel: Map<level, tabId[]> from core/tab-locks.js. Returns [] when no tab is banded.
 // Guard: more than TAB_BAND_RULES_MAX rules → none at all (a half band would let the reset allow
 // cancel rules that are then missing); the caller falls back to the initiator-scoped locked groups.
+// opts.ownLevels: Map<level, tabId[]> — tabs with a level of their own (core/tab-levels.js tabsByOwnLevel()).
 export function buildSessionRules(state, tabsByLevel, highRiskTabIds = [], opts = {}) {
   const safeTlds = state.safeZone.tlds.slice();
   const rules = [];
-  for (const group of tabBandGroups(tabsByLevel)) {
-    rules.push(rule(group, ID.TAB_RESET, 0, ALLOW, { tabIds: group.tabIds, resourceTypes: [...RT.ALL_SUB] }));
-    rules.push(...protectionRules(state, group, safeTlds));
+  const tabGroups = [...tabBandGroups(state, tabsByLevel), ...tabLevelGroups(state, opts.ownLevels || new Map())];
+  for (const group of tabGroups) {
+    rules.push(rule(group, ID.TAB_RESET, 0, ALLOW, cond(mainScope(group), { resourceTypes: group.pageOnly ? [MAIN_FRAME] : [...RT.ALL_SUB] })));
+    if (group.level < LEVEL.MILD) continue;                // a tab set to Off: the reset is all — everything is allowed
     rules.push(...headerRules(state, group, safeTlds));
+    if (group.pageOnly) continue;                          // blocks are about what is inside the page
+    rules.push(...protectionRules(state, group, safeTlds));
     rules.push(...levelRules(group, safeTlds, opts, modeOfLevel(state, group.level)));
     rules.push(...buildMatrixRules(state, state.matrixRules, group));
   }

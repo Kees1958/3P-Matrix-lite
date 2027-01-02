@@ -196,7 +196,7 @@ try {
   ok("set level", r.ok && r.data.level === C.LEVEL.HIGH, r);
   await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.SMART });
   r = await popup(M.MSG_TOGGLE_LOCK);
-  ok("lock pins the current level, session level restored", r.data.lockedLevel === C.LEVEL.SMART && r.data.sessionLevel === C.LEVEL.HIGH, r.data);
+  ok("lock takes the level of the tab, the tab goes back to the startup level", r.data.lockedLevel === C.LEVEL.SMART && r.data.tabLevel === r.data.startupLevel, r.data);
   r = await popup(M.MSG_TOGGLE_LOCK);
   ok("unlock", r.data.lockedLevel === null, r.data);
 
@@ -472,12 +472,12 @@ try {
   // sites and links", one of the Scam tab's three switches).
   const siteWarning = (enabled) => popup(M.MSG_SET_PROTECTION, { key: P.PROTECTION_KEY.WARN_SUSPICIOUS_LINKS, enabled });
   await siteWarning(false);
-  await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.SMART });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.LEVEL.SMART });
   warningPage = waitWarning(NO_WINDOW_WAIT_MS);
   dlTab = await startDownload(otherHostUrl);
   ok("download: level 3 — a trusted page covers a file from another host (not checked)", (await warningPage) === null, null);
   await dlTab.close();
-  await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.HIGH });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.LEVEL.HIGH });
   warningPage = waitWarning(DOWNLOAD_WAIT_MS);
   dlTab = await startDownload(otherHostUrl);
   const wp4 = await warningPage;
@@ -485,13 +485,13 @@ try {
   if (wp4) await wp4.close().catch(() => {});
   await dlTab.close();
   await siteWarning(true);
-  await popup(M.MSG_SET_LEVEL, { level: C.DEFAULT_STARTUP_LEVEL });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.DEFAULT_STARTUP_LEVEL });
   await setDownloadDomains([]);
 
   // Allow list (the page the download came from is locked at level 1) → no window.
-  await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.ALLOW_ALL });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.LEVEL.ALLOW_ALL });
   await popup(M.MSG_TOGGLE_LOCK);
-  await popup(M.MSG_SET_LEVEL, { level: C.DEFAULT_STARTUP_LEVEL });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.DEFAULT_STARTUP_LEVEL });
   warningPage = waitWarning(NO_WINDOW_WAIT_MS);
   dlTab = await startDownload();
   ok("download: no warning for a page on the allow list", (await warningPage) === null, null);
@@ -519,7 +519,7 @@ try {
      migrated.disabledProtections[P.PROTECTION_KEY.BLOCK_RISKY_DOWNLOADS] === true, migrated.disabledProtections);
 
   await popup(M.MSG_SET_PROTECTION, { key: P.PROTECTION_KEY.BLOCK_RISKY_DOWNLOADS, enabled: true });
-  await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.HIGH });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.LEVEL.HIGH });
   const blockedPrefix = `chrome-extension://${extId}/${C.DOWNLOAD_BLOCKED_PAGE}`;
   const waitBlocked = (ms) => waitForPageUrl(blockedPrefix, ms);
   const SLOW_URL = `${PAGE_URL.replace(/\/$/, "")}${SLOW_DOWNLOAD_PATH}`;
@@ -611,7 +611,7 @@ try {
 
   // Level 3 respects the trusted download domains — the file's host OR (4.5.5) the page it came from; level 4 does not.
   await siteWarning(false);                                         // same reason as the warnRiskyDownloads cases
-  await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.SMART });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.LEVEL.SMART });
   let notice = waitBlocked(DOWNLOAD_WAIT_MS);
   dlTab = await startDownload(otherHostUrl);
   let np = await notice;
@@ -629,7 +629,7 @@ try {
   dlTab = await startDownload();
   ok("blockRiskyDownloads: level 3 does not block a trusted download host", (await notice) === null, null);
   await dlTab.close();
-  await popup(M.MSG_SET_LEVEL, { level: C.LEVEL.HIGH });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.LEVEL.HIGH });
   notice = waitBlocked(DOWNLOAD_WAIT_MS);
   dlTab = await startDownload();
   np = await notice;
@@ -638,7 +638,7 @@ try {
   await dlTab.close();
   await setDownloadDomains([]);
 
-  await popup(M.MSG_SET_LEVEL, { level: C.DEFAULT_STARTUP_LEVEL });
+  await popup(M.MSG_SET_STARTUP_LEVEL, { level: C.DEFAULT_STARTUP_LEVEL });
   await popup(M.MSG_SET_PROTECTION, { key: P.PROTECTION_KEY.BLOCK_RISKY_DOWNLOADS, enabled: false });
 } catch (e) {
   didNotRun(e && e.message || String(e));

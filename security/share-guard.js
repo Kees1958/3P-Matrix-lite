@@ -52,6 +52,7 @@
     const LOOPBACK_WITH_TOKEN_RE = /^https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d{1,5})?\/\S*?[?&#](?:code|access_token|id_token)=/i;
     const SIGN_IN_CODE_RE = /[?&#]code=/i;
     const SIGN_IN_SESSION_RE = /[?&#]session_state=/i;
+    const OFF_FLAG = '__3pmTabOff';                     // security/tab-level.js: this tab is set to Off
     const LOOPBACK_HOSTS = Object.freeze(['localhost', '127.0.0.1', '[::1]']);
 
     let sent = false;                                   // guard: one warning request per page
@@ -66,6 +67,7 @@
     if (LOOPBACK_HOSTS.includes(location.hostname)) return;    // a local development page: never interfere
 
     window.addEventListener('paste', (e) => {
+        if (globalThis[OFF_FLAG]) return;
         const dt = e.clipboardData;
         if (!dt || typeof dt.getData !== 'function') return;
         if (!isSignInReturnAddress(dt.getData('text/plain'))) return;
@@ -115,6 +117,7 @@
     const CARD_DIGITS = Object.freeze({ MIN: 13, MAX: 19 });
     const LUHN = Object.freeze({ BASE: 10, DOUBLE: 2, FOLD: 9 });
     const MESSAGE_TAG = 'TEXTAREA';
+    const OFF_FLAG = '__3pmTabOff';                     // security/tab-level.js: this tab is set to Off
     const LOOPBACK_HOSTS = Object.freeze(['localhost', '127.0.0.1', '[::1]']);
 
     let sent = false;                                   // guard: one warning request per page
@@ -150,7 +153,7 @@
     if (LOOPBACK_HOSTS.includes(location.hostname)) return;    // a local development page: never interfere
 
     window.addEventListener('paste', (e) => {
-        if (!isMessageBox(e.target)) return;
+        if (globalThis[OFF_FLAG] || !isMessageBox(e.target)) return;
         const dt = e.clipboardData;
         if (!dt || typeof dt.getData !== 'function') return;
         if (!isCode(dt.getData('text/plain'))) return;

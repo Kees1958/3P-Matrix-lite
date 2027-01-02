@@ -42,8 +42,34 @@
  *
  * Registered by: core/script-builder.js (ENABLE_SCAM_PROTECTION scripts)
  * World:         MAIN, all frames, document_start
+ *
+ * Next version (owner 2027-01-02): all parts stand in one closure that knows whether this TAB is set to Off (tabIsOff()).
+ * Then every check lets everything through. security/tab-level.js tells it, with a secret agreed on before any page script.
  */
 'use strict';
+(function(){
+// ── Settings (one place) ── the same two names stand in security/tab-level.js (tools/check-shipped-terms.mjs keeps them equal)
+const TAB_OFF_EVENT = '3pmcf-tab-off';
+const TAB_OFF_ASK_EVENT = '3pmcf-tab-off-ask';
+let tabOff = false;
+let offSecret = null;                     // the first value received; only that value, twice, switches off
+function tabIsOff() { return tabOff; }
+(function(){
+    const applyFn = Reflect.apply;
+    const detailGet = Object.getOwnPropertyDescriptor(CustomEvent.prototype, 'detail').get;
+    const { preventDefault, stopImmediatePropagation } = Event.prototype;
+    window.addEventListener(TAB_OFF_EVENT, (e) => {
+        let text;
+        try { text = applyFn(detailGet, e, []); } catch { return; }              // not a CustomEvent
+        if (typeof text !== 'string' || text === '') return;
+        if (offSecret === null) offSecret = text;
+        else if (text === offSecret + offSecret) tabOff = true;
+        else if (text !== offSecret) return;                                     // a guess by the page
+        applyFn(stopImmediatePropagation, e, []);
+        applyFn(preventDefault, e, []);                                          // tells the sender it arrived
+    }, true);
+    window.dispatchEvent(new CustomEvent(TAB_OFF_ASK_EVENT));                    // security/tab-level.js may have loaded first
+})();
 (function(){'use strict';
             // ── Settings (one place) ── copies (MAIN-world scripts cannot import), kept equal by
             // tools/check-shipped-terms.mjs: LOG_PREFIX (data/constants.js); LOCKER_SIGN_EVENT, DIALOG_SPAM_MIN,
@@ -123,6 +149,7 @@
             const standIn = {
                 __proto__: null,
                 apply(original, self, args) {
+                    if (tabIsOff()) return reflectApply(original, self, args);
                     const { name, answer } = dialogOf(original);
                     countDialog();
                     if (takeFromBudget()) return reflectApply(original, self, args);     // a person asked for it
@@ -237,7 +264,11 @@
     const keyboard = navigator.keyboard;
     if (keyboard && typeof keyboard.lock === 'function') {
         const proto = getPrototypeOf(keyboard);
-        proto.lock = new Proxy(proto.lock, { __proto__: null, apply: function() { scamSign(); return PromiseReject(refused('keyboard lock')); } });
+        proto.lock = new Proxy(proto.lock, { __proto__: null, apply: function(target, self, args) {
+            if (tabIsOff()) return apply(target, self, args);
+            scamSign();
+            return PromiseReject(refused('keyboard lock'));
+        } });
     }
 
     // 2. Fullscreen re-entry ──────────────────────────────────────────────────
@@ -272,7 +303,7 @@
         const promiseApi = name === 'requestFullscreen';             // the webkit variants return nothing
         Element.prototype[name] = new Proxy(orig, { __proto__: null, apply: function(target, self, args) {
             syncFullscreen();                                               // 6.0.0: never wait for the event
-            if (leftFullscreen && !isVideoPlayer(self)) {
+            if (leftFullscreen && !tabIsOff() && !isVideoPlayer(self)) {
                 scamSign();                                                 // 5.1.5
                 const err = refused('fullscreen re-entry');
                 return promiseApi ? PromiseReject(err) : undefined;
@@ -337,7 +368,7 @@
         } catch { userSteppedBack = false; }
     }]);
     apply(addListener, window, ['popstate', function(e) {
-        if (pushedWithoutClick === 0) return;
+        if (pushedWithoutClick === 0 || tabIsOff()) return;
         if (navigationApi) {                                          // only the user's own Back press escapes the trap
             const byUser = userSteppedBack;
             userSteppedBack = false;
@@ -854,7 +885,7 @@
         }
         function checkLure() {
             lureTimer = false;
-            if ( lureWarned || warned || lureChecks >= LURE_MAX_CHECKS ) { return; }
+            if ( tabIsOff() || lureWarned || warned || lureChecks >= LURE_MAX_CHECKS ) { return; }
             lureChecks++;
             let text = '';
             try { text = lureText(); }
@@ -902,6 +933,7 @@
         const defaultViewGet = getterOf(Document.prototype, 'defaultView');
 
         function blockedText(text, via) {
+            if ( tabIsOff() ) { return false; }
             const matched = looksLikeClickFix(text);
             if ( matched !== null ) { blocked(matched, via); return true; }
             if ( looksLikeWalletSwap(text) !== null ) { walletBlocked(); return true; }
@@ -1112,7 +1144,7 @@
 
     if (typeof Notification === 'function' && typeof Notification.requestPermission === 'function') {
         Notification.requestPermission = new Proxy(Notification.requestPermission, { __proto__: null, apply: function(target, self, args) {
-            if (clickedNow()) return apply(target, self, args);
+            if (tabIsOff() || clickedNow()) return apply(target, self, args);
             logInfo(LOG_PREFIX + ' blocked a notification prompt without a click');
             if (typeof args[0] === 'function') { try { args[0](PERMISSION_DEFAULT); } catch { /* page callback threw */ } }
             return PromiseResolve(PERMISSION_DEFAULT);
@@ -1120,7 +1152,7 @@
     }
     if (typeof PushManager === 'function' && typeof PushManager.prototype.subscribe === 'function') {
         PushManager.prototype.subscribe = new Proxy(PushManager.prototype.subscribe, { __proto__: null, apply: function(target, self, args) {
-            if (clickedNow()) return apply(target, self, args);
+            if (tabIsOff() || clickedNow()) return apply(target, self, args);
             logInfo(LOG_PREFIX + ' blocked a push subscription without a click');
             return PromiseReject(new DOMExceptionCtor('push subscription without a click blocked by 3P Matrix', NOT_ALLOWED));
         } });
@@ -1159,11 +1191,14 @@
     // give the Proxy a `__proto__: null` handler so a page cannot intercept the
     // trap lookup through Object.prototype.
     const logInfo = console.info.bind(console);
+    const reflectApply = Reflect.apply;
     const navigatorProto = Object.getPrototypeOf(navigator);
     if ( typeof navigatorProto.registerProtocolHandler === 'function' ) {
-        navigatorProto.registerProtocolHandler = new Proxy(navigatorProto.registerProtocolHandler, { __proto__: null, apply: function() {
+        navigatorProto.registerProtocolHandler = new Proxy(navigatorProto.registerProtocolHandler, { __proto__: null, apply: function(target, self, args) {
+            if (tabIsOff()) return reflectApply(target, self, args);
             logInfo(LOG_PREFIX + ' blocked navigator.registerProtocolHandler');
             return undefined;
         } });
     }
+})();
 })();

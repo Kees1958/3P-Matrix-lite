@@ -42,11 +42,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { userOs } from "./user-os.js";
-import { LOG_PREFIX, CDN_HOST_REGEX, SCRIPT_ID_PREFIX } from "../data/constants.js";
+import { LEVEL, LOG_PREFIX, CDN_HOST_REGEX, SCRIPT_ID_PREFIX } from "../data/constants.js";
 import { buildDynamicRules, buildSessionRules, collectRegexes } from "./rule-builder.js";
 import { effectiveRules } from "./matrix-model.js";
 import { loadEdits } from "./temp-store.js";
 import { MATRIX_RULE_ID_BASE } from "../data/constants.js";
+import * as TabLevels from "./tab-levels.js";
 import * as TabLocks from "./tab-locks.js";
 import * as Badge from "./badge.js";       // 4.7.0 — allHighRisk(): tabs scored phishing this session (alsoHighRisk band)
 import { buildScriptRegistrations } from "./script-builder.js";
@@ -188,7 +189,10 @@ async function applyRules(state) {
 async function applySession(state) {
   const cdnRegexSupported = await isRegexOk(CDN_HOST_REGEX);
   await Badge.ready();                                               // 4.7.0: allHighRisk() needs the restored map
-  let rules = buildSessionRules(state, TabLocks.tabsByLevel(), Badge.allHighRisk(), { cdnRegexSupported });
+  await TabLevels.ready();
+  // A tab at Off gets nothing, also when its site was judged high-risk before.
+  const highRisk = Badge.allHighRisk().filter((tabId) => TabLevels.ownLevelOf(tabId) !== LEVEL.ALLOW_ALL);
+  let rules = buildSessionRules(state, TabLocks.tabsByLevel(), highRisk, { cdnRegexSupported, ownLevels: TabLevels.tabsByOwnLevel() });
   const bad = new Set();
   for (const rx of collectRegexes(rules)) if (!(await isRegexOk(rx))) bad.add(rx);
   if (bad.size) rules = rules.filter((r) => !bad.has(r.condition.regexFilter));
@@ -246,7 +250,11 @@ async function registeredKey() {
 const platformOs = userOs;
 
 async function applyScripts(state) {
-  const wanted = buildScriptRegistrations(state, { os: await platformOs() });
+  // Next version: page scripts are per website. With startup level 1 they are only needed once a tab has a protected level
+  // of its own; the tabs at level 1 are then told so (security/tab-level.js).
+  await TabLevels.ready();
+  const scriptState = state.level < LEVEL.MILD && TabLevels.anyProtected() ? { ...state, level: LEVEL.MILD } : state;
+  const wanted = buildScriptRegistrations(scriptState, { os: await platformOs() });
   const key = canonicalKey(wanted.map(scriptProjection));
   if (key === _scriptsKey) return wanted.length;            // unchanged since our last apply
   _scriptsKey = null;                                       // guard: unknown until verified below

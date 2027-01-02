@@ -13,6 +13,7 @@
 //   rebuild(state)              — Promise<void> — recompute every tab from chrome.tabs.query
 //                                 (lock/level change, browser start, service-worker restart)
 //   tabsByLevel()               — Map<level, tabId[]> snapshot for the rule builder
+//   levelOf(tabId)              — the band a tab is in now, or null
 //   bandLevelOf(state, url)     — pure: band level (2–5) a page URL falls in, or null
 //
 // Guards / bounded state: one Map entry per banded tab, capped at TAB_BAND_TABS_MAX per level
@@ -66,6 +67,8 @@ export async function rebuild(state) {
   }
   _levels = next;                                               // old map released wholesale
 }
+
+export function levelOf(tabId) { return _levels.has(tabId) ? _levels.get(tabId) : null; }
 
 export function tabsByLevel() {
   const out = new Map();

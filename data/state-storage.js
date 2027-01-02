@@ -17,9 +17,8 @@
 //
 // State shape:
 //   schema               number   STATE_SCHEMA_VERSION
-//   level                1..5     current global (session) level
-//   prevLevel            1..5     level before the last slider move (lock restores it)
-//   startupLevel         1..5     level applied at every browser start
+//   level                1..5     in storage always = startupLevel; in a tab's view (core/tab-levels.js) that tab's level
+//   startupLevel         1..5     "New tabs": level of every tab without a level of its own (core/tab-levels.js)
 //   siteLocks            { [registeredDomain]: level }   — allow list = sites locked at 1
 //   siteLocksOrder       string[] insertion order for FIFO eviction (in sync with siteLocks)
 //   disabledProtections  { [protectionKey]: true }       — unticked protections
@@ -102,8 +101,7 @@ const TLD_RE  = /^[a-z0-9-]{2,63}$|^xn--[a-z0-9-]{1,59}$/;
 export function defaultState() {
   return {
     schema:              STATE_SCHEMA_VERSION,
-    level:               DEFAULT_STARTUP_LEVEL,
-    prevLevel:           DEFAULT_STARTUP_LEVEL,
+    level:               DEFAULT_STARTUP_LEVEL,   // next version: always = startupLevel here; a tab's own level: core/tab-levels.js viewFor()
     startupLevel:        DEFAULT_STARTUP_LEVEL,
     siteLocks:           {},
     siteLocksOrder:      [],
@@ -195,9 +193,8 @@ export function normalizeState(raw) {
   const r = migrateRaw(raw);                 // older shapes converted first, in schema order
   const s = defaultState();
 
-  s.level        = clampLevel(r.level, d.level);
-  s.prevLevel    = clampLevel(r.prevLevel, s.level);
   s.startupLevel = clampLevel(r.startupLevel, d.startupLevel);
+  s.level        = s.startupLevel;            // next version (owner 2027-01-02): the level belongs to the tab
 
   // siteLocks + order — rebuilt together so they can never drift apart.
   const locks = (r.siteLocks && typeof r.siteLocks === "object") ? r.siteLocks : {};

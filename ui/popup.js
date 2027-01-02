@@ -27,6 +27,8 @@ const TEXT_WHAT = Object.freeze({ [CONTENT_MODE.CODE]: "scripts and frames", [CO
 const OFF_TEXT = "off";
 function countText(active, total) { return active === total ? String(total) : `${active} of ${total}`; }
 const TEXT = Object.freeze({
+  // Next version: the level belongs to the tab; on a locked site the lock decides, so the words are left out there.
+  FOR_THIS_TAB: "For this tab. ",
   // Per level and content mode — simple English (owner 2026-12-04: short sentences, common words).
   LEVEL_NOTE: Object.freeze({
     [LEVEL.ALLOW_ALL]: () => "Off: nothing is blocked, no protection. Your rules do not apply at this level.",
@@ -295,7 +297,7 @@ function renderTop(m) {
 
   $("levelNum").textContent = String(m.level);
   $("levelName").textContent = info.name;
-  $("levelNote").textContent = TEXT.LEVEL_NOTE[m.level](m.contentMode);
+  $("levelNote").textContent = (locked ? "" : TEXT.FOR_THIS_TAB) + TEXT.LEVEL_NOTE[m.level](m.contentMode);
   $("levelNote").title = levelTitle(m, m.level, locked);        // owner: the "Active policy" lines, as hover
   $("trackFill").style.width = `calc((100% - ${TRACK_INSET_PX}px) * ${(m.level - LEVEL_MIN) / (LEVEL_MAX - LEVEL_MIN)})`;
   const ticks = [];

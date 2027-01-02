@@ -60,6 +60,7 @@ export const SESSION_KEY = Object.freeze({           // chrome.storage.session �
   BADGE:        "tldm_badge",                        // core/badge.js: tabId → { count, site, severity }
   ALLOWED_ONCE: "tldm_allowed_once",                 // core/navigation-guard.js: tabId → sites allowed once
   BLOCKED_DOWNLOADS: "tldm_blocked_downloads",       // core/download-guard.js (4.5.5): downloadId → blockRiskyDownloads lane entry
+  TAB_LEVELS:   "tldm_tab_levels",                   // core/tab-levels.js (next version): tabId → the tab's own level
   MATRIX_TEMP:  "tldm_matrix_temp"                   // core/temp-store.js (6.0.0): the temporary matrix rule changes
 });
 export const STATE_SCHEMA_VERSION = 7;               // 7 (next version): the Scam tab's two new switches follow an unticked "Enable scam protection"; 6 (6.0.0): matrixRules a list of rules (old Show Matrix overrides converted); 5 (4.5.8): untouched old DNS default → Control D + DNS4EU; 4 (4.4.5): locks on a shared-hosting suffix dropped; 3 (4.3.2): default-off protections unticked for older states; 2 (4.2.3): matrixRules global-only
@@ -197,9 +198,11 @@ export const PRIORITY = Object.freeze({
 // ordinary priority; the reset allow sits at TAB_BAND_BASE itself, above every global rule
 // (highest: ALLOW_ALL_REQUESTS 600000) and below every band rule (lowest: HEADERS = base + 1).
 export const TAB_BAND_BASE        = 1000000;  // priority offset of every tab-band rule
-export const TAB_BAND_TABS_MAX    = 200;      // guard: tabs per band (one band per level 2–5)
+export const TAB_BAND_TABS_MAX    = 500;      // guard: tabs per band (one band per level); next version: was 200, a tab now has a level of its own
+export const TAB_LEVELS_MAX       = 2000;     // guard: tabs with a level of their own that are remembered (core/tab-levels.js)
 export const TAB_BAND_RULES_MAX   = 4000;     // guard: session rules we ever ask Chrome for (its limit is 5000)
 export const TAB_BAND_LEVELS      = Object.freeze([LEVEL.MILD, LEVEL.SMART, LEVEL.HIGH, LEVEL.STRICT]);  // levels that get a band; level 1 uses allowAllRequests
+export const TAB_OWN_LEVELS       = Object.freeze([LEVEL.ALLOW_ALL, ...TAB_BAND_LEVELS]);   // next version: a tab can also be set to Off
 export const NO_TAB_ID            = -1;       // webRequest: request not tied to a tab
 
 // ── High-risk tab override (4.7.0) ───────────────────────────────────────────
@@ -208,6 +211,13 @@ export const NO_TAB_ID            = -1;       // webRequest: request not tied to
 // (data/protections.js) regardless of the slider — same session-rules mechanism as the level-lock
 // tab band above (core/rule-builder.js buildSessionRules), one reserved group index/priority band so
 // it never collides with a level-lock band on the SAME tab (both may be active at once).
+// Next version: tabs with a level of their OWN (core/tab-levels.js) have their own groups, one per level. That level does not
+// depend on the page, so the rules are right before the page is asked for; the locked sites are left out by address (they
+// have the locked groups and the tab band). Two groups, as the page itself is recognised differently from what is in it:
+//   index = TAB_PAGE_GROUP_INDEX_BASE + level    the page itself (main_frame)
+//   index = TAB_LEVEL_GROUP_INDEX_BASE + level   everything inside the page
+export const TAB_PAGE_GROUP_INDEX_BASE  = 10;
+export const TAB_LEVEL_GROUP_INDEX_BASE = 20;
 export const HIGH_RISK_GROUP_INDEX = 6;       // one group only; TAB_BAND_LEVELS/locked groups never use index 6
 export const HIGH_RISK_TAB_BASE    = 2000000; // priority offset — above TAB_BAND_BASE, so headers from both never need ordering between them (modifyHeaders rules all apply regardless of priority)
 

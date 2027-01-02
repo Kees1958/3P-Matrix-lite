@@ -115,10 +115,12 @@ try {
     await freshSettings();
     const topUrl = url(HOST.top, PATH.page);
     if (lock !== null) {
-      await send({ type: M.MSG_SET_LEVEL, level: lock, url: topUrl });
+      await send({ type: M.MSG_SET_STARTUP_LEVEL, level: lock, url: topUrl });
       await send({ type: M.MSG_TOGGLE_LOCK, url: topUrl });
     }
-    await send({ type: M.MSG_SET_LEVEL, level: session, url: topUrl });
+    await send({ type: M.MSG_SET_STARTUP_LEVEL, level: session, url: topUrl });
+    // next version: an open tab keeps its level when the startup level changes — the test's tabs must follow it
+    for (const id of await ui.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.id))) await send({ type: M.MSG_SET_LEVEL, level: session, tabId: id });
   }
   // 6.0.0: blocked requests counted from the page itself (Playwright: failed with Chrome's "blocked by client" error) —
   // the extension no longer has activeTab, so getMatchedRules is not available to the test any more.

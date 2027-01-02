@@ -53,7 +53,7 @@ LEVEL 5 — STRICT
 Blocks all third-party scripts and frames. Only domains on your allow list, and your own matrix rules, get through. For hardcore uMatrix users.
 
 
-You can change the startup level by clicking the number in the green square in the upper right corner.
+The level you choose counts for that tab, until you close it. A link that opens in a new tab takes the level along, except level 1 (Off). The padlock locks a website at the level of the tab: a locked website always has its own level. "New tabs" in the upper right corner is the level for new tabs and after a browser start.
 
 YOUR OWN RULES — THE MATRIX
 
@@ -63,7 +63,7 @@ Light or dark: the sun and moon in the popup. Your choice applies to every page 
 
 
 SUGGESTED USE
-Start at level 2. For everyday surfing, choose level 3. Lock dodgy websites to level 4, and lock important websites to level 1 if they break. After a few weeks, raise the startup level to 3.
+Start at level 2. For everyday surfing, choose level 3. Lock dodgy websites to level 4, and lock important websites to level 1 if they break. After a few weeks, set "New tabs" to 3.
 
 Chrome Web Store: https://chromewebstore.google.com/detail/3p-matrix-%E2%80%94-content-firew/oljiiikeojepiiaoaicpddpgpfiloejj?pli=1
 

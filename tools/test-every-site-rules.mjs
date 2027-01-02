@@ -38,7 +38,7 @@ const state = normalizeState({});
 const OWNER_WHITELIST_LEVELS = [C.LEVEL.MILD, C.LEVEL.SMART];   // owner 2026-12-04: levels 2 and 3, never 4 or 5
 eq("whitelist levels are 2 and 3", C.BUILTIN_EXEMPT_LEVELS, OWNER_WHITELIST_LEVELS);
 const id = C.RULE_LOCAL_ID;
-function rulesAt(level, edit = () => {}) { const s = normalizeState({}); s.level = level; edit(s); return buildDynamicRules(s, { cdnRegexSupported: true }); }
+function rulesAt(level, edit = () => {}) { const s = normalizeState({}); s.level = s.startupLevel = level; edit(s); return buildDynamicRules(s, { cdnRegexSupported: true }); }
 function inGlobal(rules, local) { return rules.find((r) => Math.floor(r.id / C.GROUP_ID_STRIDE) === 0 && r.id % C.GROUP_ID_STRIDE === local); }
 const ROWS = [["abused code", id.SPAM_TLD_BLOCK, K.BLOCK_ABUSED_TLDS], ["abused live", id.SPAM_TLD_LIVE, K.BLOCK_ABUSED_TLDS_LIVE],
               ["susp code", id.SUSP_DOMAIN_CODE, K.BLOCK_SUSPICIOUS_DOMAINS], ["susp live", id.SUSP_DOMAIN_LIVE, K.BLOCK_SUSPICIOUS_DOMAINS_LIVE],
